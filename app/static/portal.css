@@ -828,6 +828,70 @@ body.page-lich .lich-add-btn {
   font-weight: 800;
 }
 
+/* Eye-catching daily HR verification Lock / Unlock pill in table header */
+.lich-day-hdr-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lich-lock-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.lich-lock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  cursor: pointer;
+  border: 1.5px solid #94a3b8;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.lich-lock-btn:hover {
+  background: #0d9488;
+  border-color: #5eead4;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.lich-lock-btn.is-locked {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  border-color: #fecaca;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.35), 0 2px 8px rgba(220, 38, 38, 0.45);
+}
+
+.lich-lock-btn.is-locked:hover {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  border-color: #ffffff;
+}
+
+body.page-lich .lich-matrix thead th.is-day-locked-hdr {
+  background: #450a0a;
+  box-shadow: inset 0 -3px 0 #ef4444;
+}
+
+body.page-lich .lich-matrix tbody td.lich-cell.is-day-locked {
+  background: repeating-linear-gradient(
+    -45deg,
+    #fef2f2,
+    #fef2f2 8px,
+    #fee2e2 8px,
+    #fee2e2 16px
+  );
+}
+
 .lich-add-btn {
   display: block;
   width: 100%;

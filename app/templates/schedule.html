@@ -66,8 +66,27 @@
           <th class="lich-sticky-col">Ca / Khung giờ</th>
           {% set dow_names = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] %}
           {% for d in matrix.days %}
-            <th class="lich-day-col">
-              <div>{{ dow_names[loop.index0] }}</div>
+            {% set is_locked = (d in matrix.dayLocks) %}
+            <th class="lich-day-col{% if is_locked %} is-day-locked-hdr{% endif %}">
+              <div class="lich-day-hdr-top">
+                <span>{{ dow_names[loop.index0] }}</span>
+                {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
+                  <form method="post" action="/api/lich/day-lock" class="lich-lock-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                    <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                    <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
+                    <input type="hidden" name="lock" value="{{ '0' if is_locked else '1' }}">
+                    <button type="submit"
+                            class="lich-lock-btn{% if is_locked %} is-locked{% endif %}"
+                            title="{{ 'Ngày đã khóa bởi HR (' ~ (matrix.dayLocks[d].lockedBy or '') ~ ') — bấm để mở khóa' if is_locked else 'Khóa ngày sau khi HR đã kiểm tra xong' }}">
+                      {{ '🔒 Đã khóa' if is_locked else '🔓 Khóa' }}
+                    </button>
+                  </form>
+                {% elif is_locked %}
+                  <span class="lich-lock-btn is-locked" title="Ngày đã được HR khóa">🔒 Đã khóa</span>
+                {% endif %}
+              </div>
               <div class="muted">{{ d.strftime('%d/%m') }}</div>
             </th>
           {% endfor %}
@@ -84,15 +103,16 @@
             <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
           </th>
           {% for d in matrix.days %}
-            <td class="lich-cell">
+            {% set is_locked = (d in matrix.dayLocks) %}
+            <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}">
               <div class="lich-cell-items">
                 {% set items = matrix.cells.get((s.shiftCode, d), []) %}
                 {% for cell in items %}
                   {% include "partials/schedule_cell.html" %}
                 {% else %}
-                  {% if not can_edit_matrix %}<span class="lich-empty">—</span>{% endif %}
+                  {% if not can_edit_matrix or is_locked %}<span class="lich-empty">—</span>{% endif %}
                 {% endfor %}
-                {% if can_edit_matrix %}
+                {% if can_edit_matrix and not is_locked %}
                   <button type="button"
                           class="lich-add-btn"
                           hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}&amp;branch_code={{ matrix.activeBranch | urlencode }}"

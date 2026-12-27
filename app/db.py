@@ -2296,6 +2296,23 @@ def fetch_schedule_matrix(
         opt for opt in shift_options if "".join(fold_vi(opt["shiftCode"]).split()) not in shown_keys
     ]
 
+    # Read daily verification lock state strictly from hr."vwScheduleDayLocks"
+    with engine.connect() as conn:
+        lock_rows = conn.execute(
+            text(
+                """
+                SELECT "attendanceDate", "isLocked", "lockedBy", "lockedDate"
+                FROM hr."vwScheduleDayLocks"
+                WHERE "branchCode" = :bc
+                  AND "attendanceDate" BETWEEN :d0 AND :d1
+                """
+            ),
+            {"bc": active_branch, "d0": days[0], "d1": days[-1]},
+        ).mappings().all()
+    day_locks: dict[datetime.date, dict[str, Any]] = {
+        r["attendanceDate"]: dict(r) for r in lock_rows if r["isLocked"]
+    }
+
     return {
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
         "weeks": weeks or [active_week],
@@ -2306,6 +2323,7 @@ def fetch_schedule_matrix(
         "activeVersionId": active_version_id,
         "activeVersionStatus": active_version_status,
         "days": days,
+        "dayLocks": day_locks,
         "shifts": shift_order,
         "cells": cells,
         "totalShifts": len(rows),
@@ -2600,6 +2618,41 @@ def add_schedule_cell(
                 "attendance_date": attendance_date,
                 "employee_code": employee_code.strip(),
                 "cell_suffix": cell_suffix if cell_suffix is not None else "",
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def toggle_schedule_day_lock(
+    write_engine: Engine,
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+    lock: bool,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Lock or unlock a single branch day after HR verification via hr.\"fnToggleScheduleDayLock\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnToggleScheduleDayLock"(
+            CAST(:branch_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:lock AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "branch_code": branch_code.strip().upper(),
+                "attendance_date": attendance_date,
+                "lock": bool(lock),
                 "actor_email": actor_email.strip(),
                 "actor_role": actor_role.strip().upper(),
             },

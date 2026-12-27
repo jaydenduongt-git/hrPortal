@@ -75,6 +75,7 @@ from app.db import (
     learn_employee_alias,
     search_schedule_employee_aliases,
     set_preferred_display_alias,
+    toggle_schedule_day_lock,
     propose_punch_adjustment,
     request_mita_sync,
     revoke_punch_adjustment,
@@ -2564,6 +2565,47 @@ def create_app() -> FastAPI:
                 "toast_msg": toast,
                 "toast_kind": "err" if warn_cnt > 0 else "ok",
             },
+        )
+
+    @application.post("/api/lich/day-lock")
+    async def api_toggle_day_lock(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày không hợp lệ.",
+            ) from exc
+        bc = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        week = form.get("week", "").strip()
+        lock = form.get("lock", "1") == "1"
+        try:
+            res = toggle_schedule_day_lock(
+                get_write_engine(),
+                branch_code=bc,
+                attendance_date=adate,
+                lock=lock,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            action_txt = "🔒 Đã khóa ngày" if res["isLocked"] else "🔓 Đã mở khóa ngày"
+            msg = f"{action_txt} {adate.strftime('%d/%m/%Y')} ({bc})."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
+        params = {"branch": bc, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     @application.post("/api/schedule/clone-week")

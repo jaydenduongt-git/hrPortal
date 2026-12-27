@@ -97,6 +97,7 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     week_start = matrix.get("activeWeek") or datetime.date(2026, 12, 28)
     status = _nfc(matrix.get("activeVersionStatus") or "DRAFT")
     days: list[datetime.date] = list(matrix.get("days") or [])
+    day_locks: dict[datetime.date, Any] = dict(matrix.get("dayLocks") or {})
     shifts: list[dict[str, Any]] = list(matrix.get("shifts") or [])
     cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = dict(matrix.get("cells") or {})
 
@@ -205,10 +206,15 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#1e293b" if is_wknd else "#0f172a", outline="#334155", width=3)
-        if is_wknd:
+        is_locked = d in day_locks
+        hdr_fill = "#450a0a" if is_locked else ("#1e293b" if is_wknd else "#0f172a")
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill=hdr_fill, outline="#334155", width=3)
+        if is_locked:
+            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#ef4444")
+        elif is_wknd:
             draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#f59e0b")
-        draw.text((x + 28, y + 16), _nfc(_DOW_VI[i]), fill="#ffffff", font=f_hdr)
+        lbl = f"{_DOW_VI[i]} [KHÓA]" if is_locked else _DOW_VI[i]
+        draw.text((x + 28, y + 16), _nfc(lbl), fill="#ffffff", font=f_hdr)
         draw.text((x + 28, y + 82), _nfc(d.strftime("%d/%m")), fill="#e2e8f0", font=f_hdr_dt)
     y += thead_h
 

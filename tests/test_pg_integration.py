@@ -1021,10 +1021,10 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             ov_codes = {(r[0], r[1]) for r in cur.fetchall()}
             self.assertIn(("BLOCK", "SHIFT_OVERLAP"), ov_codes)
 
-            # Clone Week 53 (2026-12-28) -> Week 1 (2027-01-04) via fnCloneScheduleWeek!
+            # Clone Week 53 (2026-12-28) -> future test Monday (2027-06-07) via fnCloneScheduleWeek!
             cur.execute(
                 'SELECT "newVersionId", "clonedCount", "skippedCount" '
-                'FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-04\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                'FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-06-07\', FALSE, \'hr@ci.pmk\', \'HR\')',
                 (v1_id,),
             )
             new_vid, cloned_cnt, skipped_cnt = cur.fetchone()
@@ -1034,7 +1034,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_nonmon")
             with self.assertRaises(psycopg2.errors.InvalidParameterValue):
                 cur.execute(
-                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-05\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-06-08\', FALSE, \'hr@ci.pmk\', \'HR\')',
                     (v1_id,),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_nonmon")
@@ -1043,10 +1043,33 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_dupclone")
             with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
                 cur.execute(
-                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-04\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-06-07\', FALSE, \'hr@ci.pmk\', \'HR\')',
                     (v1_id,),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_dupclone")
+
+            # Daily HR verification lock: lock 2026-12-29 -> add blocked, unlock -> allowed!
+            cur.execute('SELECT "branchCode" FROM hr."coreBranch" WHERE "branchId" = %s', (b1_id,))
+            b1_code = cur.fetchone()[0]
+            cur.execute(
+                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'hr@ci.pmk\', \'HR\')',
+                (b1_code,),
+            )
+            self.assertTrue(cur.fetchone()[0])
+
+            cur.execute("SAVEPOINT sp_daylock")
+            with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
+                cur.execute(
+                    'SELECT * FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (v1_id, "CI_B1_S1", "2026-12-29", emp_code, "", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_daylock")
+
+            cur.execute(
+                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                (b1_code,),
+            )
+            self.assertFalse(cur.fetchone()[0])
 
 
 if __name__ == "__main__":
