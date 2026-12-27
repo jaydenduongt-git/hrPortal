@@ -7,9 +7,10 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=9">
+  <link rel="stylesheet" href="/static/portal.css?v=10">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
+  <script src="/static/nav.js" defer></script>
   {% if active_nav == 'lich' %}
   <script src="/static/lich-share.js" defer></script>
   {% endif %}
@@ -30,10 +31,18 @@
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công ▾</summary>
+      <summary class="{{ 'active' if active_nav in ('lich', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
+      <div class="nav-menu">
+        <a href="/lich" class="{{ 'active' if active_nav == 'lich' else '' }}">Lịch xoay ca</a>
+        <a href="/aliases" class="{{ 'active' if active_nav == 'aliases' else '' }}">Alias NV (Biệt danh)</a>
+      </div>
+    </details>
+
+    <details class="nav-group">
+      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
       <div class="nav-menu nav-menu-cascade">
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">Tổng quan <span>▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">Tổng quan <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}">Điều khiển</a>
             <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}">Cảnh báo</a>
@@ -44,7 +53,7 @@
         </details>
 
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">Báo cáo giờ công <span>▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">Báo cáo giờ công <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/explorer" class="{{ 'active' if active_nav == 'explorer' else '' }}">Khám phá (Cây lồng nhau)</a>
             <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}">Tổng hợp theo NV</a>
@@ -55,7 +64,7 @@
         </details>
 
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Kiểm soát &amp; Đồng bộ <span>▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Kiểm soát &amp; Đồng bộ <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/rule-trace" class="{{ 'active' if active_nav == 'rule_trace' else '' }}">Giải trình quy tắc</a>
             <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}">Yêu cầu điều chỉnh</a>
@@ -67,14 +76,6 @@
             {% endif %}
           </div>
         </details>
-      </div>
-    </details>
-
-    <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('lich', 'aliases') else '' }}">Lịch ▾</summary>
-      <div class="nav-menu">
-        <a href="/lich" class="{{ 'active' if active_nav == 'lich' else '' }}">Lịch xoay ca</a>
-        <a href="/aliases" class="{{ 'active' if active_nav == 'aliases' else '' }}">Alias NV (Biệt danh)</a>
       </div>
     </details>
 
