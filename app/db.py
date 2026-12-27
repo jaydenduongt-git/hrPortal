@@ -2291,6 +2291,10 @@ def fetch_schedule_matrix(
             s["isAddedRow"] = True
 
     shift_order.sort(key=lambda s: (s["startLocal"], s["shiftCode"]))
+    shown_keys = {"".join(fold_vi(s["shiftCode"]).split()) for s in shift_order}
+    available_shift_options = [
+        opt for opt in shift_options if "".join(fold_vi(opt["shiftCode"]).split()) not in shown_keys
+    ]
 
     return {
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
@@ -2303,7 +2307,7 @@ def fetch_schedule_matrix(
         "shifts": shift_order,
         "cells": cells,
         "totalShifts": len(rows),
-        "shiftOptions": shift_options,
+        "shiftOptions": available_shift_options,
         "addedShifts": valid_added,
     }
 

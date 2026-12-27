@@ -92,6 +92,7 @@
         {% if can_edit_matrix %}
         <tr class="lich-add-row">
           <th class="lich-sticky-col lich-add-row-hdr" scope="row">
+            {% if matrix.shiftOptions %}
             <form method="get" action="/lich" class="lich-add-row-form">
               <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
               <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
@@ -102,17 +103,26 @@
               <select id="lich-add-shift-select"
                       name="add"
                       class="lich-add-row-select"
-                      aria-label="Chọn ca hoặc khung giờ để thêm hàng vào bảng"
+                      aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
                       required>
-                <option value="">— Chọn ca —</option>
+                <option value="">— Chọn ca còn thiếu ({{ matrix.shiftOptions | length }}) —</option>
                 {% for opt in matrix.shiftOptions %}
                   <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
                 {% endfor %}
               </select>
               <button type="submit" class="lich-add-row-btn">+ Thêm hàng</button>
             </form>
+            {% else %}
+              <span class="lich-add-row-label">✓ Đã đủ ca</span>
+            {% endif %}
           </th>
-          <td colspan="7" class="lich-add-row-hint">Chọn ca / khung giờ ở cột trái để thêm hàng vào bảng lịch.</td>
+          <td colspan="7" class="lich-add-row-hint">
+            {% if matrix.shiftOptions %}
+              Chỉ hiển thị {{ matrix.shiftOptions | length }} ca / khung giờ của {{ matrix.activeBranch }} chưa có trong bảng lịch.
+            {% else %}
+              Tất cả ca / khung giờ của {{ matrix.activeBranch }} đã có trong bảng lịch.
+            {% endif %}
+          </td>
         </tr>
         {% endif %}
       </tbody>
