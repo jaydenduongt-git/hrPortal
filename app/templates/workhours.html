@@ -6,6 +6,12 @@
   <span class="subtitle">Nguồn: <code>hr."vwDailyAttendance"</code> · Chọn nhiều chi nhánh, tháng, năm hoặc khoảng ngày</span>
 </div>
 
+{% if return_to %}
+<div class="return-bar">
+  <a class="btn" href="{{ return_to }}">← Quay lại lưới trước đó</a>
+</div>
+{% endif %}
+
 <form class="filter-bar"
       method="get"
       action="/workhours"

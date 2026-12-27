@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
+{% block content %}
+<div class="page-header">
+  <h1>Khám phá lồng nhau (Chi nhánh › Nhân viên › Ngày › Ca)</h1>
+  <span class="subtitle">Drill-down, drill-up và drill-through không mất trạng thái · Giờ hiển thị <strong>1 chữ số thập phân</strong></span>
+</div>
+
+<form class="filter-bar"
+      method="get"
+      action="/explorer"
+      hx-get="/partials/explorer"
+      hx-target="#explorer-grid"
+      hx-sync="#explorer-grid:replace"
+      hx-trigger="change, keyup delay:250ms from:input[type='search']">
+  {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
+  {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
+  {{ search_box(q, user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) }}
+  <label class="toggle-label">
+    <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
+    Hiện dữ liệu mẫu
+  </label>
+  {{ hidden_submit() }}
+</form>
+
+<div id="explorer-grid">
+  {% include "partials/explorer_tree.html" %}
+</div>
+{% endblock %}

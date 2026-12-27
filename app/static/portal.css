@@ -172,6 +172,123 @@ html, body {
   z-index: 1;
 }
 
+/* Nested TreeGrid (/explorer) */
+.crumb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.crumb-sep {
+  color: var(--muted);
+}
+
+.crumb-link {
+  color: var(--brand);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.crumb-link.active {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.return-bar {
+  margin-bottom: 10px;
+}
+
+.treegrid .tree-l0 td {
+  background: #edf5f1;
+}
+
+.treegrid .tree-l1 td {
+  background: #ffffff;
+}
+
+.treegrid .tree-l2 td {
+  background: #f9fafb;
+}
+
+.treegrid .is-focus td {
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+
+.tree-toggle {
+  color: var(--ink);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tree-toggle:hover {
+  color: var(--brand);
+}
+
+.tree-caret {
+  display: inline-block;
+  width: 14px;
+  color: var(--brand);
+  font-size: 12px;
+}
+
+.tree-indent-1 {
+  padding-left: 26px;
+}
+
+.tree-indent-2 {
+  padding-left: 48px;
+}
+
+.tree-detail-row > td {
+  background: #f3f7f5;
+  padding: 10px 12px;
+}
+
+.nested-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  overflow-x: auto;
+}
+
+.nested-grid th {
+  background: #e6f4f1;
+  color: var(--brand);
+}
+
+.nested-fraud {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.drill-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tree-more-row td {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
 .container {
   max-width: 1040px;
   margin: 0 auto;

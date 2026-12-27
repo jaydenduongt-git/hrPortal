@@ -26,8 +26,9 @@
     </details>
 
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">Chấm công ▾</summary>
+      <summary class="{{ 'active' if active_nav in ('explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">Chấm công ▾</summary>
       <div class="nav-menu">
+        <a href="/explorer" class="{{ 'active' if active_nav == 'explorer' else '' }}">Khám phá (Cây lồng nhau)</a>
         <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}">Tổng hợp theo NV</a>
         <a href="/tong-cong" class="{{ 'active' if active_nav == 'tong_cong' else '' }}">Tổng Công (Giờ)</a>
         <a href="/detail-by-employee" class="{{ 'active' if active_nav == 'detail_emp' else '' }}">Chi tiết theo NV</a>

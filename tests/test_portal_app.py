@@ -13,8 +13,8 @@ import psycopg2
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
-from app.db import WORKHOURS_SORT, _resolve_order_by
-from app.main import create_app
+from app.db import WORKHOURS_SORT, _resolve_order_by, parse_open_paths
+from app.main import create_app, sanitize_return_to
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "app"
@@ -83,6 +83,20 @@ class PortalStaticBoundaryTests(unittest.TestCase):
         k2, d2, sql2 = _resolve_order_by("work", "asc", WORKHOURS_SORT, "date", "desc", '"employeeCode" ASC')
         self.assertEqual((k2, d2), ("work", "asc"))
         self.assertEqual(sql2, '"totalWorkingMin" ASC, "employeeCode" ASC')
+
+    def test_return_to_blocks_open_redirects_and_allows_internal(self) -> None:
+        self.assertEqual(sanitize_return_to("https://evil.com/phish"), "")
+        self.assertEqual(sanitize_return_to("//evil.com/explorer"), "")
+        self.assertEqual(sanitize_return_to("/\\evil.com"), "")
+        self.assertEqual(sanitize_return_to("/not-allowlisted?x=1"), "")
+        self.assertEqual(sanitize_return_to("javascript:alert(1)"), "")
+        self.assertEqual(sanitize_return_to("/explorer?open=CN1&focus=CN1"), "/explorer?open=CN1&focus=CN1")
+
+    def test_parse_open_paths_caps_depth_and_node_count(self) -> None:
+        raw = ",".join([f"CN1/E{i:03d}" for i in range(30)] + ["CN1/E001/2026-12-01/EXTRA"])
+        parsed = parse_open_paths(raw)
+        self.assertEqual(len(parsed), 20)
+        self.assertFalse(any(p.count("/") >= 3 for p in parsed))
 
 
 class PortalRouteAndSecurityTests(unittest.TestCase):
@@ -202,7 +216,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         client = self._build_client(settings)
         # Client attempts to spoof FOUNDER via headers — must be ignored!
         spoof = {"X-User-Email": "admin@pmk.vn", "X-Dev-Role": "FOUNDER"}
-        for path in ("/", "/summary", "/tong-cong", "/detail-by-employee", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
+        for path in ("/", "/explorer", "/partials/explorer", "/summary", "/tong-cong", "/detail-by-employee", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
             resp = client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for EMPLOYEE on {path}")
 

@@ -1087,3 +1087,324 @@ def fetch_employee_detail_rollup(
             grand[k] += e[k]
 
     return {"employees": employees, "grandTotal": grand}
+
+
+MAX_OPEN_NODES = 20
+MAX_TREE_CHILDREN = 50
+
+
+def parse_open_paths(raw_open: str) -> list[str]:
+    """Parse and cap comma-separated tree paths (max 20 nodes, max depth 3)."""
+    if not raw_open:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for token in raw_open.split(","):
+        cleaned = token.strip()
+        if not cleaned or len(cleaned) > 80:
+            continue
+        parts = [p.strip() for p in cleaned.split("/") if p.strip()]
+        if not (1 <= len(parts) <= 3):
+            continue
+        canonical = "/".join(parts)
+        if canonical not in seen:
+            seen.add(canonical)
+            out.append(canonical)
+        if len(out) >= MAX_OPEN_NODES:
+            break
+    return out
+
+
+def fetch_explorer_tree(
+    engine: Engine,
+    *,
+    open_paths: Sequence[str],
+    branches: Sequence[str] | None = None,
+    search: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    years: Sequence[int] | None = None,
+    months: Sequence[int] | None = None,
+    include_demo: bool = False,
+    include_fraud: bool = False,
+) -> dict[str, Any]:
+    """Bounded <= 4 (+1 optional fraud) batched queries against hr.\"vw*\" — zero N+1."""
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
+    cleaned_search = search.strip()[:50]
+
+    base_clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
+    base_params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        base_clauses.append('"branchCode" = ANY(:branches)')
+        base_params["branches"] = clean_branches
+    if cleaned_search:
+        base_clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        base_params["pattern"] = f"%{cleaned_search}%"
+    base_clauses.extend(
+        _build_date_clauses(
+            col='"attendanceDate"',
+            start_date=start_date,
+            end_date=end_date,
+            years=years,
+            months=months,
+            params=base_params,
+        )
+    )
+    where_base = "WHERE " + " AND ".join(base_clauses)
+
+    open_set = set(open_paths[:MAX_OPEN_NODES])
+    open_branch_codes: list[str] = []
+    open_emp_keys: list[tuple[str, str]] = []
+    open_date_keys: list[tuple[str, str, str]] = []
+    for path in open_set:
+        parts = path.split("/")
+        if len(parts) == 1:
+            open_branch_codes.append(parts[0])
+        elif len(parts) == 2:
+            if parts[0] not in open_branch_codes:
+                open_branch_codes.append(parts[0])
+            open_emp_keys.append((parts[0], parts[1]))
+        elif len(parts) == 3:
+            if parts[0] not in open_branch_codes:
+                open_branch_codes.append(parts[0])
+            if (parts[0], parts[1]) not in open_emp_keys:
+                open_emp_keys.append((parts[0], parts[1]))
+            open_date_keys.append((parts[0], parts[1], parts[2]))
+
+    with engine.connect() as conn:
+        # Query 1: Level 0 — Branches
+        q_branch = text(
+            f"""
+            SELECT
+                COALESCE("branchCode", 'UNASSIGNED') AS "branchCode",
+                COUNT(DISTINCT "employeeCode")::INTEGER AS "employeeCount",
+                COUNT(*)::INTEGER AS "shiftCount",
+                COALESCE(SUM("totalWorkingMin"), 0)::INTEGER AS "totalMin",
+                COALESCE(SUM("dayMin"), 0)::INTEGER AS "dayMin",
+                COALESCE(SUM("nightMin"), 0)::INTEGER AS "nightMin",
+                COALESCE(SUM("otMin"), 0)::INTEGER AS "otMin",
+                COALESCE(SUM("totalManDay"), 0.00) AS "totalManDay",
+                SUM(CASE WHEN "punchStatusFlag" IN (
+                    'Excess Punches','No Punch','Missed Clock In','Missed Clock Out',
+                    'Missed Final Clock Out','Overlapping Shifts','> 2 Shifts'
+                ) THEN 1 ELSE 0 END)::INTEGER AS "exceptionCount"
+            FROM hr."vwDailyAttendance"
+            {where_base}
+            GROUP BY COALESCE("branchCode", 'UNASSIGNED')
+            ORDER BY "branchCode" ASC
+            LIMIT 20
+            """
+        )
+        branch_rows = [dict(r) for r in conn.execute(q_branch, base_params).mappings().all()]
+
+        # Query 2: Level 1 — Employees inside open branches (batched ANY)
+        emp_by_branch: dict[str, list[dict[str, Any]]] = {}
+        emp_more_by_branch: dict[str, bool] = {}
+        if open_branch_codes:
+            p2 = {**base_params, "open_branches": open_branch_codes}
+            q_emp = text(
+                f"""
+                SELECT
+                    COALESCE("branchCode", 'UNASSIGNED') AS "branchCode",
+                    "employeeCode",
+                    "displayName",
+                    COUNT(DISTINCT "attendanceDate")::INTEGER AS "workdayCount",
+                    COUNT(*)::INTEGER AS "shiftCount",
+                    COALESCE(SUM("totalWorkingMin"), 0)::INTEGER AS "totalMin",
+                    COALESCE(SUM("otMin"), 0)::INTEGER AS "otMin",
+                    COALESCE(SUM("totalManDay"), 0.00) AS "totalManDay",
+                    SUM(CASE WHEN "punchStatusFlag" IN (
+                        'Excess Punches','No Punch','Missed Clock In','Missed Clock Out',
+                        'Missed Final Clock Out','Overlapping Shifts','> 2 Shifts'
+                    ) THEN 1 ELSE 0 END)::INTEGER AS "exceptionCount"
+                FROM hr."vwDailyAttendance"
+                {where_base}
+                  AND COALESCE("branchCode", 'UNASSIGNED') = ANY(:open_branches)
+                GROUP BY COALESCE("branchCode", 'UNASSIGNED'), "employeeCode", "displayName"
+                ORDER BY "branchCode" ASC, "totalMin" DESC, "employeeCode" ASC
+                """
+            )
+            for r in conn.execute(q_emp, p2).mappings().all():
+                bc = str(r["branchCode"])
+                bucket = emp_by_branch.setdefault(bc, [])
+                if len(bucket) < MAX_TREE_CHILDREN:
+                    bucket.append(dict(r))
+                else:
+                    emp_more_by_branch[bc] = True
+
+        # Query 3: Level 2 — Dates inside open employees (batched ANY)
+        dates_by_emp: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        dates_more_by_emp: dict[tuple[str, str], bool] = {}
+        open_emp_codes = list({ec for _, ec in open_emp_keys})
+        if open_emp_codes:
+            p3 = {**base_params, "open_emps": open_emp_codes}
+            q_date = text(
+                f"""
+                SELECT
+                    COALESCE("branchCode", 'UNASSIGNED') AS "branchCode",
+                    "employeeCode",
+                    "attendanceDate",
+                    COUNT(*)::INTEGER AS "shiftCount",
+                    COALESCE(SUM("totalWorkingMin"), 0)::INTEGER AS "totalMin",
+                    COALESCE(SUM("otMin"), 0)::INTEGER AS "otMin",
+                    COALESCE(SUM("totalManDay"), 0.00) AS "totalManDay",
+                    STRING_AGG(DISTINCT COALESCE("punchStatusFlag", '—'), ', ') AS "statusSummary"
+                FROM hr."vwDailyAttendance"
+                {where_base}
+                  AND "employeeCode" = ANY(:open_emps)
+                GROUP BY COALESCE("branchCode", 'UNASSIGNED'), "employeeCode", "attendanceDate"
+                ORDER BY "attendanceDate" DESC
+                """
+            )
+            open_emp_set = set(open_emp_keys)
+            for r in conn.execute(q_date, p3).mappings().all():
+                ek = (str(r["branchCode"]), str(r["employeeCode"]))
+                if ek not in open_emp_set:
+                    continue
+                bucket = dates_by_emp.setdefault(ek, [])
+                if len(bucket) < MAX_TREE_CHILDREN:
+                    bucket.append(dict(r))
+                else:
+                    dates_more_by_emp[ek] = True
+
+        # Query 4: Level 3 — Shifts inside open dates (batched ANY)
+        shifts_by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        open_date_emps = list({ec for _, ec, _ in open_date_keys})
+        open_date_vals = []
+        for _, _, ds in open_date_keys:
+            pd = _parse_iso_date(ds)
+            if pd is not None and pd not in open_date_vals:
+                open_date_vals.append(pd)
+        if open_date_emps and open_date_vals:
+            p4 = {**base_params, "detail_emps": open_date_emps, "detail_dates": open_date_vals}
+            q_shift = text(
+                f"""
+                SELECT
+                    COALESCE("branchCode", 'UNASSIGNED') AS "branchCode",
+                    "employeeCode",
+                    "attendanceDate",
+                    "shiftCode",
+                    "totalWorkingMin",
+                    "dayMin",
+                    "nightMin",
+                    "otMin",
+                    "totalManDay",
+                    "punchStatusFlag"
+                FROM hr."vwDailyAttendance"
+                {where_base}
+                  AND "employeeCode" = ANY(:detail_emps)
+                  AND "attendanceDate" = ANY(:detail_dates)
+                ORDER BY "shiftCode" ASC
+                LIMIT 200
+                """
+            )
+            open_date_set = set(open_date_keys)
+            for r in conn.execute(q_shift, p4).mappings().all():
+                dk = (str(r["branchCode"]), str(r["employeeCode"]), str(r["attendanceDate"]))
+                if dk in open_date_set:
+                    shifts_by_key.setdefault(dk, []).append(dict(r))
+
+        # Optional Query 5: Fraud signals ONLY for FOUNDER/HR inside open dates
+        fraud_by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        if include_fraud and open_date_emps and open_date_vals:
+            q_fraud = text(
+                """
+                SELECT
+                    "branchCode",
+                    "employeeCode",
+                    "attendanceDate",
+                    "shiftCode",
+                    "riskScore",
+                    "riskTier",
+                    "riskClass",
+                    "signalCodes"
+                FROM hr."vwFraudSignals"
+                WHERE "employeeCode" = ANY(:detail_emps)
+                  AND "attendanceDate" = ANY(:detail_dates)
+                ORDER BY "riskScore" DESC
+                LIMIT 100
+                """
+            )
+            open_date_set = set(open_date_keys)
+            for r in conn.execute(q_fraud, {"detail_emps": open_date_emps, "detail_dates": open_date_vals}).mappings().all():
+                dk = (str(r["branchCode"]), str(r["employeeCode"]), str(r["attendanceDate"]))
+                if dk in open_date_set:
+                    fraud_by_key.setdefault(dk, []).append(dict(r))
+
+    # Assemble clean nested tree structure with precomputed open/close paths
+    branches_out: list[dict[str, Any]] = []
+    grand = {"employees": 0, "shifts": 0, "totalMin": 0, "otMin": 0, "totalManDay": 0.0, "exceptions": 0}
+    for br in branch_rows:
+        bc = str(br["branchCode"])
+        b_path = bc
+        b_open = b_path in open_set
+        emps_out: list[dict[str, Any]] = []
+        if b_open:
+            for er in emp_by_branch.get(bc, []):
+                ec = str(er["employeeCode"])
+                e_path = f"{bc}/{ec}"
+                e_open = e_path in open_set
+                dates_out: list[dict[str, Any]] = []
+                if e_open:
+                    for dr in dates_by_emp.get((bc, ec), []):
+                        ds = str(dr["attendanceDate"])
+                        d_path = f"{bc}/{ec}/{ds}"
+                        d_open = d_path in open_set
+                        dates_out.append(
+                            {
+                                "path": d_path,
+                                "domId": "n-" + d_path.replace("/", "-"),
+                                "attendanceDate": ds,
+                                "shiftCount": int(dr["shiftCount"]),
+                                "totalHours": int(dr["totalMin"]) / 60.0,
+                                "otHours": int(dr["otMin"]) / 60.0,
+                                "totalManDay": float(dr["totalManDay"]),
+                                "statusSummary": dr["statusSummary"],
+                                "isOpen": d_open,
+                                "shifts": shifts_by_key.get((bc, ec, ds), []) if d_open else [],
+                                "fraud": fraud_by_key.get((bc, ec, ds), []) if (d_open and include_fraud) else [],
+                            }
+                        )
+                emps_out.append(
+                    {
+                        "path": e_path,
+                        "domId": "n-" + e_path.replace("/", "-"),
+                        "employeeCode": ec,
+                        "displayName": str(er["displayName"]),
+                        "workdayCount": int(er["workdayCount"]),
+                        "shiftCount": int(er["shiftCount"]),
+                        "totalHours": int(er["totalMin"]) / 60.0,
+                        "otHours": int(er["otMin"]) / 60.0,
+                        "totalManDay": float(er["totalManDay"]),
+                        "exceptionCount": int(er["exceptionCount"]),
+                        "isOpen": e_open,
+                        "dates": dates_out,
+                        "hasMoreDates": bool(dates_more_by_emp.get((bc, ec), False)),
+                    }
+                )
+        branches_out.append(
+            {
+                "path": b_path,
+                "domId": "n-" + b_path.replace("/", "-"),
+                "branchCode": bc,
+                "employeeCount": int(br["employeeCount"]),
+                "shiftCount": int(br["shiftCount"]),
+                "totalHours": int(br["totalMin"]) / 60.0,
+                "otHours": int(br["otMin"]) / 60.0,
+                "totalManDay": float(br["totalManDay"]),
+                "exceptionCount": int(br["exceptionCount"]),
+                "isOpen": b_open,
+                "employees": emps_out,
+                "hasMoreEmployees": bool(emp_more_by_branch.get(bc, False)),
+            }
+        )
+        grand["employees"] += int(br["employeeCount"])
+        grand["shifts"] += int(br["shiftCount"])
+        grand["totalMin"] += int(br["totalMin"])
+        grand["otMin"] += int(br["otMin"])
+        grand["totalManDay"] += float(br["totalManDay"])
+        grand["exceptions"] += int(br["exceptionCount"])
+
+    grand["totalHours"] = grand["totalMin"] / 60.0
+    grand["otHours"] = grand["otMin"] / 60.0
+    return {"branches": branches_out, "grandTotal": grand, "openPaths": sorted(open_set)}

@@ -1,0 +1,198 @@
+{% from "partials/filters.html" import active_filters_strip %}
+
+<nav class="crumb-bar" aria-label="Đường dẫn drill-up">
+  {% for c in crumbs %}
+    {% if not loop.first %}<span class="crumb-sep">›</span>{% endif %}
+    <a class="crumb-link {{ 'active' if loop.last else '' }}"
+       href="{{ c.href }}"
+       hx-get="{{ c.hx_url }}"
+       hx-target="#explorer-grid"
+       hx-sync="#explorer-grid:replace">{{ c.label }}</a>
+  {% endfor %}
+</nav>
+
+{{ active_filters_strip(active_filters, clear_url) }}
+
+<div class="pager-bar">
+  <span>
+    Tổng: <strong>{{ tree.grandTotal.employees }}</strong> NV ·
+    <strong>{{ tree.grandTotal.shifts }}</strong> ca ·
+    <strong>{{ '%.1f' | format(tree.grandTotal.totalHours) }}</strong> giờ ·
+    <strong>{{ '%.1f' | format(tree.grandTotal.otHours) }}</strong> giờ OT ·
+    <strong>{{ '%.2f' | format(tree.grandTotal.totalManDay) }}</strong> công ·
+    <strong>{{ tree.grandTotal.exceptions }}</strong> ngoại lệ
+  </span>
+</div>
+
+<div class="table-wrap">
+  <table class="treegrid" role="treegrid" aria-label="Lưới dữ liệu lồng nhau">
+    <thead>
+      <tr>
+        <th>Cấp bậc (Chi nhánh › Nhân viên › Ngày)</th>
+        <th class="num">Quy mô</th>
+        <th class="num">Tổng (Giờ)</th>
+        <th class="num">OT (Giờ)</th>
+        <th class="num">Công</th>
+        <th class="num">Trạng thái / Ngoại lệ</th>
+      </tr>
+    </thead>
+    {% for br in tree.branches %}
+    {% set bu = node_urls.get(br.path, {'href': '#', 'hx_url': ''}) %}
+    <tbody>
+      <tr id="{{ br.domId }}"
+          class="tree-row tree-l0 {{ 'is-focus' if focus == br.path else '' }}"
+          data-path="{{ br.path }}"
+          aria-level="1"
+          aria-expanded="{{ 'true' if br.isOpen else 'false' }}">
+        <td>
+          <a class="tree-toggle"
+             href="{{ bu.href }}"
+             hx-get="{{ bu.hx_url }}"
+             hx-target="#explorer-grid"
+             hx-sync="#explorer-grid:replace">
+            <span class="tree-caret">{{ '▾' if br.isOpen else '▸' }}</span>
+            <strong>{{ br.branchCode }}</strong>
+          </a>
+        </td>
+        <td class="num">{{ br.employeeCount }} NV / {{ br.shiftCount }} ca</td>
+        <td class="num"><strong>{{ '%.1f' | format(br.totalHours) }}</strong></td>
+        <td class="num">{{ '%.1f' | format(br.otHours) }}</td>
+        <td class="num"><strong>{{ '%.2f' | format(br.totalManDay) }}</strong></td>
+        <td class="num">
+          {% if br.exceptionCount > 0 %}
+            <span class="badge badge-demo">{{ br.exceptionCount }} ngoại lệ</span>
+          {% else %}
+            <span class="badge badge-ok">OK</span>
+          {% endif %}
+        </td>
+      </tr>
+
+      {% if br.isOpen %}
+        {% for emp in br.employees %}
+        {% set eu = node_urls.get(emp.path, {'href': '#', 'hx_url': ''}) %}
+        <tr id="{{ emp.domId }}"
+            class="tree-row tree-l1 {{ 'is-focus' if focus == emp.path else '' }}"
+            data-path="{{ emp.path }}"
+            aria-level="2"
+            aria-expanded="{{ 'true' if emp.isOpen else 'false' }}">
+          <td class="tree-indent-1">
+            <a class="tree-toggle"
+               href="{{ eu.href }}"
+               hx-get="{{ eu.hx_url }}"
+               hx-target="#explorer-grid"
+               hx-sync="#explorer-grid:replace">
+              <span class="tree-caret">{{ '▾' if emp.isOpen else '▸' }}</span>
+              <strong>{{ emp.employeeCode }}</strong> · {{ emp.displayName }}
+            </a>
+          </td>
+          <td class="num">{{ emp.workdayCount }} ngày / {{ emp.shiftCount }} ca</td>
+          <td class="num"><strong>{{ '%.1f' | format(emp.totalHours) }}</strong></td>
+          <td class="num">{{ '%.1f' | format(emp.otHours) }}</td>
+          <td class="num">{{ '%.2f' | format(emp.totalManDay) }}</td>
+          <td class="num">
+            {% if emp.exceptionCount > 0 %}
+              <span class="badge badge-demo">{{ emp.exceptionCount }} ngoại lệ</span>
+            {% else %}
+              <span class="badge badge-ok">OK</span>
+            {% endif %}
+          </td>
+        </tr>
+
+          {% if emp.isOpen %}
+            {% for dt in emp.dates %}
+            {% set du = node_urls.get(dt.path, {'href': '#', 'hx_url': ''}) %}
+            <tr id="{{ dt.domId }}"
+                class="tree-row tree-l2 {{ 'is-focus' if focus == dt.path else '' }}"
+                data-path="{{ dt.path }}"
+                aria-level="3"
+                aria-expanded="{{ 'true' if dt.isOpen else 'false' }}">
+              <td class="tree-indent-2">
+                <a class="tree-toggle"
+                   href="{{ du.href }}"
+                   hx-get="{{ du.hx_url }}"
+                   hx-target="#explorer-grid"
+                   hx-sync="#explorer-grid:replace">
+                  <span class="tree-caret">{{ '▾' if dt.isOpen else '▸' }}</span>
+                  {{ dt.attendanceDate }}
+                </a>
+              </td>
+              <td class="num">{{ dt.shiftCount }} ca</td>
+              <td class="num"><strong>{{ '%.1f' | format(dt.totalHours) }}</strong></td>
+              <td class="num">{{ '%.1f' | format(dt.otHours) }}</td>
+              <td class="num">{{ '%.2f' | format(dt.totalManDay) }}</td>
+              <td class="num"><span class="badge badge-info">{{ dt.statusSummary }}</span></td>
+            </tr>
+
+              {% if dt.isOpen %}
+              <tr class="tree-detail-row" data-path="{{ dt.path }}/detail">
+                <td colspan="6">
+                  <div class="nested-box">
+                    <table class="nested-grid">
+                      <thead>
+                        <tr>
+                          <th>Ca</th>
+                          <th class="num">Tổng (Giờ)</th>
+                          <th class="num">Ngày (Giờ)</th>
+                          <th class="num">Đêm (Giờ)</th>
+                          <th class="num">OT (Giờ)</th>
+                          <th class="num">Công</th>
+                          <th>Trạng thái</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for s in dt.shifts %}
+                        <tr>
+                          <td><strong>{{ s.shiftCode }}</strong></td>
+                          <td class="num"><strong>{{ '%.1f' | format(s.totalWorkingMin / 60.0) }}</strong></td>
+                          <td class="num">{{ '%.1f' | format(s.dayMin / 60.0) }}</td>
+                          <td class="num">{{ '%.1f' | format(s.nightMin / 60.0) }}</td>
+                          <td class="num">{{ '%.1f' | format(s.otMin / 60.0) }}</td>
+                          <td class="num">{{ '%.2f' | format(s.totalManDay | float) }}</td>
+                          <td><span class="badge badge-ok">{{ s.punchStatusFlag or '—' }}</span></td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+
+                    {% if include_fraud and dt.fraud %}
+                    <div class="nested-fraud">
+                      <strong>Tín hiệu cần kiểm tra (FOUNDER / HR):</strong>
+                      {% for f in dt.fraud %}
+                        <span class="badge badge-demo">{{ f.riskTier }} ({{ f.riskScore }}) · {{ f.signalCodes }}</span>
+                      {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <div class="drill-actions">
+                      <a class="btn" href="/workhours?q={{ emp.employeeCode | urlencode }}&start_date={{ dt.attendanceDate }}&end_date={{ dt.attendanceDate }}&return_to={{ current_url | urlencode }}">Mở Giờ công →</a>
+                      <a class="btn" href="/risk?q={{ emp.employeeCode | urlencode }}&start_date={{ dt.attendanceDate }}&end_date={{ dt.attendanceDate }}">Mở Cảnh báo →</a>
+                      {% if include_fraud %}
+                        <a class="btn" href="/fraud?q={{ emp.employeeCode | urlencode }}&start_date={{ dt.attendanceDate }}&end_date={{ dt.attendanceDate }}">Mở Cần kiểm tra →</a>
+                      {% endif %}
+                    </div>
+                  </div>
+                </td>
+              </tr>
+              {% endif %}
+            {% endfor %}
+            {% if emp.hasMoreDates %}
+            <tr class="tree-more-row">
+              <td colspan="6" class="tree-indent-2">Đang hiển thị tối đa 50 ngày gần nhất — hãy thu hẹp khoảng ngày hoặc <a class="cell-link" href="/workhours?q={{ emp.employeeCode | urlencode }}&return_to={{ current_url | urlencode }}">mở toàn bộ</a>.</td>
+            </tr>
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {% if br.hasMoreEmployees %}
+        <tr class="tree-more-row">
+          <td colspan="6" class="tree-indent-1">Đang hiển thị tối đa 50 nhân viên — hãy lọc thêm theo tên/mã NV hoặc <a class="cell-link" href="/summary?branch={{ br.branchCode | urlencode }}">xem danh sách đầy đủ</a>.</td>
+        </tr>
+        {% endif %}
+      {% endif %}
+    </tbody>
+    {% else %}
+    <tbody>
+      <tr><td colspan="6" class="empty-state">Không có dữ liệu phù hợp với bộ lọc hiện tại.</td></tr>
+    </tbody>
+    {% endfor %}
+  </table>
+</div>

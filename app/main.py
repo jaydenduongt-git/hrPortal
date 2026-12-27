@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -34,6 +34,7 @@ from app.db import (
     fetch_employee_autocomplete,
     fetch_employee_detail_rollup,
     fetch_employee_summary_page,
+    fetch_explorer_tree,
     fetch_fraud_30d,
     fetch_fraud_signals_page,
     fetch_fraud_tier_counts,
@@ -43,6 +44,7 @@ from app.db import (
     fetch_risk_queue_page,
     fetch_tong_cong_matrix,
     get_engine,
+    parse_open_paths,
 )
 
 APP_DIR = Path(__file__).resolve().parent
@@ -78,6 +80,103 @@ def _query_url(base_path: str, **params: Any) -> str:
             continue
         clean[k] = v
     return f"{base_path}?{urlencode(clean, doseq=True)}" if clean else base_path
+
+
+ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
+    {
+        "/",
+        "/explorer",
+        "/summary",
+        "/tong-cong",
+        "/detail-by-employee",
+        "/workhours",
+        "/risk",
+        "/fraud",
+        "/directory",
+        "/rule-trace",
+    }
+)
+
+
+def sanitize_return_to(raw: str) -> str:
+    """Allow ONLY relative internal paths on the allowlist (zero open redirect)."""
+    candidate = (raw or "").strip()
+    if not candidate or len(candidate) > 600:
+        return ""
+    if candidate.startswith("//") or "\\" in candidate or "\r" in candidate or "\n" in candidate:
+        return ""
+    parsed = urlsplit(candidate)
+    if parsed.scheme or parsed.netloc:
+        return ""
+    if parsed.path not in ALLOWED_RETURN_PATHS:
+        return ""
+    return f"{parsed.path}?{parsed.query}" if parsed.query else parsed.path
+
+
+def _toggle_open_paths(open_list: list[str], target_path: str) -> list[str]:
+    """Toggle a node path; collapsing removes the node AND all descendants."""
+    if target_path in open_list:
+        prefix = f"{target_path}/"
+        return [p for p in open_list if p != target_path and not p.startswith(prefix)]
+    next_list = list(open_list)
+    parts = target_path.split("/")
+    for i in range(1, len(parts) + 1):
+        anc = "/".join(parts[:i])
+        if anc not in next_list:
+            next_list.append(anc)
+    return next_list[:20]
+
+
+def _build_explorer_urls(
+    tree: dict[str, Any],
+    open_list: list[str],
+    focus: str,
+    filters: dict[str, Any],
+) -> tuple[dict[str, dict[str, str]], list[dict[str, str]], str]:
+    """Precompute toggle href/hx_url per node, drill-up breadcrumb, and current canonical URL."""
+    base_state = {**filters, "open": ",".join(open_list) if open_list else None, "focus": focus or None}
+    current_url = _query_url("/explorer", **base_state)
+
+    node_urls: dict[str, dict[str, str]] = {}
+
+    def _reg(path: str) -> None:
+        toggled = _toggle_open_paths(open_list, path)
+        next_focus = "/".join(path.split("/")[:-1]) if path in open_list else path
+        dom_id = "n-" + path.replace("/", "-")
+        state = {**filters, "open": ",".join(toggled) if toggled else None, "focus": next_focus or None}
+        href = _query_url("/explorer", **state) + (f"#{dom_id}" if path not in open_list else "")
+        hx_url = _query_url("/partials/explorer", **state)
+        node_urls[path] = {"href": href, "hx_url": hx_url}
+
+    for br in tree["branches"]:
+        _reg(br["path"])
+        for emp in br["employees"]:
+            _reg(emp["path"])
+            for dt in emp["dates"]:
+                _reg(dt["path"])
+
+    # Drill-up breadcrumb from focus prefix
+    crumbs: list[dict[str, str]] = [
+        {
+            "label": "Toàn công ty",
+            "href": _query_url("/explorer", **filters),
+            "hx_url": _query_url("/partials/explorer", **filters),
+        }
+    ]
+    focus_parts = [p for p in (focus or "").split("/") if p]
+    for i in range(1, len(focus_parts) + 1):
+        prefix = "/".join(focus_parts[:i])
+        anc_open = ["/".join(focus_parts[:j]) for j in range(1, i + 1)]
+        state = {**filters, "open": ",".join(anc_open), "focus": prefix}
+        crumbs.append(
+            {
+                "label": focus_parts[i - 1],
+                "href": _query_url("/explorer", **state),
+                "hx_url": _query_url("/partials/explorer", **state),
+            }
+        )
+
+    return node_urls, crumbs, current_url
 
 
 def _build_sort_meta(
@@ -207,6 +306,7 @@ def create_app() -> FastAPI:
         page: int = Query(default=1, ge=1),
         sort: str = Query(default="date", max_length=20),
         dir: str = Query(default="desc", max_length=10),
+        return_to: str = Query(default="", max_length=600),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -254,6 +354,7 @@ def create_app() -> FastAPI:
             "include_demo": include_demo,
             "active_filters": _build_active_filters("/workhours", filters),
             "clear_url": "/workhours",
+            "return_to": sanitize_return_to(return_to),
             "prev_url": _query_url("/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
             "next_url": _query_url("/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -274,6 +375,7 @@ def create_app() -> FastAPI:
         page: int = Query(default=1, ge=1),
         sort: str = Query(default="date", max_length=20),
         dir: str = Query(default="desc", max_length=10),
+        return_to: str = Query(default="", max_length=600),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -302,7 +404,7 @@ def create_app() -> FastAPI:
         }
         page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
         sort_meta = _build_sort_meta("/workhours", "/partials/workhours", tuple(WORKHOURS_SORT), pager["sort"], pager["dir"], filters)
-        return TEMPLATES.TemplateResponse(
+        resp = TEMPLATES.TemplateResponse(
             request=request,
             name="partials/workhours_panel.html",
             context={
@@ -318,6 +420,8 @@ def create_app() -> FastAPI:
                 "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
+        resp.headers["HX-Push-Url"] = _query_url("/workhours", page=pager["page"] if pager["page"] > 1 else None, **page_filters)
+        return resp
 
     @application.get("/rule-trace", response_class=HTMLResponse)
     def rule_trace(
@@ -495,7 +599,7 @@ def create_app() -> FastAPI:
         }
         page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
         sort_meta = _build_sort_meta("/risk", "/partials/risk", tuple(RISK_SORT), pager["sort"], pager["dir"], filters)
-        return TEMPLATES.TemplateResponse(
+        resp = TEMPLATES.TemplateResponse(
             request=request,
             name="partials/risk_panel.html",
             context={
@@ -511,6 +615,8 @@ def create_app() -> FastAPI:
                 "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
+        resp.headers["HX-Push-Url"] = _query_url("/risk", page=pager["page"] if pager["page"] > 1 else None, **page_filters)
+        return resp
 
     @application.get("/adjustments", response_class=HTMLResponse)
     def adjustments(
@@ -754,7 +860,7 @@ def create_app() -> FastAPI:
         }
         page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
         sort_meta = _build_sort_meta("/fraud", "/partials/fraud", tuple(FRAUD_SORT), pager["sort"], pager["dir"], filters)
-        return TEMPLATES.TemplateResponse(
+        resp = TEMPLATES.TemplateResponse(
             request=request,
             name="partials/fraud_panel.html",
             context={
@@ -770,6 +876,8 @@ def create_app() -> FastAPI:
                 "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
+        resp.headers["HX-Push-Url"] = _query_url("/fraud", page=pager["page"] if pager["page"] > 1 else None, **page_filters)
+        return resp
 
     @application.get("/partials/employee-options", response_class=HTMLResponse)
     def employee_options(
@@ -890,6 +998,132 @@ def create_app() -> FastAPI:
                 "clear_url": "/detail-by-employee",
             },
         )
+
+    @application.get("/explorer", response_class=HTMLResponse)
+    def explorer(
+        request: Request,
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        include_demo: bool = Query(default=False),
+        open: str = Query(default="", max_length=600),
+        focus: str = Query(default="", max_length=80),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        open_list = parse_open_paths(open)
+        include_fraud = user.role_code in ("FOUNDER", "HR")
+        tree = fetch_explorer_tree(
+            engine,
+            open_paths=open_list,
+            branches=branch,
+            search=q,
+            start_date=start_date,
+            end_date=end_date,
+            years=year,
+            months=month,
+            include_demo=include_demo,
+            include_fraud=include_fraud,
+        )
+        filters = {
+            "branch": branch,
+            "q": q,
+            "start_date": start_date,
+            "end_date": end_date,
+            "year": year,
+            "month": month,
+            "include_demo": include_demo or None,
+        }
+        node_urls, crumbs, current_url = _build_explorer_urls(tree, open_list, focus, filters)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="explorer.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "explorer",
+                "page_title": "Khám phá lồng nhau",
+                "tree": tree,
+                "node_urls": node_urls,
+                "crumbs": crumbs,
+                "focus": focus,
+                "current_url": current_url,
+                "include_fraud": include_fraud,
+                "all_branches": ALL_BRANCHES,
+                "all_years": ALL_YEARS,
+                "all_months": ALL_MONTHS,
+                "selected_branches": branch,
+                "selected_years": [str(y) for y in year],
+                "selected_months": [str(m) for m in month],
+                "start_date": start_date,
+                "end_date": end_date,
+                "q": q,
+                "include_demo": include_demo,
+                "active_filters": _build_active_filters("/explorer", filters),
+                "clear_url": "/explorer",
+            },
+        )
+
+    @application.get("/partials/explorer", response_class=HTMLResponse)
+    def explorer_partial(
+        request: Request,
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        include_demo: bool = Query(default=False),
+        open: str = Query(default="", max_length=600),
+        focus: str = Query(default="", max_length=80),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        open_list = parse_open_paths(open)
+        include_fraud = user.role_code in ("FOUNDER", "HR")
+        tree = fetch_explorer_tree(
+            engine,
+            open_paths=open_list,
+            branches=branch,
+            search=q,
+            start_date=start_date,
+            end_date=end_date,
+            years=year,
+            months=month,
+            include_demo=include_demo,
+            include_fraud=include_fraud,
+        )
+        filters = {
+            "branch": branch,
+            "q": q,
+            "start_date": start_date,
+            "end_date": end_date,
+            "year": year,
+            "month": month,
+            "include_demo": include_demo or None,
+        }
+        node_urls, crumbs, current_url = _build_explorer_urls(tree, open_list, focus, filters)
+        resp = TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/explorer_tree.html",
+            context={
+                "request": request,
+                "user": user,
+                "tree": tree,
+                "node_urls": node_urls,
+                "crumbs": crumbs,
+                "focus": focus,
+                "current_url": current_url,
+                "include_fraud": include_fraud,
+                "active_filters": _build_active_filters("/explorer", filters),
+                "clear_url": "/explorer",
+            },
+        )
+        resp.headers["HX-Push-Url"] = current_url
+        return resp
 
     @application.get("/rules", response_class=HTMLResponse)
     def business_rules(
