@@ -36,6 +36,8 @@ def build_shift_window(
     duration_min: int | None,
     expected_punches: int = 2,
     shift_code: str = "",
+    allow_early: bool = False,
+    allow_late: bool = False,
 ) -> ShiftInput | None:
     if shift_start_local is None or duration_min is None or duration_min <= 0:
         return None
@@ -46,8 +48,8 @@ def build_shift_window(
         shift_start=s_start,
         shift_end=s_end,
         expected_punches=2 if expected_punches not in (2, 4) else expected_punches,
-        allow_early=False,
-        allow_late=False,
+        allow_early=bool(allow_early),
+        allow_late=bool(allow_late),
     )
 
 
@@ -71,6 +73,9 @@ def recompute_and_compare(
             p."otMin",
             p."totalManDay",
             p."punchStatusFlag",
+            p."allowEarly",
+            p."allowLate",
+            p."extraShiftFlag",
             st."startLocal",
             st."durationMin",
             st."expectedPunches"
@@ -81,7 +86,7 @@ def recompute_and_compare(
             FROM hr."coreShiftTemplate" t
             WHERE REPLACE(UPPER(BTRIM(p."shiftCode")), 'Đ', 'D')
                 = REPLACE(UPPER(BTRIM(t."shiftCode")), 'Đ', 'D')
-              AND t."validPeriod" @> (p."attendanceDate"::TIMESTAMP + TIME '12:00:00') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+              AND upper_inf(t."validPeriod")
             ORDER BY t."versionNo" DESC
             LIMIT 1
         ) st ON TRUE
@@ -154,6 +159,8 @@ def recompute_and_compare(
                 r.get("durationMin"),
                 int(r.get("expectedPunches") or 2),
                 str(r["shiftCode"]),
+                allow_early=bool(r.get("allowEarly")),
+                allow_late=bool(r.get("allowLate")),
             )
             if si is None:
                 missing_tpl = True

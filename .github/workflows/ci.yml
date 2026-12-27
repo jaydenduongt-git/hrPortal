@@ -90,12 +90,13 @@ jobs:
           PGUSER: postgres
           PGDATABASE: pmk_hr_local
         run: |
-          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql; do
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql; do
             echo "Applying $f"
             psql -v ON_ERROR_STOP=1 -f "$f"
           done
           psql -v ON_ERROR_STOP=1 -f db/migrations/007_single_table_scd2_mita.sql
           psql -v ON_ERROR_STOP=1 -f db/migrations/008_full_fraud_signals.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/009_payroll_rule_flags.sql
       - name: Seed minimal synthetic DEMO row (no PII)
         env:
           PGHOST: 127.0.0.1

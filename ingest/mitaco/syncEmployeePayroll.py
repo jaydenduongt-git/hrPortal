@@ -56,22 +56,36 @@ def build_employee_select_sql() -> str:
 
 
 def build_payroll_select_sql() -> str:
-    """Explicit payable *Adj columns from dbo.tbl_AttendancePayrollFinal (no raw clocks/names)."""
+    """Explicit payable *Adj columns + HR approval flags from dbo.tbl_AttendancePayrollFinal."""
     return """
         SELECT
-            LTRIM(RTRIM(employeeNum)) AS employeeCode,
-            attendanceDate AS attendanceDate,
-            LTRIM(RTRIM(shiftAssigned)) AS shiftCode,
-            ISNULL(totalWorkingMinutesAdj, 0) AS totalWorkingMin,
-            ISNULL(dayMinutesAdj, 0) AS dayMin,
-            ISNULL(nightMinutesAdj, 0) AS nightMin,
-            ISNULL(totalOtMinutesAdj, 0) AS otMin,
-            CAST(ISNULL(totalManDay, 0) AS DECIMAL(10,2)) AS totalManDay,
-            NULLIF(LTRIM(RTRIM(ISNULL(punchStatusFlag, ''))), '') AS punchStatusFlag
-        FROM dbo.tbl_AttendancePayrollFinal
-        WHERE attendanceDate >= :start_date
-          AND attendanceDate < :end_date
-        ORDER BY attendanceDate ASC, employeeCode ASC, shiftCode ASC
+            LTRIM(RTRIM(p.employeeNum)) AS employeeCode,
+            p.attendanceDate AS attendanceDate,
+            LTRIM(RTRIM(p.shiftAssigned)) AS shiftCode,
+            ISNULL(p.totalWorkingMinutesAdj, 0) AS totalWorkingMin,
+            ISNULL(p.dayMinutesAdj, 0) AS dayMin,
+            ISNULL(p.nightMinutesAdj, 0) AS nightMin,
+            ISNULL(p.totalOtMinutesAdj, 0) AS otMin,
+            CAST(ISNULL(p.totalManDay, 0) AS DECIMAL(10,2)) AS totalManDay,
+            NULLIF(LTRIM(RTRIM(ISNULL(p.punchStatusFlag, ''))), '') AS punchStatusFlag,
+            CAST(ISNULL(a.allowEarly, 0) AS BIT) AS allowEarly,
+            CAST(ISNULL(a.allowLate, 0) AS BIT) AS allowLate,
+            CAST(ISNULL(a.extraShiftFlag, 0) AS BIT) AS extraShiftFlag
+        FROM dbo.tbl_AttendancePayrollFinal p
+        OUTER APPLY (
+            SELECT
+                MAX(CAST(ISNULL(s.allowCheckInEarly, 0) AS INT)) AS allowEarly,
+                MAX(CAST(ISNULL(s.allowCheckOutLate, 0) AS INT)) AS allowLate,
+                MAX(CAST(ISNULL(s.extraShiftFlag, 0) AS INT)) AS extraShiftFlag
+            FROM dbo.tbl_attendanceSchedDailyApproved s
+            WHERE LTRIM(RTRIM(s.employeeNum)) = LTRIM(RTRIM(p.employeeNum))
+              AND CAST(s.attendanceDate AS DATE) = p.attendanceDate
+              AND REPLACE(UPPER(LTRIM(RTRIM(s.shiftAssigned))), N'Đ', N'D')
+                = REPLACE(UPPER(LTRIM(RTRIM(p.shiftAssigned))), N'Đ', N'D')
+        ) a
+        WHERE p.attendanceDate >= :start_date
+          AND p.attendanceDate < :end_date
+        ORDER BY p.attendanceDate ASC, employeeCode ASC, shiftCode ASC
     """
 
 
@@ -404,13 +418,13 @@ def sync_employees_and_payroll(
             INSERT INTO hr."corePayrollFinal" (
                 "employeeId", "attendanceDate", "shiftCode",
                 "totalWorkingMin", "dayMin", "nightMin", "otMin",
-                "totalManDay", "punchStatusFlag", "calculatedDate",
+                "totalManDay", "punchStatusFlag", "allowEarly", "allowLate", "extraShiftFlag", "calculatedDate",
                 "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
             )
             VALUES (
                 :employeeId, :attendanceDate, :shiftCode,
                 :totalWorkingMin, :dayMin, :nightMin, :otMin,
-                :totalManDay, :punchStatusFlag, NOW(),
+                :totalManDay, :punchStatusFlag, :allowEarly, :allowLate, :extraShiftFlag, NOW(),
                 :versionNo, :rowHash, :changeType,
                 tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
             )
@@ -427,7 +441,10 @@ def sync_employees_and_payroll(
             o_min = int(r["otMin"])
             m_day = Decimal(str(r["totalManDay"]))
             p_flag = r.get("punchStatusFlag")
-            raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}"
+            a_early = bool(r.get("allowEarly"))
+            a_late = bool(r.get("allowLate"))
+            x_shift = bool(r.get("extraShiftFlag"))
+            raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}|{int(a_early)}|{int(a_late)}|{int(x_shift)}"
             rhash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
             prev = existing_map.pop((eid, adate, scode), None)
             if prev is None:
@@ -443,6 +460,9 @@ def sync_employees_and_payroll(
                         "otMin": o_min,
                         "totalManDay": m_day,
                         "punchStatusFlag": p_flag,
+                        "allowEarly": a_early,
+                        "allowLate": a_late,
+                        "extraShiftFlag": x_shift,
                         "versionNo": 1,
                         "rowHash": rhash,
                         "changeType": "INSERT",
@@ -466,6 +486,9 @@ def sync_employees_and_payroll(
                         "otMin": o_min,
                         "totalManDay": m_day,
                         "punchStatusFlag": p_flag,
+                        "allowEarly": a_early,
+                        "allowLate": a_late,
+                        "extraShiftFlag": x_shift,
                         "versionNo": int(prev["versionNo"]) + 1,
                         "rowHash": rhash,
                         "changeType": "RESTORED" if prev["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
