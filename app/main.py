@@ -2076,6 +2076,7 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "lich",
+                "active_group": safe_group,
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "matrix": fetch_schedule_matrix(

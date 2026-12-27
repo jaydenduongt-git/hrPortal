@@ -2023,3 +2023,441 @@ tr:last-child td {
   color: #ffffff;
   border-color: #92400e;
 }
+
+/* ==========================================================================
+ * World-class /lich layout system (zero inline styles, strict CSP safe)
+ * ========================================================================== */
+.nav-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+
+.btn-primary {
+  background: #0f766e;
+  border-color: #115e59;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #0d5e57;
+  border-color: #0b4a45;
+  color: #ffffff;
+}
+
+.lich-shell {
+  --ctl-h: 30px;
+  --ctl-r: 8px;
+  --accent: #0f766e;
+  --accent-dark: #115e59;
+  --accent-soft: #ccfbf1;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #cbd5e1;
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.lich-shell.is-ban {
+  --accent: #b45309;
+  --accent-dark: #92400e;
+  --accent-soft: #fef3c7;
+}
+
+.lich-cmd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.lich-cmd-top {
+  padding-bottom: 7px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.lich-cmd-bottom {
+  padding-top: 7px;
+}
+
+.lich-cmd-left,
+.lich-cmd-right,
+.lich-inline-add,
+.lich-inline-form {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lich-sep {
+  width: 1px;
+  height: 20px;
+  background: #cbd5e1;
+  margin: 0 2px;
+}
+
+/* Segmented Kho Hàng | Bán Hàng switcher */
+.lich-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  background: #e2e8f0;
+  border-radius: var(--ctl-r);
+  height: var(--ctl-h);
+}
+
+.lich-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--ctl-h) - 4px);
+  padding: 0 11px;
+  border-radius: calc(var(--ctl-r) - 2px);
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.lich-seg-btn:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.lich-seg-btn.is-active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+}
+
+/* Branch pills */
+.lich-branches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lich-branch-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 10px;
+  border-radius: var(--ctl-r);
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.lich-branch-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  background: #ffffff;
+}
+
+.lich-branch-btn.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* Joined ISO week picker */
+.lich-week-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lich-wk-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  border: 1px solid #cbd5e1;
+  border-radius: var(--ctl-r);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.lich-wk-arrow:hover {
+  border-color: #0f172a;
+  background: #e2e8f0;
+}
+
+.lich-shell .lich-cal-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 10px;
+  border-radius: var(--ctl-r);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Row 2 status & inline controls */
+.lich-status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.lich-status-pill.is-draft {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.lich-status-pill.is-pub {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.lich-status-pill.is-lock {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+}
+
+.lich-inline-select {
+  height: var(--ctl-h);
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--ctl-r);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  max-width: 240px;
+}
+
+.lich-all-present {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #166534;
+}
+
+.lich-ctl-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 10px;
+  border-radius: var(--ctl-r);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.lich-shell .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent-dark);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.lich-shell .btn-primary:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.lich-ctl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  border-radius: var(--ctl-r);
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.lich-banner {
+  margin-bottom: 8px;
+}
+
+/* Compact icon-only day lock buttons */
+.lich-day-hdr-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.lich-day-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.lich-day-date {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.lich-lock-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lich-lock-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: #ffffff;
+}
+
+.lich-lock-icon-btn.is-locked {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+  color: #312e81;
+}
+
+/* Fixed equal day columns on desktop for razor-clean vertical rhythm */
+@media (min-width: 1024px) {
+  body.page-lich .lich-matrix {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  body.page-lich .lich-matrix thead th.lich-sticky-col,
+  body.page-lich .lich-matrix tbody th.lich-sticky-col {
+    width: 128px;
+    min-width: 128px;
+  }
+
+  body.page-lich .lich-chip {
+    max-width: 100%;
+    white-space: normal;
+    word-break: break-word;
+    border-width: 1px;
+  }
+}
+
+.lich-empty-row {
+  text-align: center;
+  padding: 18px 12px;
+}
+
+/* Understated card footer legend */
+.lich-footer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 10px 4px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 11px;
+  color: #475569;
+  border-radius: 0 0 8px 8px;
+}
+
+.lich-legend-sep {
+  color: #cbd5e1;
+}
+
+/* Collapsible CSP-safe 12-week generator panel (ZERO inline styles) */
+.lich-gen {
+  margin-top: 10px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.lich-gen-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  list-style: none;
+  background: #f8fafc;
+}
+
+.lich-gen-summary:hover {
+  background: #f1f5f9;
+}
+
+.lich-gen-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(120px, 1fr)) auto;
+  gap: 10px 12px;
+  align-items: end;
+  padding: 12px 14px 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.lich-gen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.lich-gen-field input,
+.lich-gen-field select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+}
+
+.lich-gen-submit {
+  display: flex;
+  align-items: flex-end;
+}
+
+@media (max-width: 960px) {
+  .lich-gen-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .lich-gen-form {
+    grid-template-columns: 1fr;
+  }
+}

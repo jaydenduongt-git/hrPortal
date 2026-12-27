@@ -1,99 +1,131 @@
 {% extends "base.html" %}
 {% block content %}
 {% set grp = matrix.activeGroup %}
+{% set is_ban = (grp == 'BAN_HANG') %}
 {% set png_url = '/lich/export.png?group=' ~ grp ~ '&branch=' ~ matrix.activeBranch ~ '&week=' ~ matrix.activeWeek %}
 {% for sc in matrix.addedShifts %}{% set png_url = png_url ~ '&add=' ~ (sc | urlencode) %}{% endfor %}
+{% set can_edit_matrix = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId is not none and matrix.activeVersionStatus == 'DRAFT') %}
+{% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
 
-<div class="lich-compact-bar">
-  <nav class="lich-tabs lich-group-tabs" aria-label="Chọn bộ phận lịch">
-    <a href="/lich?group=KHO_HANG&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}"
-       class="lich-tab lich-group-tab{% if grp == 'KHO_HANG' %} active active-kho{% endif %}">Kho Hàng</a>
-    <a href="/lich?group=BAN_HANG&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}"
-       class="lich-tab lich-group-tab{% if grp == 'BAN_HANG' %} active active-ban{% endif %}">Bán Hàng</a>
-  </nav>
-
-  <nav class="lich-tabs lich-tabs-inline" aria-label="Chọn chi nhánh">
-    {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
-    {% for bc in matrix.branches %}
-      <a href="/lich?group={{ grp }}&amp;branch={{ bc }}&amp;week={{ matrix.activeWeek }}"
-         class="lich-tab{% if bc == matrix.activeBranch %} active{% endif %}">
-        {{ branch_labels.get(bc, bc) }}
-      </a>
-    {% endfor %}
-  </nav>
-
-  <div class="lich-legend lich-legend-inline" aria-label="Chú giải màu ô lịch">
-    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Ghi chú</span>
-    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added-emp"></span> +NV</span>
-    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Đổi</span>
-    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Ca thêm</span>
-  </div>
-
-  <div class="lich-bar-actions">
-    <a class="lich-dl-link" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần {{ matrix.prevWeekNum }} ({{ matrix.prevWeek.strftime('%d/%m') }})">◀</a>
-    <details class="lich-cal-picker">
-      <summary class="lich-cal-trigger" title="Mở lịch các năm — ô xanh lá là tuần đã tạo lịch">
-        📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}/{{ matrix.activeIsoYear }} ▾
-      </summary>
-      <div class="lich-cal-popover">
-        <div class="lich-cal-hdr">
-          <strong>Lịch {{ matrix.activeGroupLabel }} ({{ matrix.activeBranch }})</strong>
-          <span class="muted">Xanh lá = Đã tạo lịch ({{ matrix.createdWeekCount }} tuần)</span>
-        </div>
-        {% for cy in matrix.calendarYears | reverse %}
-          <details class="lich-cal-year"{% if cy.year == matrix.activeIsoYear %} open{% endif %}>
-            <summary>
-              Năm {{ cy.year }}
-              <span class="lich-cal-yr-cnt">{{ cy.weeks | selectattr('hasSchedule') | list | length }} tuần có lịch</span>
-            </summary>
-            <div class="lich-cal-grid">
-              {% for w in cy.weeks %}
-                <a href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ w.monday.isoformat() }}"
-                   class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}"
-                   title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca ({{ w.status }}){% else %} · Chưa tạo lịch{% endif %}">
-                  <span>T{{ w.weekNum }}</span>
-                  <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}</span>
-                </a>
-              {% endfor %}
-            </div>
-          </details>
+<section class="card lich-shell {{ 'is-ban' if is_ban else 'is-kho' }}" aria-label="Điều khiển lịch xoay ca">
+  <div class="lich-cmd-row lich-cmd-top">
+    <div class="lich-cmd-left">
+      <nav class="lich-seg" aria-label="Chọn bộ phận lịch">
+        <a href="/lich?group=KHO_HANG&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}"
+           class="lich-seg-btn{% if not is_ban %} is-active{% endif %}">Kho Hàng</a>
+        <a href="/lich?group=BAN_HANG&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}"
+           class="lich-seg-btn{% if is_ban %} is-active{% endif %}">Bán Hàng</a>
+      </nav>
+      <span class="lich-sep" aria-hidden="true"></span>
+      <nav class="lich-branches" aria-label="Chọn chi nhánh">
+        {% for bc in matrix.branches %}
+          <a href="/lich?group={{ grp }}&amp;branch={{ bc }}&amp;week={{ matrix.activeWeek }}"
+             class="lich-branch-btn{% if bc == matrix.activeBranch %} is-active{% endif %}">
+            {{ branch_labels.get(bc, bc) }}
+          </a>
         {% endfor %}
-      </div>
-    </details>
-    <a class="lich-dl-link" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần {{ matrix.nextWeekNum }} ({{ matrix.nextWeek.strftime('%d/%m') }})">▶</a>
-    {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId %}
-      <form method="post" action="/api/schedule/clone-week" class="lich-bar-actions">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="source_version_id" value="{{ matrix.activeVersionId }}">
-        <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
-        <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
-        <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
-        <input type="hidden" name="group" value="{{ grp }}">
-        <button type="submit" class="btn lich-zalo-btn" title="Copy cả Kho Hàng và Bán Hàng sang tuần {{ matrix.nextWeek }} (DRAFT mới, không copy ghi chú TC)">📋 Copy tuần sau (Kho + Bán)</button>
-      </form>
-    {% endif %}
-    {% if not writes_enabled %}
-      <span class="badge badge-warn">Chỉ đọc</span>
-    {% endif %}
-    <button type="button"
-            class="btn btn-primary lich-zalo-btn"
-            data-zalo-copy="{{ png_url }}"
-            data-zalo-filename="lich_{{ grp | lower }}_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">
-      📸 Copy Ảnh
-    </button>
-    <a class="lich-dl-link"
-       href="{{ png_url }}"
-       download="lich_{{ grp | lower }}_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png"
-       title="Tải file PNG về máy">⬇</a>
+      </nav>
+    </div>
+
+    <div class="lich-week-group" aria-label="Chọn tuần">
+      <a class="lich-wk-arrow" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần {{ matrix.prevWeekNum }} ({{ matrix.prevWeek.strftime('%d/%m') }})">◀</a>
+      <details class="lich-cal-picker">
+        <summary class="lich-cal-trigger" title="Mở lịch các năm — ô xanh lá là tuần đã tạo lịch">
+          📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}/{{ matrix.activeIsoYear }} ▾
+        </summary>
+        <div class="lich-cal-popover">
+          <div class="lich-cal-hdr">
+            <strong>Lịch {{ matrix.activeGroupLabel }} ({{ matrix.activeBranch }})</strong>
+            <span class="muted">Xanh lá = Đã tạo lịch ({{ matrix.createdWeekCount }} tuần)</span>
+          </div>
+          {% for cy in matrix.calendarYears | reverse %}
+            <details class="lich-cal-year"{% if cy.year == matrix.activeIsoYear %} open{% endif %}>
+              <summary>
+                Năm {{ cy.year }}
+                <span class="lich-cal-yr-cnt">{{ cy.weeks | selectattr('hasSchedule') | list | length }} tuần có lịch</span>
+              </summary>
+              <div class="lich-cal-grid">
+                {% for w in cy.weeks %}
+                  <a href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ w.monday.isoformat() }}"
+                     class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}"
+                     title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca ({{ w.status }}){% else %} · Chưa tạo lịch{% endif %}">
+                    <span>T{{ w.weekNum }}</span>
+                    <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}</span>
+                  </a>
+                {% endfor %}
+              </div>
+            </details>
+          {% endfor %}
+        </div>
+      </details>
+      <a class="lich-wk-arrow" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần {{ matrix.nextWeekNum }} ({{ matrix.nextWeek.strftime('%d/%m') }})">▶</a>
+    </div>
   </div>
-</div>
+
+  <div class="lich-cmd-row lich-cmd-bottom">
+    <div class="lich-cmd-left">
+      <span class="lich-status-pill{% if matrix.activeVersionStatus == 'PUBLISHED' %} is-pub{% elif matrix.activeVersionStatus == 'LOCKED' %} is-lock{% else %} is-draft{% endif %}">
+        {{ matrix.activeVersionStatus or 'DRAFT' }}
+      </span>
+      {% if not writes_enabled %}
+        <span class="badge badge-warn">Chỉ đọc</span>
+      {% endif %}
+      {% if can_edit_matrix and matrix.shiftOptions %}
+        <form method="get" action="/lich" class="lich-inline-add">
+          <input type="hidden" name="group" value="{{ grp }}">
+          <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
+          <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+          {% for sc in matrix.addedShifts %}
+            <input type="hidden" name="add" value="{{ sc }}">
+          {% endfor %}
+          <select id="lich-add-shift-select"
+                  name="add"
+                  class="lich-inline-select"
+                  aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
+                  required>
+            <option value="">+ Thêm ca ({{ matrix.shiftOptions | length }} còn thiếu)</option>
+            {% for opt in matrix.shiftOptions %}
+              <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn lich-ctl-btn">Thêm</button>
+        </form>
+      {% elif can_edit_matrix %}
+        <span class="lich-all-present">✓ Đã đủ ca {{ matrix.activeGroupLabel }}</span>
+      {% endif %}
+    </div>
+
+    <div class="lich-cmd-right">
+      {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId %}
+        <form method="post" action="/api/schedule/clone-week" class="lich-inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="source_version_id" value="{{ matrix.activeVersionId }}">
+          <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
+          <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
+          <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+          <input type="hidden" name="group" value="{{ grp }}">
+          <button type="submit" class="btn lich-ctl-btn" title="Copy cả Kho Hàng và Bán Hàng sang tuần {{ matrix.nextWeek }} (DRAFT mới, không copy ghi chú TC)">📋 Copy tuần sau (Kho + Bán)</button>
+        </form>
+      {% endif %}
+      <button type="button"
+              class="btn btn-primary lich-ctl-btn"
+              data-zalo-copy="{{ png_url }}"
+              data-zalo-filename="lich_{{ grp | lower }}_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">
+        📸 Copy Ảnh
+      </button>
+      <a class="lich-dl-link lich-ctl-icon"
+         href="{{ png_url }}"
+         download="lich_{{ grp | lower }}_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png"
+         title="Tải file PNG về máy"
+         aria-label="Tải file PNG về máy">⬇</a>
+    </div>
+  </div>
+</section>
 
 {% if msg %}
-  <div class="banner banner-info">{{ msg }}</div>
+  <div class="banner banner-info lich-banner">{{ msg }}</div>
 {% endif %}
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
-
-{% set can_edit_matrix = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId is not none and matrix.activeVersionStatus == 'DRAFT') %}
 
 <section class="card lich-matrix-card">
   <div class="table-wrap lich-matrix-wrap">
@@ -106,7 +138,10 @@
             {% set is_locked = (d in matrix.dayLocks) %}
             <th class="lich-day-col{% if is_locked %} is-day-locked-hdr{% endif %}">
               <div class="lich-day-hdr-top">
-                <span>{{ dow_names[loop.index0] }}</span>
+                <div class="lich-day-title">
+                  <span>{{ dow_names[loop.index0] }}</span>
+                  <span class="lich-day-date">{{ d.strftime('%d/%m') }}</span>
+                </div>
                 {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
                   <form method="post" action="/api/lich/day-lock" class="lich-lock-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -116,16 +151,16 @@
                     <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
                     <input type="hidden" name="lock" value="{{ '0' if is_locked else '1' }}">
                     <button type="submit"
-                            class="lich-lock-btn{% if is_locked %} is-locked{% endif %}"
+                            class="lich-lock-icon-btn{% if is_locked %} is-locked{% endif %}"
+                            aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if is_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
                             title="{{ 'Ngày đã khóa bởi HR (' ~ (matrix.dayLocks[d].lockedBy or '') ~ ') — bấm để mở khóa' if is_locked else 'Khóa ngày sau khi HR đã kiểm tra xong' }}">
-                      {{ '🔒 Đã khóa' if is_locked else '🔓 Khóa' }}
+                      {{ '🔒' if is_locked else '🔓' }}
                     </button>
                   </form>
                 {% elif is_locked %}
-                  <span class="lich-lock-btn is-locked" title="Ngày đã được HR khóa">🔒 Đã khóa</span>
+                  <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">🔒</span>
                 {% endif %}
               </div>
-              <div class="muted">{{ d.strftime('%d/%m') }}</div>
             </th>
           {% endfor %}
         </tr>
@@ -163,56 +198,31 @@
           {% endfor %}
         </tr>
         {% else %}
-        <tr><td colspan="8" class="muted">Chưa có ca nào cho chi nhánh/tuần này.</td></tr>
+        <tr><td colspan="8" class="muted lich-empty-row">Chưa có ca {{ matrix.activeGroupLabel }} nào cho chi nhánh/tuần này.</td></tr>
         {% endfor %}
-        {% if can_edit_matrix %}
-        <tr class="lich-add-row">
-          <th class="lich-sticky-col lich-add-row-hdr" scope="row">
-            {% if matrix.shiftOptions %}
-            <form method="get" action="/lich" class="lich-add-row-form">
-              <input type="hidden" name="group" value="{{ grp }}">
-              <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
-              <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-              {% for sc in matrix.addedShifts %}
-                <input type="hidden" name="add" value="{{ sc }}">
-              {% endfor %}
-              <label for="lich-add-shift-select" class="lich-add-row-label">+ Thêm ca / khung giờ</label>
-              <select id="lich-add-shift-select"
-                      name="add"
-                      class="lich-add-row-select"
-                      aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
-                      required>
-                <option value="">— Chọn ca còn thiếu ({{ matrix.shiftOptions | length }}) —</option>
-                {% for opt in matrix.shiftOptions %}
-                  <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
-                {% endfor %}
-              </select>
-              <button type="submit" class="lich-add-row-btn">+ Thêm hàng</button>
-            </form>
-            {% else %}
-              <span class="lich-add-row-label">✓ Đã đủ ca</span>
-            {% endif %}
-          </th>
-          <td colspan="7" class="lich-add-row-hint">
-            {% if matrix.shiftOptions %}
-              Chỉ hiển thị {{ matrix.shiftOptions | length }} ca {{ matrix.activeGroupLabel }} của {{ matrix.activeBranch }} chưa có trong bảng lịch.
-            {% else %}
-              Tất cả ca {{ matrix.activeGroupLabel }} của {{ matrix.activeBranch }} đã có trong bảng lịch.
-            {% endif %}
-          </td>
-        </tr>
-        {% endif %}
       </tbody>
     </table>
   </div>
+  <footer class="lich-footer-legend" aria-label="Chú giải màu ô lịch">
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Ghi chú</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added-emp"></span> +NV mới</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Đổi ca</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Ca thêm</span>
+    <span class="lich-legend-sep" aria-hidden="true">·</span>
+    <span class="lich-legend-item">🔒 Khóa ngày dùng chung cho Kho Hàng &amp; Bán Hàng</span>
+  </footer>
 </section>
 
 {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-<section class="card" style="margin-top:16px;">
-  <h2>Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</h2>
-  <form method="post" action="/api/schedule/generate" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;">
+<details class="card lich-gen">
+  <summary class="lich-gen-summary">
+    <span>↻ Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</span>
+    <span class="muted">Mở công cụ sinh lịch từ Nguyên Tắc</span>
+  </summary>
+  <form method="post" action="/api/schedule/generate" class="lich-gen-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Mã mẫu xoay (Nguyên Tắc)<br>
+    <label class="lich-gen-field">
+      <span>Mã mẫu xoay (Nguyên Tắc)</span>
       {% if rotation_patterns %}
         <select name="pattern_code" required>
           {% for p in rotation_patterns %}
@@ -225,11 +235,22 @@
         <input type="text" name="pattern_code" placeholder="CN1_KH_3" required>
       {% endif %}
     </label>
-    <label>Thứ Hai gốc<br><input type="date" name="anchor_monday" value="2026-12-28" required></label>
-    <label>Bắt đầu chu kỳ<br><input type="date" name="cycle_start" value="2026-12-28" required></label>
-    <label>Số ngày (7–84)<br><input type="number" name="horizon_days" value="84" min="7" max="84" required></label>
-    <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp</button>
+    <label class="lich-gen-field">
+      <span>Thứ Hai gốc</span>
+      <input type="date" name="anchor_monday" value="2026-12-28" required>
+    </label>
+    <label class="lich-gen-field">
+      <span>Bắt đầu chu kỳ</span>
+      <input type="date" name="cycle_start" value="2026-12-28" required>
+    </label>
+    <label class="lich-gen-field">
+      <span>Số ngày (7–84)</span>
+      <input type="number" name="horizon_days" value="84" min="7" max="84" required>
+    </label>
+    <div class="lich-gen-submit">
+      <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp</button>
+    </div>
   </form>
-</section>
+</details>
 {% endif %}
 {% endblock %}
