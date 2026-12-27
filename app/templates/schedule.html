@@ -98,7 +98,7 @@
             <th class="lich-day-col{% if is_locked %} is-day-locked-hdr{% endif %}">
               <div class="lich-day-hdr-top">
                 <span>{{ dow_names[loop.index0] }}</span>
-                {% if writes_enabled and user.role_code == 'HR' %}
+                {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
                   <form method="post" action="/api/lich/day-lock" class="lich-lock-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">

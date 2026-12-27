@@ -1052,11 +1052,11 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT "branchCode" FROM hr."coreBranch" WHERE "branchId" = %s', (b1_id,))
             b1_code = cur.fetchone()[0]
 
-            # Non-HR role (even FOUNDER) MUST be rejected from lock/unlock!
+            # Non-HR/non-FOUNDER role (e.g. OPS_PAYROLL) MUST be rejected from lock/unlock!
             cur.execute("SAVEPOINT sp_nonhr_lock")
             with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
                 cur.execute(
-                    'SELECT * FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'founder@ci.pmk\', \'FOUNDER\')',
+                    'SELECT * FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'ops@ci.pmk\', \'OPS_PAYROLL\')',
                     (b1_code,),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_nonhr_lock")

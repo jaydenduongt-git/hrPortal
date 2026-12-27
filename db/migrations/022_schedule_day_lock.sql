@@ -73,8 +73,8 @@ DECLARE
 BEGIN
     v_role := UPPER(TRIM(COALESCE(p_actor_role, '')));
     v_email := TRIM(COALESCE(p_actor_email, ''));
-    IF v_role <> 'HR' THEN
-        RAISE EXCEPTION 'Chỉ chuyên viên HR (role HR) mới có quyền khóa/mở khóa ngày.'
+    IF v_role NOT IN ('FOUNDER', 'HR') THEN
+        RAISE EXCEPTION 'Chỉ FOUNDER (Admin) hoặc HR mới có quyền khóa/mở khóa ngày.'
             USING ERRCODE = '42501';
     END IF;
     IF v_email = '' THEN
