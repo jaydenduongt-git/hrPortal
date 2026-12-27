@@ -279,12 +279,6 @@ def build_probe_queries() -> dict[str, str]:
             "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(CaLamViec, GioVaoLamViec, GioKetThucLamViec)) AS VARCHAR(64)) AS sourceChecksum "
             "FROM dbo.CaLamViecNew"
         ),
-        "dbo.tbl_ShiftPunchRules": (
-            "SELECT CAST(NULL AS BIGINT) AS maxId, "
-            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
-            "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(shiftCode, expectedPunches, isCurrent)) AS VARCHAR(64)) AS sourceChecksum "
-            "FROM dbo.tbl_ShiftPunchRules"
-        ),
         "dbo.NHANVIEN": (
             "SELECT CAST(NULL AS BIGINT) AS maxId, "
             "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
@@ -617,8 +611,8 @@ def run_sync_cycle(
                     synced_day_keys.add(("dbo.CheckInOut", d))
                     d += datetime.timedelta(days=1)
 
-            # 2. Shift templates (SCD2) — trigger on either CaLamViecNew OR tbl_ShiftPunchRules change
-            if changed_set & {"dbo.CaLamViecNew", "dbo.tbl_ShiftPunchRules"}:
+            # 2. Shift templates (SCD2) — dbo.tbl_ShiftPunchRules retired in Slice 2A (PG owns expectedPunches)
+            if "dbo.CaLamViecNew" in changed_set:
                 shifts = fetch_mita_shifts()
                 res_s = sync_shifts_to_pg(pg_url, shifts)
                 results["shifts"] = res_s

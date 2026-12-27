@@ -20,14 +20,15 @@ from ingest.mitaco.syncDaemon import (
 class SyncDaemonUnitTests(unittest.TestCase):
     def test_all_probe_queries_pass_readonly_guard(self) -> None:
         fp_queries = build_probe_queries()
-        self.assertIn("dbo.tbl_ShiftPunchRules", fp_queries)
+        # Slice 2A: dbo.tbl_ShiftPunchRules retired from MITA sync (PG owns expectedPunches)
+        self.assertNotIn("dbo.tbl_ShiftPunchRules", fp_queries)
         self.assertIn("TenChamCong", fp_queries["dbo.NHANVIEN"])
         queries = [
             *[(f"fp:{k}", v) for k, v in fp_queries.items()],
             *[(f"day:{k}", v) for k, v in build_day_probe_queries().items()],
             ("sinceId", build_mita_select_since_id_sql()),
         ]
-        self.assertEqual(len(queries), 9)
+        self.assertEqual(len(queries), 8)
         for label, sql in queries:
             assert_readonly_mita_sql(sql)
             self.assertNotIn(";", sql, f"Semicolon found in probe for {label}")

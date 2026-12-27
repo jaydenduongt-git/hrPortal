@@ -58,18 +58,14 @@ def _to_time(val: Any) -> datetime.time | None:
 
 
 def fetch_mita_shifts() -> list[dict[str, Any]]:
+    """Read raw shift start/end times ONLY from dbo.CaLamViecNew (expectedPunches is PG-owned since 013)."""
     sql = text(
         """
         SELECT
             LTRIM(RTRIM(c.CaLamViec)) AS shiftCode,
             CAST(c.GioVaoLamViec AS TIME) AS startTime,
-            CAST(c.GioKetThucLamViec AS TIME) AS endTime,
-            COALESCE(r.expectedPunches, 2) AS expectedPunches
+            CAST(c.GioKetThucLamViec AS TIME) AS endTime
         FROM dbo.CaLamViecNew c
-        LEFT JOIN dbo.tbl_ShiftPunchRules r
-          ON REPLACE(UPPER(LTRIM(RTRIM(r.shiftCode))), N'Đ', N'D')
-           = REPLACE(UPPER(LTRIM(RTRIM(c.CaLamViec))), N'Đ', N'D')
-         AND r.isCurrent = 1
         WHERE c.CaLamViec IS NOT NULL
           AND LTRIM(RTRIM(c.CaLamViec)) <> N''
         ORDER BY shiftCode ASC
@@ -104,7 +100,8 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
         cur_rows = conn.execute(
             text(
                 """
-                SELECT "templateId", "shiftCode", "versionNo", "rowHash", "changeType", "validPeriod"
+                SELECT "templateId", "shiftCode", "versionNo", "rowHash", "changeType",
+                       "validPeriod", "expectedPunches", "ruleOwner"
                 FROM hr."coreShiftTemplate"
                 WHERE upper_inf("validPeriod")
                 """
@@ -138,14 +135,18 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
             if dur <= 0 or dur > 960:
                 skipped += 1
                 continue
+            existing = cur_by_code.get(code)
+            # Slice 2A: Never overwrite PG_NATIVE shift rules; preserve PG expectedPunches for existing shifts
+            if existing is not None and str(existing.get("ruleOwner") or "") == "PG_NATIVE":
+                seen_keys.add(norm)
+                skipped += 1
+                continue
             is_night = start_t.hour >= 20 or start_t.hour < 6 or (start_t.hour * 60 + start_t.minute + dur) > 1320
-            expected = int(r.get("expectedPunches") or 2)
+            expected = int(existing["expectedPunches"]) if existing is not None else int(r.get("expectedPunches") or 2)
             if expected not in (2, 4):
                 expected = 2
             row_hash = compute_shift_row_hash(code, start_t, dur, expected, is_night)
             seen_keys.add(norm)
-
-            existing = cur_by_code.get(code)
             if existing is None:
                 conn.execute(
                     text(
@@ -269,10 +270,12 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                 )
                 updated += 1
 
-        # Mark non-DEMO shifts absent from complete CaLamViecNew fetch as MISSING_IN_SOURCE (never DELETE!)
+        # Mark non-DEMO, non-PG_NATIVE shifts absent from complete CaLamViecNew fetch as MISSING_IN_SOURCE (never DELETE!)
         missing = 0
         for code, existing in cur_by_code.items():
             if code.upper().startswith("DEMO") or normalize_shift_key(code) in seen_keys:
+                continue
+            if str(existing.get("ruleOwner") or "") == "PG_NATIVE":
                 continue
             if existing["changeType"] == "MISSING_IN_SOURCE":
                 continue

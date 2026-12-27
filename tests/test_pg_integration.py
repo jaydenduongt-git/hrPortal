@@ -348,6 +348,81 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], "9999-12-31")
 
+    def test_pg_native_shift_rules_and_update_rpc(self) -> None:
+        with self.conn.cursor() as cur:
+            # Verify Slice 2A RPC grants & 7 PG_NATIVE seeded templates
+            cur.execute(
+                """
+                SELECT
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnUpdateShiftPunchRule"(varchar,integer,date,varchar,varchar)',
+                        'EXECUTE'),
+                    (SELECT COUNT(*) FROM hr."coreShiftTemplate" WHERE "ruleOwner" = 'PG_NATIVE')
+                """
+            )
+            has_exec, native_cnt = cur.fetchone()
+            self.assertTrue(has_exec)
+            self.assertGreaterEqual(native_cnt, 7)
+
+            # Seed synthetic MITA_SEED shift
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod", "ruleOwner"
+                ) VALUES (
+                    'TEST_RULE2A', '08:00', 480, 2,
+                    DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE',
+                    1, REPEAT('c', 64), 'BASELINE', tstzrange(NOW() - INTERVAL '5 days', NULL, '[)'), 'MITA_SEED'
+                )
+                """
+            )
+
+            # Unauthorized role blocked
+            cur.execute("SAVEPOINT sp_rule_auth")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateShiftPunchRule"(%s, 4, %s, %s, %s)',
+                    ("TEST_RULE2A", "2026-12-20", "ops@ci.pmk", "OPS_PAYROLL"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_rule_auth")
+
+            # Invalid expectedPunches rejected
+            cur.execute("SAVEPOINT sp_rule_val")
+            with self.assertRaises(psycopg2.errors.InvalidParameterValue):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateShiftPunchRule"(%s, 3, %s, %s, %s)',
+                    ("TEST_RULE2A", "2026-12-20", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_rule_val")
+
+            # HR updates expectedPunches 2 -> 4 effective 2026-12-20 -> becomes PG_NATIVE v2
+            cur.execute(
+                'SELECT "expectedPunches", "ruleOwner", "versionNo" '
+                'FROM hr."fnUpdateShiftPunchRule"(%s, 4, %s, %s, %s)',
+                ("TEST_RULE2A", "2026-12-20", "hr@ci.pmk", "HR"),
+            )
+            self.assertEqual(cur.fetchone(), (4, "PG_NATIVE", 2))
+
+            # AS-OF 2026-12-19 -> 2 punches; AS-OF 2026-12-20 -> 4 punches
+            cur.execute(
+                """
+                SELECT "expectedPunches" FROM hr."coreShiftTemplate"
+                WHERE "shiftCode" = 'TEST_RULE2A' AND "effectiveStatus" = 'ACTIVE'
+                  AND "effectivePeriod" @> DATE '2026-12-19'
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], 2)
+            cur.execute(
+                """
+                SELECT "expectedPunches" FROM hr."coreShiftTemplate"
+                WHERE "shiftCode" = 'TEST_RULE2A' AND "effectiveStatus" = 'ACTIVE'
+                  AND "effectivePeriod" @> DATE '2026-12-20'
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
