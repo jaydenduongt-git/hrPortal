@@ -27,6 +27,7 @@ from app.db import (
     fetch_daily_attendance_page,
     fetch_directory_page,
     fetch_employee_autocomplete,
+    fetch_employee_detail_rollup,
     fetch_employee_summary_page,
     fetch_fraud_30d,
     fetch_fraud_signals_page,
@@ -35,6 +36,7 @@ from app.db import (
     fetch_periods,
     fetch_risk_flag_counts,
     fetch_risk_queue_page,
+    fetch_tong_cong_matrix,
     get_engine,
 )
 
@@ -697,6 +699,110 @@ def create_app() -> FastAPI:
             request=request,
             name="partials/employee_options.html",
             context={"request": request, "user": user, "items": items},
+        )
+
+    @application.get("/tong-cong", response_class=HTMLResponse)
+    def tong_cong(
+        request: Request,
+        year: int = Query(default=2026, ge=2020, le=2100),
+        month: int = Query(default=12, ge=1, le=12),
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        matrix = fetch_tong_cong_matrix(
+            engine,
+            year=year,
+            month=month,
+            branches=branch,
+            search=q,
+            include_demo=include_demo,
+        )
+        filters = {
+            "year": year if year != 2026 else None,
+            "month": month if month != 12 else None,
+            "branch": branch,
+            "q": q,
+            "include_demo": include_demo or None,
+        }
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="tong_cong.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "tong_cong",
+                "page_title": "Tổng Công (Giờ)",
+                "matrix": matrix,
+                "all_branches": ALL_BRANCHES,
+                "all_years": ALL_YEARS,
+                "all_months": ALL_MONTHS,
+                "selected_branches": branch,
+                "selected_year": year,
+                "selected_month": month,
+                "q": q,
+                "include_demo": include_demo,
+                "active_filters": _build_active_filters("/tong-cong", filters),
+                "clear_url": "/tong-cong",
+            },
+        )
+
+    @application.get("/detail-by-employee", response_class=HTMLResponse)
+    def detail_by_employee(
+        request: Request,
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        include_demo: bool = Query(default=False),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        rollup = fetch_employee_detail_rollup(
+            engine,
+            branches=branch,
+            search=q,
+            start_date=start_date,
+            end_date=end_date,
+            years=year,
+            months=month,
+            include_demo=include_demo,
+        )
+        filters = {
+            "branch": branch,
+            "q": q,
+            "start_date": start_date,
+            "end_date": end_date,
+            "year": year,
+            "month": month,
+            "include_demo": include_demo or None,
+        }
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="detail_by_employee.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "detail_emp",
+                "page_title": "Chi tiết theo NV",
+                "rollup": rollup,
+                "all_branches": ALL_BRANCHES,
+                "all_years": ALL_YEARS,
+                "all_months": ALL_MONTHS,
+                "selected_branches": branch,
+                "selected_years": [str(y) for y in year],
+                "selected_months": [str(m) for m in month],
+                "start_date": start_date,
+                "end_date": end_date,
+                "q": q,
+                "include_demo": include_demo,
+                "active_filters": _build_active_filters("/detail-by-employee", filters),
+                "clear_url": "/detail-by-employee",
+            },
         )
 
     @application.get("/rules", response_class=HTMLResponse)

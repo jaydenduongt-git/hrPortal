@@ -546,6 +546,83 @@ tr:last-child td {
   font-size: 12px;
 }
 
+/* Sticky identity columns for Tổng Công horizontal day matrix */
+.matrix-table .sticky-col-1 {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: inherit;
+  min-width: 92px;
+}
+
+.matrix-table .sticky-col-2 {
+  position: sticky;
+  left: 92px;
+  z-index: 2;
+  background: inherit;
+  min-width: 150px;
+  border-right: 2px solid var(--border);
+}
+
+.matrix-table thead .sticky-col-1,
+.matrix-table thead .sticky-col-2 {
+  background: #f0f2f5;
+  z-index: 3;
+}
+
+.matrix-table tr.group-row td {
+  background: #d1e7dd;
+  font-weight: 700;
+  color: #0f3d2e;
+}
+
+.matrix-table tr.total-row td {
+  background: var(--brand-soft);
+  font-weight: 700;
+  border-top: 2px solid var(--brand);
+  border-bottom: 2px double var(--brand);
+}
+
+/* Collapsible Detail by Employee cards */
+.emp-rollup {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.emp-rollup > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.emp-rollup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.emp-rollup[open] > summary {
+  background: var(--brand-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.emp-stats {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .footer {
   padding: 16px 14px 24px;
   text-align: center;

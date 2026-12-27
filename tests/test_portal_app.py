@@ -144,9 +144,11 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             patch("app.main.fetch_risk_flag_counts", return_value=fake_flags),
             patch("app.main.fetch_adjustments", return_value=[]),
             patch("app.main.fetch_directory_page", return_value=empty_pager),
+            patch("app.main.fetch_tong_cong_matrix", return_value={"year": 2026, "month": 12, "days": list(range(1, 32)), "groups": [], "grandTotal": {"employees": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}, "rowCount": 0}),
+            patch("app.main.fetch_employee_detail_rollup", return_value={"employees": [], "grandTotal": {"employees": 0, "shifts": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}}),
             patch("app.main.get_engine", return_value=object()),
         ):
-            for path in ("/", "/summary", "/workhours", "/partials/workhours", "/rule-trace", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/rules"):
+            for path in ("/", "/summary", "/tong-cong", "/detail-by-employee", "/workhours", "/partials/workhours", "/rule-trace", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/rules"):
                 resp = client.get(path)
                 self.assertEqual(resp.status_code, 200, f"GET {path} failed")
                 self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
@@ -179,7 +181,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         client = self._build_client(settings)
         # Client attempts to spoof FOUNDER via headers — must be ignored!
         spoof = {"X-User-Email": "admin@pmk.vn", "X-Dev-Role": "FOUNDER"}
-        for path in ("/", "/summary", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
+        for path in ("/", "/summary", "/tong-cong", "/detail-by-employee", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
             resp = client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for EMPLOYEE on {path}")
 

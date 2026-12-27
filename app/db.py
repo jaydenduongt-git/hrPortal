@@ -734,3 +734,238 @@ def fetch_employee_autocomplete(
             if len(matches) >= safe_limit:
                 break
     return matches
+
+
+def fetch_tong_cong_matrix(
+    engine: Engine,
+    year: int = 2026,
+    month: int = 12,
+    branches: Sequence[str] | None = None,
+    search: str = "",
+    include_demo: bool = False,
+) -> dict[str, Any]:
+    """Build employee x day (1..days_in_month) matrix in HOURS (full float, displayed to 1 decimal)."""
+    import calendar
+
+    safe_year = max(2020, min(int(year), 2100))
+    safe_month = max(1, min(int(month), 12))
+    days_in_month = calendar.monthrange(safe_year, safe_month)[1]
+    start_dt = datetime.date(safe_year, safe_month, 1)
+    end_dt = datetime.date(safe_year, safe_month, days_in_month)
+
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
+    cleaned_search = search.strip()[:50]
+
+    clauses = [
+        '(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')',
+        '"attendanceDate" >= :start_date',
+        '"attendanceDate" <= :end_date',
+    ]
+    params: dict[str, Any] = {
+        "include_demo": bool(include_demo),
+        "start_date": start_dt,
+        "end_date": end_dt,
+    }
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+
+    sql = text(
+        f"""
+        SELECT
+            "attendanceDate",
+            "employeeCode",
+            "displayName",
+            COALESCE("branchCode", '—') AS "branchCode",
+            "totalWorkingMin",
+            "dayMin",
+            "nightMin",
+            "otMin",
+            "totalManDay"
+        FROM hr."vwDailyAttendance"
+        WHERE {" AND ".join(clauses)}
+        ORDER BY COALESCE("branchCode", 'ZZZ') ASC, "employeeCode" ASC, "attendanceDate" ASC
+        LIMIT 5000
+        """
+    )
+    with engine.connect() as conn:
+        raw_rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
+
+    emp_map: dict[str, dict[str, Any]] = {}
+    for r in raw_rows:
+        code = str(r["employeeCode"])
+        att_date = r["attendanceDate"]
+        day_num = att_date.day if hasattr(att_date, "day") else int(str(att_date)[8:10])
+        if code not in emp_map:
+            emp_map[code] = {
+                "employeeCode": code,
+                "displayName": str(r["displayName"]),
+                "branchCode": str(r["branchCode"]),
+                "dailyHours": {},
+                "totalMin": 0,
+                "dayMin": 0,
+                "nightMin": 0,
+                "otMin": 0,
+                "totalManDay": 0.0,
+            }
+        entry = emp_map[code]
+        w_min = int(r["totalWorkingMin"] or 0)
+        entry["dailyHours"][day_num] = entry["dailyHours"].get(day_num, 0.0) + (w_min / 60.0)
+        entry["totalMin"] += w_min
+        entry["dayMin"] += int(r["dayMin"] or 0)
+        entry["nightMin"] += int(r["nightMin"] or 0)
+        entry["otMin"] += int(r["otMin"] or 0)
+        entry["totalManDay"] += float(r["totalManDay"] or 0.0)
+
+    # Group by branch (sorted) with branch subtotals + grand total
+    groups_map: dict[str, list[dict[str, Any]]] = {}
+    for entry in emp_map.values():
+        entry["totalHours"] = entry["totalMin"] / 60.0
+        entry["dayHours"] = entry["dayMin"] / 60.0
+        entry["nightHours"] = entry["nightMin"] / 60.0
+        entry["otHours"] = entry["otMin"] / 60.0
+        groups_map.setdefault(entry["branchCode"], []).append(entry)
+
+    branch_groups: list[dict[str, Any]] = []
+    grand_total = {"employees": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}
+    for bcode in sorted(groups_map.keys()):
+        emps = sorted(groups_map[bcode], key=lambda x: x["employeeCode"])
+        sub = {
+            "totalHours": sum(e["totalHours"] for e in emps),
+            "dayHours": sum(e["dayHours"] for e in emps),
+            "nightHours": sum(e["nightHours"] for e in emps),
+            "otHours": sum(e["otHours"] for e in emps),
+            "totalManDay": sum(e["totalManDay"] for e in emps),
+        }
+        grand_total["employees"] += len(emps)
+        for k in ("totalHours", "dayHours", "nightHours", "otHours", "totalManDay"):
+            grand_total[k] += sub[k]
+        branch_groups.append({"branchCode": bcode, "employees": emps, "subtotal": sub})
+
+    return {
+        "year": safe_year,
+        "month": safe_month,
+        "days": list(range(1, days_in_month + 1)),
+        "groups": branch_groups,
+        "grandTotal": grand_total,
+        "rowCount": len(raw_rows),
+    }
+
+
+def fetch_employee_detail_rollup(
+    engine: Engine,
+    branches: Sequence[str] | None = None,
+    search: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    years: Sequence[int] | None = None,
+    months: Sequence[int] | None = None,
+    include_demo: bool = False,
+) -> dict[str, Any]:
+    """Collapsible per-employee rollup with nested daily shift rows (hours in float, 1-dec UI)."""
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
+    cleaned_search = search.strip()[:50]
+
+    clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
+    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    clauses.extend(
+        _build_date_clauses(
+            col='"attendanceDate"',
+            start_date=start_date,
+            end_date=end_date,
+            years=years,
+            months=months,
+            params=params,
+        )
+    )
+
+    sql = text(
+        f"""
+        SELECT
+            "attendanceDate",
+            "employeeCode",
+            "displayName",
+            COALESCE("branchCode", '—') AS "branchCode",
+            "shiftCode",
+            "totalWorkingMin",
+            "dayMin",
+            "nightMin",
+            "otMin",
+            "totalManDay",
+            "punchStatusFlag"
+        FROM hr."vwDailyAttendance"
+        WHERE {" AND ".join(clauses)}
+        ORDER BY "employeeCode" ASC, "attendanceDate" DESC, "shiftCode" ASC
+        LIMIT 5000
+        """
+    )
+    with engine.connect() as conn:
+        raw_rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
+
+    emp_map: dict[str, dict[str, Any]] = {}
+    for r in raw_rows:
+        code = str(r["employeeCode"])
+        if code not in emp_map:
+            emp_map[code] = {
+                "employeeCode": code,
+                "displayName": str(r["displayName"]),
+                "branchCode": str(r["branchCode"]),
+                "shifts": [],
+                "dates": set(),
+                "totalMin": 0,
+                "dayMin": 0,
+                "nightMin": 0,
+                "otMin": 0,
+                "totalManDay": 0.0,
+            }
+        e = emp_map[code]
+        w_min = int(r["totalWorkingMin"] or 0)
+        d_min = int(r["dayMin"] or 0)
+        n_min = int(r["nightMin"] or 0)
+        o_min = int(r["otMin"] or 0)
+        e["dates"].add(str(r["attendanceDate"]))
+        e["totalMin"] += w_min
+        e["dayMin"] += d_min
+        e["nightMin"] += n_min
+        e["otMin"] += o_min
+        e["totalManDay"] += float(r["totalManDay"] or 0.0)
+        e["shifts"].append(
+            {
+                "attendanceDate": r["attendanceDate"],
+                "shiftCode": r["shiftCode"],
+                "totalHours": w_min / 60.0,
+                "dayHours": d_min / 60.0,
+                "nightHours": n_min / 60.0,
+                "otHours": o_min / 60.0,
+                "totalManDay": float(r["totalManDay"] or 0.0),
+                "punchStatusFlag": r["punchStatusFlag"],
+            }
+        )
+
+    employees: list[dict[str, Any]] = []
+    grand = {"employees": 0, "shifts": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}
+    for code in sorted(emp_map.keys()):
+        e = emp_map[code]
+        e["workdayCount"] = len(e["dates"])
+        e["shiftCount"] = len(e["shifts"])
+        e["totalHours"] = e["totalMin"] / 60.0
+        e["dayHours"] = e["dayMin"] / 60.0
+        e["nightHours"] = e["nightMin"] / 60.0
+        e["otHours"] = e["otMin"] / 60.0
+        del e["dates"]
+        employees.append(e)
+        grand["employees"] += 1
+        grand["shifts"] += e["shiftCount"]
+        for k in ("totalHours", "dayHours", "nightHours", "otHours", "totalManDay"):
+            grand[k] += e[k]
+
+    return {"employees": employees, "grandTotal": grand}

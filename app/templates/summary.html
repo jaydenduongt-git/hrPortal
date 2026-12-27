@@ -43,10 +43,10 @@
         <th class="num">Ngày</th>
         <th class="num">Ca</th>
         <th class="num">Tổng công</th>
-        <th class="num">Tổng (phút)</th>
-        <th class="num">Ngày (p)</th>
-        <th class="num">Đêm (p)</th>
-        <th class="num">OT (p)</th>
+        <th class="num">Tổng (giờ)</th>
+        <th class="num">Ngày (g)</th>
+        <th class="num">Đêm (g)</th>
+        <th class="num">OT (g)</th>
         <th class="num">Ngoại lệ</th>
       </tr>
     </thead>
@@ -54,7 +54,7 @@
       {% for r in pager.rows %}
       <tr>
         <td>
-          <a href="/workhours?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a>
+          <a href="/detail-by-employee?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a>
           {% if r.dataKind == 'DEMO' %}
             <span class="badge badge-demo">Dữ liệu mẫu</span>
           {% endif %}
@@ -63,11 +63,11 @@
         <td>{{ r.branchCode }}</td>
         <td class="num">{{ r.workdayCount }}</td>
         <td class="num">{{ r.shiftCount }}</td>
-        <td class="num"><strong>{{ r.totalManDay }}</strong></td>
-        <td class="num">{{ r.totalWorkingMin }}</td>
-        <td class="num">{{ r.dayMin }}</td>
-        <td class="num">{{ r.nightMin }}</td>
-        <td class="num">{{ r.otMin }}</td>
+        <td class="num"><strong>{{ '%.2f' | format(r.totalManDay) }}</strong></td>
+        <td class="num">{{ '%.1f' | format(r.totalWorkingMin / 60.0) }}</td>
+        <td class="num">{{ '%.1f' | format(r.dayMin / 60.0) }}</td>
+        <td class="num">{{ '%.1f' | format(r.nightMin / 60.0) }}</td>
+        <td class="num">{{ '%.1f' | format(r.otMin / 60.0) }}</td>
         <td class="num">{{ r.exceptionCount }}</td>
       </tr>
       {% else %}

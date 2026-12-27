@@ -62,10 +62,10 @@
         <td class="num">{{ b.employeeCount }}</td>
         <td class="num">{{ b.shiftCount }}</td>
         <td class="num"><strong>{{ b.totalManDay }}</strong></td>
-        <td class="num">{{ b.workedHours }}</td>
-        <td class="num">{{ b.dayHours }}</td>
-        <td class="num">{{ b.nightHours }}</td>
-        <td class="num">{{ b.otHours }}</td>
+        <td class="num">{{ '%.1f' | format(b.workedHours) }}</td>
+        <td class="num">{{ '%.1f' | format(b.dayHours) }}</td>
+        <td class="num">{{ '%.1f' | format(b.nightHours) }}</td>
+        <td class="num">{{ '%.1f' | format(b.otHours) }}</td>
         <td class="num">{{ b.exceptionCount }}</td>
       </tr>
       {% endfor %}
