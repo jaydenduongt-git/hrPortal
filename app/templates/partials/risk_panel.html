@@ -1,7 +1,7 @@
 {% from "partials/filters.html" import active_filters_strip, sort_th %}
 {{ active_filters_strip(active_filters, clear_url) }}
 <div class="pager-bar">
-  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> cảnh báo (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
+  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
   <div class="pager-actions">
     {% if export_url %}<a class="btn" href="{{ export_url }}">↓ Xuất CSV</a>{% endif %}
     {% if pager.has_prev %}
@@ -28,7 +28,7 @@
         {{ sort_th('Ca', 'shift', sort_meta, '#risk-panel') }}
         {{ sort_th('Giờ', 'work', sort_meta, '#risk-panel', True) }}
         {{ sort_th('Cờ cảnh báo', 'flag', sort_meta, '#risk-panel') }}
-        <th>Nguồn</th>
+        <th>Lý do / Nhóm</th>
         <th>Xử lý</th>
       </tr>
     </thead>
@@ -41,19 +41,31 @@
         <td>{{ r.branchCode or '—' }}</td>
         <td>{{ r.shiftCode }}</td>
         <td class="num">{{ '%.1f' | format(r.totalWorkingMin / 60.0) }}</td>
-        <td><span class="badge badge-demo">{{ r.punchStatusFlag }}</span></td>
+        <td>
+          <span class="badge {% if r.reviewTier == 'GOOD' %}badge-ok{% elif r.reviewTier == 'ESCALATION' %}badge-info{% else %}badge-demo{% endif %}">
+            {{ r.punchStatusFlag or 'NULL' }}
+          </span>
+        </td>
         <td>
           {% if r.dataKind == 'DEMO' %}
             <span class="badge badge-demo">Dữ liệu mẫu</span>
           {% else %}
-            <span class="badge badge-info">PAYROLL</span>
+            <code>{{ r.reviewReason or r.reviewTier }}</code>
           {% endif %}
         </td>
-        <td><a class="cell-link" href="/punches/{{ r.employeeCode }}/{{ r.attendanceDate }}">Chi tiết / Chỉnh ›</a></td>
+        <td>
+          {% if r.hasPendingAdjustment %}
+            <a class="cell-link" href="/adjustments?q={{ r.employeeCode | urlencode }}"><span class="badge badge-demo">Chờ duyệt</span></a>
+          {% elif r.reviewTier in ('ATTENTION', 'ESCALATION') and r.isPeriodOpen and user.can('punch:adjust:propose') %}
+            <a class="cell-link" href="/punches/{{ r.employeeCode }}/{{ r.attendanceDate }}"><strong>Chỉnh ›</strong></a>
+          {% else %}
+            <a class="cell-link muted" href="/punches/{{ r.employeeCode }}/{{ r.attendanceDate }}">Xem ›</a>
+          {% endif %}
+        </td>
       </tr>
       {% else %}
       <tr>
-        <td colspan="9" class="empty-state">Không có cảnh báo phù hợp với bộ lọc hiện tại.</td>
+        <td colspan="9" class="empty-state">Không có dòng phù hợp với bộ lọc hiện tại.</td>
       </tr>
       {% endfor %}
     </tbody>

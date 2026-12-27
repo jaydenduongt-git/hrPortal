@@ -361,25 +361,49 @@ def fetch_daily_attendance_page(
     return res
 
 
+def fetch_risk_tier_counts(
+    engine: Engine,
+    include_demo: bool = False,
+) -> dict[str, int]:
+    sql = text(
+        """
+        SELECT "reviewTier", COUNT(*)::INTEGER AS "cnt"
+        FROM hr."vwPunchReviewQueue"
+        WHERE (:include_demo = TRUE OR "dataKind" <> 'DEMO')
+        GROUP BY "reviewTier"
+        """
+    )
+    out = {"ATTENTION": 0, "ESCALATION": 0, "GOOD": 0}
+    with engine.connect() as conn:
+        for r in conn.execute(sql, {"include_demo": bool(include_demo)}).mappings().all():
+            out[str(r["reviewTier"])] = int(r["cnt"])
+    return out
+
+
 def fetch_risk_flag_counts(
     engine: Engine,
     include_demo: bool = False,
+    tier: str = "ATTENTION",
 ) -> list[dict[str, Any]]:
+    safe_tier = tier.strip().upper()
+    if safe_tier not in {"ATTENTION", "ESCALATION", "GOOD"}:
+        safe_tier = "ATTENTION"
     sql = text(
         """
         SELECT
-            "punchStatusFlag",
+            COALESCE("punchStatusFlag", 'NULL') AS "punchStatusFlag",
             COUNT(*)::INTEGER AS "flagCount"
-        FROM hr."vwRiskQueue"
+        FROM hr."vwPunchReviewQueue"
         WHERE (:include_demo = TRUE OR "dataKind" <> 'DEMO')
-        GROUP BY "punchStatusFlag"
+          AND "reviewTier" = :tier
+        GROUP BY COALESCE("punchStatusFlag", 'NULL')
         ORDER BY "flagCount" DESC, "punchStatusFlag" ASC
         """
     )
     with engine.connect() as conn:
         return [
             dict(r)
-            for r in conn.execute(sql, {"include_demo": bool(include_demo)}).mappings().all()
+            for r in conn.execute(sql, {"include_demo": bool(include_demo), "tier": safe_tier}).mappings().all()
         ]
 
 
@@ -397,8 +421,12 @@ def fetch_risk_queue_page(
     page_size: int = DEFAULT_PAGE_SIZE,
     sort: str = "date",
     sort_dir: str = "desc",
+    tier: str = "ATTENTION",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    safe_tier = tier.strip().upper()
+    if safe_tier not in {"ATTENTION", "ESCALATION", "GOOD"}:
+        safe_tier = "ATTENTION"
     r_sort, r_dir, order_sql = _resolve_order_by(
         sort, sort_dir, RISK_SORT, "date", "desc", '"riskRowId" DESC'
     )
@@ -406,13 +434,13 @@ def fetch_risk_queue_page(
     clean_flags = _clean_str_list(flags, upper=False, max_len=50)
     cleaned_search = search.strip()[:50]
 
-    clauses = ['(:include_demo = TRUE OR "dataKind" <> \'DEMO\')']
-    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    clauses = ['(:include_demo = TRUE OR "dataKind" <> \'DEMO\')', '"reviewTier" = :tier']
+    params: dict[str, Any] = {"include_demo": bool(include_demo), "tier": safe_tier}
     if clean_branches:
         clauses.append('"branchCode" = ANY(:branches)')
         params["branches"] = clean_branches
     if clean_flags:
-        clauses.append('"punchStatusFlag" = ANY(:flags)')
+        clauses.append('COALESCE("punchStatusFlag", \'NULL\') = ANY(:flags)')
         params["flags"] = clean_flags
     if cleaned_search:
         clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
@@ -429,7 +457,7 @@ def fetch_risk_queue_page(
     )
     where_clause = "WHERE " + " AND ".join(clauses)
 
-    count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwRiskQueue" {where_clause}')
+    count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwPunchReviewQueue" {where_clause}')
     with engine.connect() as conn:
         total = int(conn.execute(count_sql, params).scalar_one() or 0)
         total_pages = max(1, math.ceil(total / safe_size)) if total > 0 else 1
@@ -448,8 +476,12 @@ def fetch_risk_queue_page(
                 "totalWorkingMin",
                 "punchStatusFlag",
                 "dataKind",
+                "reviewTier",
+                "reviewReason",
+                "hasPendingAdjustment",
+                "isPeriodOpen",
                 "calculatedDate"
-            FROM hr."vwRiskQueue"
+            FROM hr."vwPunchReviewQueue"
             {where_clause}
             ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
@@ -466,6 +498,7 @@ def fetch_risk_queue_page(
     res = _build_page_result(rows, total, clamped_page, safe_size)
     res["sort"] = r_sort
     res["dir"] = r_dir
+    res["tier"] = safe_tier
     return res
 
 

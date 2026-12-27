@@ -2,16 +2,31 @@
 {% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
 {% block content %}
 <div class="page-header">
-  <h1>Cảnh báo bất thường</h1>
-  <span class="subtitle">Nguồn: <code>hr."vwRiskQueue"</code> · Hỗ trợ chọn nhiều cờ, chi nhánh, tháng, năm, khoảng ngày</span>
+  <h1>Phân loại &amp; Cảnh báo chấm công</h1>
+  <span class="subtitle">Nguồn chuẩn: <code>hr."vwPunchReviewQueue"</code> · Tách riêng <strong>Cần xử lý</strong> (HR được chỉnh) và <strong>Hợp lệ</strong> (chỉ đọc)</span>
+</div>
+
+<div class="chip-row" aria-label="Chọn nhóm kiểm soát">
+  <a class="chip {{ 'active' if selected_tier == 'ATTENTION' else '' }}"
+     href="/risk?tier=ATTENTION{% if include_demo %}&include_demo=true{% endif %}">
+    🔴 Cần xử lý ({{ tier_counts.ATTENTION }})
+  </a>
+  <a class="chip {{ 'active' if selected_tier == 'ESCALATION' else '' }}"
+     href="/risk?tier=ESCALATION{% if include_demo %}&include_demo=true{% endif %}">
+    🟠 Kiểm tra rủi ro ({{ tier_counts.ESCALATION }})
+  </a>
+  <a class="chip {{ 'active' if selected_tier == 'GOOD' else '' }}"
+     href="/risk?tier=GOOD{% if include_demo %}&include_demo=true{% endif %}">
+    🟢 Hợp lệ — Chỉ đọc ({{ tier_counts.GOOD }})
+  </a>
 </div>
 
 {% if flag_counts %}
 <div class="chip-row" aria-label="Lọc nhanh theo cờ cảnh báo">
-  <a class="chip {{ 'active' if not selected_flags else '' }}" href="/risk">Tất cả</a>
+  <a class="chip {{ 'active' if not selected_flags else '' }}" href="/risk?tier={{ selected_tier }}{% if include_demo %}&include_demo=true{% endif %}">Tất cả cờ</a>
   {% for fc in flag_counts %}
     <a class="chip {{ 'active' if fc.punchStatusFlag in selected_flags else '' }}"
-       href="/risk?flag={{ fc.punchStatusFlag | urlencode }}{% if include_demo %}&include_demo=true{% endif %}">
+       href="/risk?tier={{ selected_tier }}&flag={{ fc.punchStatusFlag | urlencode }}{% if include_demo %}&include_demo=true{% endif %}">
       {{ fc.punchStatusFlag }} ({{ fc.flagCount }})
     </a>
   {% endfor %}
@@ -29,6 +44,7 @@
       hx-get="/partials/risk"
       hx-target="#risk-panel"
       hx-trigger="change, keyup delay:250ms from:input[type='search']">
+  <input type="hidden" name="tier" value="{{ selected_tier }}">
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
   {{ multi_select('flag', 'Cờ cảnh báo', flag_opts, selected_flags) }}
   {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}

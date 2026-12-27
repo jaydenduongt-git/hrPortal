@@ -61,6 +61,7 @@ from app.db import (
     revoke_punch_adjustment,
     fetch_risk_flag_counts,
     fetch_risk_queue_page,
+    fetch_risk_tier_counts,
     fetch_tong_cong_matrix,
     get_engine,
     parse_open_paths,
@@ -549,6 +550,7 @@ def create_app() -> FastAPI:
     @application.get("/risk", response_class=HTMLResponse)
     def risk_queue(
         request: Request,
+        tier: str = Query(default="ATTENTION", max_length=20),
         branch: list[str] = Query(default=[]),
         flag: list[str] = Query(default=[]),
         q: str = Query(default="", max_length=50),
@@ -563,6 +565,9 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        safe_tier = tier.strip().upper()
+        if safe_tier not in {"ATTENTION", "ESCALATION", "GOOD"}:
+            safe_tier = "ATTENTION"
         pager = fetch_risk_queue_page(
             engine,
             branches=branch,
@@ -577,9 +582,12 @@ def create_app() -> FastAPI:
             page_size=DEFAULT_PAGE_SIZE,
             sort=sort,
             sort_dir=dir,
+            tier=safe_tier,
         )
-        flag_counts = fetch_risk_flag_counts(engine, include_demo=include_demo)
+        tier_counts = fetch_risk_tier_counts(engine, include_demo=include_demo)
+        flag_counts = fetch_risk_flag_counts(engine, include_demo=include_demo, tier=safe_tier)
         filters = {
+            "tier": safe_tier,
             "branch": branch,
             "flag": flag,
             "q": q,
@@ -601,6 +609,8 @@ def create_app() -> FastAPI:
                 "page_title": "Cảnh báo bất thường",
                 "pager": pager,
                 "sort_meta": sort_meta,
+                "selected_tier": safe_tier,
+                "tier_counts": tier_counts,
                 "flag_counts": flag_counts,
                 "all_branches": ALL_BRANCHES,
                 "all_years": ALL_YEARS,
@@ -613,8 +623,8 @@ def create_app() -> FastAPI:
                 "start_date": start_date,
                 "end_date": end_date,
                 "include_demo": include_demo,
-                "active_filters": _build_active_filters("/risk", filters),
-                "clear_url": "/risk",
+                "active_filters": _build_active_filters("/risk", {k: v for k, v in filters.items() if k != "tier"}),
+                "clear_url": f"/risk?tier={safe_tier}",
                 "export_url": _query_url("/export/risk", **page_filters),
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
@@ -626,6 +636,7 @@ def create_app() -> FastAPI:
     @application.get("/partials/risk", response_class=HTMLResponse)
     def risk_partial(
         request: Request,
+        tier: str = Query(default="ATTENTION", max_length=20),
         branch: list[str] = Query(default=[]),
         flag: list[str] = Query(default=[]),
         q: str = Query(default="", max_length=50),
@@ -640,6 +651,9 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        safe_tier = tier.strip().upper()
+        if safe_tier not in {"ATTENTION", "ESCALATION", "GOOD"}:
+            safe_tier = "ATTENTION"
         pager = fetch_risk_queue_page(
             engine,
             branches=branch,
@@ -654,8 +668,10 @@ def create_app() -> FastAPI:
             page_size=DEFAULT_PAGE_SIZE,
             sort=sort,
             sort_dir=dir,
+            tier=safe_tier,
         )
         filters = {
+            "tier": safe_tier,
             "branch": branch,
             "flag": flag,
             "q": q,
@@ -675,8 +691,9 @@ def create_app() -> FastAPI:
                 "user": user,
                 "pager": pager,
                 "sort_meta": sort_meta,
-                "active_filters": _build_active_filters("/risk", filters),
-                "clear_url": "/risk",
+                "selected_tier": safe_tier,
+                "active_filters": _build_active_filters("/risk", {k: v for k, v in filters.items() if k != "tier"}),
+                "clear_url": f"/risk?tier={safe_tier}",
                 "export_url": _query_url("/export/risk", **page_filters),
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
