@@ -2080,6 +2080,38 @@ def learn_employee_alias(
         return dict(row)
 
 
+def set_preferred_display_alias(
+    write_engine: Engine,
+    *,
+    alias_id: int,
+    effective_from: datetime.date,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Mark a global alias as ★ preferred display nickname for /lich via hr.\"fnSetPreferredDisplayAlias\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnSetPreferredDisplayAlias"(
+            CAST(:alias_id AS BIGINT),
+            CAST(:effective_from AS DATE),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "alias_id": int(alias_id),
+                "effective_from": effective_from,
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> dict[str, Any]:
     """Read-only schedule grid, staffing gaps, and 12-week fairness strictly from hr.\"vw*\" views."""
     where_v = 'WHERE "versionId" = :vid' if version_id is not None else ""

@@ -81,6 +81,7 @@
           <th>Hiệu lực từ</th>
           <th>Đến ngày</th>
           <th>Nguồn</th>
+          <th>Hiển thị /lich</th>
         </tr>
       </thead>
       <tbody>
@@ -93,9 +94,22 @@
           <td>{{ a.effectiveFrom }}</td>
           <td>{{ a.effectiveTo }}</td>
           <td><code>{{ a.aliasSource }}</code></td>
+          <td>
+            {% if a.isPreferredDisplay %}
+              <span class="badge badge-ok">★ Ưu tiên</span>
+            {% elif not a.branchCode and user.role_code in ('FOUNDER', 'HR') %}
+              <form method="post" action="/api/aliases/{{ a.aliasId }}/prefer">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="effective_from" value="{{ a.effectiveFrom }}">
+                <button type="submit" class="btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>☆ Chọn</button>
+              </form>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="muted">Chưa có alias nào.</td></tr>
+        <tr><td colspan="8" class="muted">Chưa có alias nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>

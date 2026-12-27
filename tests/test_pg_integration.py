@@ -853,6 +853,79 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT COUNT(*) FROM hr."coreEmployeeAlias"')
             self.assertEqual(cur.fetchone()[0], alias_count_before)
 
+    def test_preferred_display_nickname_and_mita_isolation(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwEmployeeAliases"', 'SELECT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnSetPreferredDisplayAlias"(bigint,date,varchar,varchar)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True))
+
+            cur.execute('SELECT "branchId" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1')
+            bid = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO hr."coreEmployee" ("employeeCode", "deviceEmployeeCode", "displayName", "nickName", "branchId", "rowHash")
+                VALUES ('CI_PREF_E1', '900997', 'Nguyen Van Full', 'MITA_LONG_NICK', %s, REPEAT('f', 64))
+                RETURNING "employeeId"
+                """,
+                (bid,),
+            )
+            eid = cur.fetchone()[0]
+
+            # Add global SHEET_SEED alias and verify fnSeedPreferredDisplayFromSheet marks it ★
+            cur.execute(
+                """
+                INSERT INTO hr."coreEmployeeAlias" (
+                    "employeeId", "branchId", "aliasRaw", "effectivePeriod", "aliasSource", "confirmedBy"
+                ) VALUES (
+                    %s, NULL, 'CI PREF NICK 1', daterange(DATE '2026-01-01', NULL, '[)'), 'SHEET_SEED', 'ci@pmk'
+                ) RETURNING "aliasId"
+                """,
+                (eid,),
+            )
+            a1_id = cur.fetchone()[0]
+            cur.execute('SELECT hr."fnSeedPreferredDisplayFromSheet"()')
+            cur.execute('SELECT "isPreferredDisplay" FROM hr."coreEmployeeAlias" WHERE "aliasId" = %s', (a1_id,))
+            self.assertTrue(cur.fetchone()[0])
+
+            # MITA coreEmployee.nickName MUST stay untouched!
+            cur.execute('SELECT "nickName" FROM hr."coreEmployee" WHERE "employeeId" = %s', (eid,))
+            self.assertEqual(cur.fetchone()[0], "MITA_LONG_NICK")
+
+            # Add a second global alias & verify fnSetPreferredDisplayAlias flips ★ atomically
+            cur.execute(
+                """
+                INSERT INTO hr."coreEmployeeAlias" (
+                    "employeeId", "branchId", "aliasRaw", "effectivePeriod", "aliasSource", "confirmedBy"
+                ) VALUES (
+                    %s, NULL, 'CI PREF NICK 2', daterange(DATE '2026-01-01', NULL, '[)'), 'MANUAL', 'ci@pmk'
+                ) RETURNING "aliasId"
+                """,
+                (eid,),
+            )
+            a2_id = cur.fetchone()[0]
+            cur.execute(
+                'SELECT "isPreferredDisplay" FROM hr."fnSetPreferredDisplayAlias"(%s, DATE \'2026-12-01\', \'hr@ci.pmk\', \'HR\')',
+                (a2_id,),
+            )
+            self.assertTrue(cur.fetchone()[0])
+            cur.execute('SELECT "isPreferredDisplay" FROM hr."coreEmployeeAlias" WHERE "aliasId" = %s', (a1_id,))
+            self.assertFalse(cur.fetchone()[0])
+
+            # Verify vwScheduleEmployeeOptions shows ★ nickname (zero fan-out: exactly 1 row)
+            cur.execute(
+                'SELECT "employeeNickName" FROM hr."vwScheduleEmployeeOptions" WHERE "employeeId" = %s',
+                (eid,),
+            )
+            rows = cur.fetchall()
+            self.assertEqual(rows, [("CI PREF NICK 2",)])
+
 
 if __name__ == "__main__":
     unittest.main()

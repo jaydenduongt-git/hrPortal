@@ -69,6 +69,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     learn_employee_alias,
+    set_preferred_display_alias,
     propose_punch_adjustment,
     request_mita_sync,
     revoke_punch_adjustment,
@@ -1965,6 +1966,37 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             raise _map_pg_error(exc) from exc
         msg = f"Đã lưu alias #{res['aliasId']} (đã xử lý {res['resolvedCount']} dòng chờ)."
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/aliases/{alias_id}/prefer")
+    async def api_prefer_alias(
+        alias_id: int,
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        raw_date = form.get("effective_from", "").strip()
+        try:
+            eff_from = datetime.date.fromisoformat(raw_date) if raw_date else datetime.date.today()
+        except ValueError:
+            eff_from = datetime.date.today()
+        try:
+            res = set_preferred_display_alias(
+                get_write_engine(),
+                alias_id=alias_id,
+                effective_from=eff_from,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        msg = f"Đã đặt ★ '{res['aliasRaw']}' làm tên hiển thị ưu tiên trên /lich."
         return RedirectResponse(
             url=f"/aliases?{urlencode({'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
