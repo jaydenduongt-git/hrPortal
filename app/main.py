@@ -68,6 +68,8 @@ from app.db import (
     fetch_schedule_matrix,
     generate_rotation_draft,
     get_write_engine,
+    add_schedule_cell,
+    fetch_shift_template_options,
     learn_employee_alias,
     search_schedule_employee_aliases,
     set_preferred_display_alias,
@@ -2128,22 +2130,157 @@ def create_app() -> FastAPI:
         version_id: int = Query(...),
         shift_code: str = Query(...),
         attendance_date: str = Query(...),
+        branch_code: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
     ) -> HTMLResponse:
         from urllib.parse import quote
         sc = shift_code.strip().upper()
         ad = attendance_date.strip()
+        bc = branch_code.strip().upper()
         sc_esc = html.escape(sc)
         ad_esc = html.escape(ad)
         sc_url = quote(sc, safe="")
         ad_url = quote(ad, safe="")
+        bc_url = quote(bc, safe="")
         return HTMLResponse(
             content=(
                 f'<button type="button" class="lich-add-btn" '
-                f'hx-get="/partials/lich/cell/add?version_id={int(version_id)}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}" '
+                f'hx-get="/partials/lich/cell/add?version_id={int(version_id)}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}&amp;branch_code={bc_url}" '
                 f'hx-target="this" hx-swap="outerHTML" '
                 f'title="Thêm nhân viên vào {sc_esc} ngày {ad_esc}">+</button>'
             )
+        )
+
+    def _make_add_confirm_token(
+        *,
+        settings: Settings,
+        actor_email: str,
+        version_id: int,
+        shift_code: str,
+        attendance_date: str,
+        employee_code: str,
+        cell_suffix: str,
+        exp_ts: int,
+    ) -> str:
+        import hashlib
+        import hmac
+        msg = f"{exp_ts}|{actor_email}|{version_id}|{shift_code.upper()}|{attendance_date}|{employee_code.upper()}|{cell_suffix}".encode("utf-8")
+        key = settings.effective_csrf_secret().encode("utf-8")
+        sig = hmac.new(key, msg, hashlib.sha256).hexdigest()
+        return f"{exp_ts}.{sig}"
+
+    def _verify_add_confirm_token(
+        *,
+        token: str,
+        settings: Settings,
+        actor_email: str,
+        version_id: int,
+        shift_code: str,
+        attendance_date: str,
+        employee_code: str,
+        cell_suffix: str,
+    ) -> bool:
+        import hmac
+        import time
+        parts = (token or "").split(".", 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            return False
+        exp_ts = int(parts[0])
+        if exp_ts < int(time.time()):
+            return False
+        expected = _make_add_confirm_token(
+            settings=settings,
+            actor_email=actor_email,
+            version_id=version_id,
+            shift_code=shift_code,
+            attendance_date=attendance_date,
+            employee_code=employee_code,
+            cell_suffix=cell_suffix,
+            exp_ts=exp_ts,
+        )
+        return hmac.compare_digest(token, expected)
+
+    @application.post("/api/lich/cell/add/preview", response_class=HTMLResponse)
+    async def api_preview_add_schedule_cell(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        import time
+        from urllib.parse import quote
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            vid = int(form.get("version_id", "0"))
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số thêm ca không hợp lệ.",
+            ) from exc
+        sc = form.get("shift_code", "").strip()
+        bc = form.get("branch_code", "").strip().upper()
+        emp_code = form.get("employee_code", "").strip().upper()
+        suffix = form.get("cell_suffix", "").strip()
+        sc_url = quote(sc, safe="")
+        ad_url = quote(adate.isoformat(), safe="")
+        bc_url = quote(bc, safe="")
+        add_btn_html = (
+            f'<button type="button" class="lich-add-btn" '
+            f'hx-get="/partials/lich/cell/add?version_id={vid}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}&amp;branch_code={bc_url}" '
+            f'hx-target="this" hx-swap="outerHTML">+</button>'
+        )
+        if not emp_code:
+            return HTMLResponse(
+                content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">Vui lòng chọn một nhân viên trước khi xem lại.</div>'
+            )
+        matches = search_schedule_employee_aliases(
+            engine,
+            query=emp_code,
+            selected_code=emp_code,
+            branch_code=bc,
+            attendance_date=adate,
+            limit=5,
+        )
+        emp = next((m for m in matches if m["employeeCode"].upper() == emp_code), None)
+        if not emp:
+            return HTMLResponse(
+                content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">Không tìm thấy nhân viên hợp lệ {html.escape(emp_code)}.</div>'
+            )
+        shift_opts = fetch_shift_template_options(engine, branch_code=bc or None)
+        shift_opt = next((o for o in shift_opts if o["shiftCode"].upper() == sc.upper()), None)
+        shift_time = f"{shift_opt['startLocal']}–{shift_opt['endLocal']}" if shift_opt else ""
+        home_bc = str(emp.get("branchCode") or "").upper()
+        is_cross_branch = bool(bc and home_bc and home_bc not in ("?", "—") and home_bc != bc)
+        token = _make_add_confirm_token(
+            settings=settings,
+            actor_email=user.email,
+            version_id=vid,
+            shift_code=sc,
+            attendance_date=adate.isoformat(),
+            employee_code=emp_code,
+            cell_suffix=suffix,
+            exp_ts=int(time.time()) + 300,
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_cell_add_confirm.html",
+            context={
+                "request": request,
+                "version_id": vid,
+                "shift_code": sc,
+                "shift_time": shift_time,
+                "attendance_date": adate.isoformat(),
+                "branch_code": bc,
+                "emp": emp,
+                "cell_suffix": suffix,
+                "is_cross_branch": is_cross_branch,
+                "confirm_token": token,
+                "writes_enabled": True,
+                "csrf_token": make_csrf_token(user, settings),
+            },
         )
 
     @application.post("/api/lich/cell/add", response_class=HTMLResponse)
@@ -2165,18 +2302,38 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Tham số thêm ca không hợp lệ.",
             ) from exc
-        sc = form.get("shift_code", "").strip().upper()
-        emp_code = form.get("employee_code", "").strip()
-        suffix = form.get("cell_suffix", "")
+        sc = form.get("shift_code", "").strip()
+        bc = form.get("branch_code", "").strip().upper()
+        emp_code = form.get("employee_code", "").strip().upper()
+        suffix = form.get("cell_suffix", "").strip()
+        confirm_token = form.get("confirm_token", "").strip()
         sc_esc = html.escape(sc)
         sc_url = quote(sc, safe="")
         ad_url = quote(adate.isoformat(), safe="")
+        bc_url = quote(bc, safe="")
         add_btn_html = (
             f'<button type="button" class="lich-add-btn" '
-            f'hx-get="/partials/lich/cell/add?version_id={vid}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}" '
+            f'hx-get="/partials/lich/cell/add?version_id={vid}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}&amp;branch_code={bc_url}" '
             f'hx-target="this" hx-swap="outerHTML" '
             f'title="Thêm nhân viên vào {sc_esc} ngày {adate.strftime("%d/%m")}">+</button>'
         )
+        if not _verify_add_confirm_token(
+            token=confirm_token,
+            settings=settings,
+            actor_email=user.email,
+            version_id=vid,
+            shift_code=sc,
+            attendance_date=adate.isoformat(),
+            employee_code=emp_code,
+            cell_suffix=suffix,
+        ):
+            return HTMLResponse(
+                content=(
+                    f'{add_btn_html}'
+                    f'<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">'
+                    f'Phiên xác nhận đã hết hạn hoặc không hợp lệ. Vui lòng bấm + để chọn và xác nhận lại.</div>'
+                )
+            )
         try:
             res = add_schedule_cell(
                 get_write_engine(),

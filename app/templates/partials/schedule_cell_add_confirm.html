@@ -1,0 +1,38 @@
+<form class="lich-cell-editor lich-confirm-card"
+      hx-post="/api/lich/cell/add"
+      hx-target="this"
+      hx-swap="outerHTML"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <input type="hidden" name="version_id" value="{{ version_id }}">
+  <input type="hidden" name="shift_code" value="{{ shift_code }}">
+  <input type="hidden" name="attendance_date" value="{{ attendance_date }}">
+  <input type="hidden" name="branch_code" value="{{ branch_code }}">
+  <input type="hidden" name="employee_code" value="{{ emp.employeeCode }}">
+  <input type="hidden" name="cell_suffix" value="{{ cell_suffix }}">
+  <input type="hidden" name="confirm_token" value="{{ confirm_token }}">
+
+  <div class="lich-confirm-title">Xác nhận thêm nhân viên</div>
+  <div class="lich-confirm-detail">
+    <div><strong>{{ emp.aliasRaw }}</strong>{% if emp.isPreferredDisplay %} <span class="lich-picker-star">★</span>{% endif %}{% if cell_suffix %} <span class="lich-chip-suffix">{{ cell_suffix }}</span>{% endif %}</div>
+    <div class="lich-picker-meta">{{ emp.displayName }}</div>
+    <div class="lich-picker-meta"><code>{{ emp.employeeCode }}</code> · CN gốc: <strong>{{ emp.branchCode }}</strong></div>
+    <div class="lich-picker-meta">Ca: <code>{{ shift_code }}</code>{% if shift_time %} ({{ shift_time }}){% endif %}</div>
+    <div class="lich-picker-meta">Ngày: <strong>{{ attendance_date }}</strong> · CN lịch: <strong>{{ branch_code }}</strong></div>
+  </div>
+
+  {% if is_cross_branch %}
+    <label class="lich-confirm-warn">
+      <input type="checkbox" name="ack_cross_branch" value="1" required>
+      <span>⚠ Nhân viên thuộc <strong>{{ emp.branchCode }}</strong> (khác CN lịch <strong>{{ branch_code }}</strong>). Tôi xác nhận đúng người.</span>
+    </label>
+  {% endif %}
+
+  <div class="lich-editor-actions">
+    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>✓ Xác nhận thêm</button>
+    <button type="button"
+            class="lich-cancel"
+            hx-get="/partials/lich/cell/add?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ branch_code | urlencode }}"
+            hx-target="closest form"
+            hx-swap="outerHTML">← Quay lại</button>
+  </div>
+</form>

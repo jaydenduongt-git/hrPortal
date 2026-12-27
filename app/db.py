@@ -2131,9 +2131,50 @@ def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> d
     }
 
 
-def fetch_shift_template_options(engine: Engine) -> list[dict[str, Any]]:
-    """Active shift templates from hr.\"vwShiftTemplateOptions\" (no direct core* access)."""
+def fetch_shift_template_options(
+    engine: Engine,
+    branch_code: str | None = None,
+) -> list[dict[str, Any]]:
+    """Branch-scoped shift options from hr.\"vwBranchShiftOptions\" (strict CN-only when populated)."""
+    bc = (branch_code or "").strip().upper()
     with engine.connect() as conn:
+        if bc:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT "templateId", "shiftCode", "startLocal", "endLocal",
+                           "durationMin", "ruleOwner", "deptName", "positionCode",
+                           "shiftLabel", "meaningNote", "branchCode"
+                    FROM hr."vwBranchShiftOptions"
+                    WHERE "branchCode" = :bc
+                    ORDER BY "startLocal" ASC, "shiftCode" ASC
+                    """
+                ),
+                {"bc": bc},
+            ).mappings().all()
+            if rows:
+                return [
+                    {
+                        "templateId": r["templateId"],
+                        "shiftCode": str(r["shiftCode"]),
+                        "startLocal": str(r["startLocal"])[:5],
+                        "endLocal": str(r["endLocal"])[:5],
+                        "durationMin": int(r["durationMin"]),
+                        "ruleOwner": str(r["ruleOwner"]),
+                        "deptName": r.get("deptName"),
+                        "positionCode": r.get("positionCode"),
+                        "shiftLabel": r.get("shiftLabel"),
+                        "meaningNote": r.get("meaningNote"),
+                        "branchCode": str(r["branchCode"]),
+                    }
+                    for r in rows
+                ]
+            # If the branch catalog already has rows for OTHER branches, fail closed (empty list, never cross-CN!)
+            total_cat = int(conn.execute(text('SELECT COUNT(*) FROM hr."vwBranchShiftOptions"')).scalar_one())
+            if total_cat > 0:
+                return []
+
+        # Fallback only when coreBranchShift is completely empty (e.g. blank synthetic test DB)
         rows = conn.execute(
             text(
                 """
@@ -2151,6 +2192,8 @@ def fetch_shift_template_options(engine: Engine) -> list[dict[str, Any]]:
             "endLocal": str(r["endLocal"])[:5],
             "durationMin": int(r["durationMin"]),
             "ruleOwner": str(r["ruleOwner"]),
+            "meaningNote": None,
+            "branchCode": bc or None,
         }
         for r in rows
     ]
@@ -2164,9 +2207,6 @@ def fetch_schedule_matrix(
     added_shifts: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Read-only Excel-like weekly matrix from hr.\"vwScheduleMatrix\" (zero LIMIT truncation)."""
-    shift_options = fetch_shift_template_options(engine)
-    option_by_code = {s["shiftCode"].upper(): s for s in shift_options}
-
     with engine.connect() as conn:
         branches = [
             str(r[0])
@@ -2196,6 +2236,10 @@ def fetch_schedule_matrix(
                 {"bc": active_branch, "ws": active_week},
             ).mappings().all()
         ]
+
+    # Load CN-only shift options AFTER active_branch is resolved (strictly no cross-CN!)
+    shift_options = fetch_shift_template_options(engine, branch_code=active_branch)
+    option_by_code = {s["shiftCode"].upper(): s for s in shift_options}
 
     days = [active_week + datetime.timedelta(days=i) for i in range(7)]
     shift_order: list[dict[str, Any]] = []

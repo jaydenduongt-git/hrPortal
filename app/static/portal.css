@@ -479,6 +479,41 @@ html, body {
   background: #fee2e2;
 }
 
+.lich-confirm-card {
+  border-color: #2563eb;
+  background: #f8fafc;
+}
+
+.lich-confirm-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.lich-confirm-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+}
+
+.lich-confirm-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 5px 6px;
+  border: 1px solid #dc2626;
+  border-radius: 5px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .lich-add-btn {
   display: block;
   width: 100%;

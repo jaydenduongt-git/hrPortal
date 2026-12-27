@@ -83,14 +83,14 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
           python -m pip install --upgrade pip && pip install -r requirements/dev.txt
-      - name: Apply migrations 001..018 (with 007..018 idempotency rerun)
+      - name: Apply migrations 001..019 (with 007..019 idempotency rerun)
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: postgres
           PGDATABASE: pmk_hr_local
         run: |
-          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql db/migrations/010_*.sql db/migrations/011_*.sql db/migrations/012_*.sql db/migrations/013_*.sql db/migrations/014_*.sql db/migrations/015_*.sql db/migrations/016_*.sql db/migrations/017_*.sql db/migrations/018_*.sql; do
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql db/migrations/010_*.sql db/migrations/011_*.sql db/migrations/012_*.sql db/migrations/013_*.sql db/migrations/014_*.sql db/migrations/015_*.sql db/migrations/016_*.sql db/migrations/017_*.sql db/migrations/018_*.sql db/migrations/019_*.sql; do
             echo "Applying $f"
             psql -v ON_ERROR_STOP=1 -f "$f"
             case "$f" in

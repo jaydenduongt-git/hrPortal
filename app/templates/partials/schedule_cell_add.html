@@ -2,7 +2,7 @@
 {% set field_name = 'employee_code' %}
 <form id="{{ picker_id }}"
       class="lich-cell-editor lich-cell-add-form"
-      hx-post="/api/lich/cell/add"
+      hx-post="/api/lich/cell/add/preview"
       hx-target="this"
       hx-swap="outerHTML"
       hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
@@ -30,15 +30,16 @@
   <input type="text"
          name="cell_suffix"
          class="lich-suffix-input"
+         value="{{ cell_suffix or '' }}"
          maxlength="20"
          placeholder="Ghi chú (vd: TC)"
          aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
          {% if not writes_enabled %}disabled{% endif %}>
   <div class="lich-editor-actions">
-    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Thêm</button>
+    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Xem lại →</button>
     <button type="button"
             class="lich-cancel"
-            hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}"
+            hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ (branch_code or '') | urlencode }}"
             hx-target="closest form"
             hx-swap="outerHTML"
             title="Hủy">✕</button>

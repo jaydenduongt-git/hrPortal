@@ -707,6 +707,10 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 """
             )
             tid = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."coreBranchShift" ("branchId", "shiftCode", "rowHash") VALUES (%s, \'CI_CELL_S\', REPEAT(\'c\', 64))',
+                (b1_id,),
+            )
 
             # Create 2 DRAFT versions (branch 1 & branch 2) for same week 2026-12-28
             cur.execute(
@@ -925,6 +929,62 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             rows = cur.fetchall()
             self.assertEqual(rows, [("CI PREF NICK 2",)])
+
+    def test_branch_shift_catalog_blocks_cross_cn_add(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    hr."fnShiftKey"('CN1_DP_CĐ'),
+                    hr."fnShiftKey"('CN1_TLVH_CĐ'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwBranchShiftOptions"', 'SELECT')
+                """
+            )
+            self.assertEqual(cur.fetchone(), ("CN1_DP_CD", "CN1_TLVH_CD", True))
+
+            cur.execute('SELECT "branchId" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1')
+            b1_id = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."coreBranch" ("branchCode", "branchName") VALUES (\'CI_CNX\', \'Branch X\') RETURNING "branchId"'
+            )
+            b2_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod", "ruleOwner"
+                ) VALUES
+                    ('CI_B1_S1', '08:00', 480, 2, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE', 1, REPEAT('1', 64), 'BASELINE', tstzrange(NOW(), NULL, '[)'), 'PG_NATIVE'),
+                    ('CI_B2_S1', '08:00', 480, 2, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE', 1, REPEAT('2', 64), 'BASELINE', tstzrange(NOW(), NULL, '[)'), 'PG_NATIVE')
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO hr."coreBranchShift" ("branchId", "shiftCode", "rowHash")
+                VALUES
+                    (%s, 'CI_B1_S1', REPEAT('a', 64)),
+                    (%s, 'CI_B2_S1', REPEAT('b', 64))
+                """,
+                (b1_id, b2_id),
+            )
+            cur.execute(
+                'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
+                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                (b1_id,),
+            )
+            v1_id = cur.fetchone()[0]
+            cur.execute('SELECT "employeeCode" FROM hr."vwScheduleEmployeeOptions" LIMIT 1')
+            emp_code = cur.fetchone()[0]
+
+            # Cross-CN shift MUST be rejected with 23514 (CheckViolation)!
+            cur.execute("SAVEPOINT sp_xcn")
+            with self.assertRaises(psycopg2.errors.CheckViolation):
+                cur.execute(
+                    'SELECT * FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (v1_id, "CI_B2_S1", "2026-12-28", emp_code, "", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_xcn")
 
 
 if __name__ == "__main__":
