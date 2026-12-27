@@ -13,20 +13,31 @@ from ingest.mitaco.syncDaemon import (
     default_payroll_window,
     default_reconcile_window,
     diff_fingerprints,
+    filter_open_payroll_dates,
 )
 
 
 class SyncDaemonUnitTests(unittest.TestCase):
     def test_all_probe_queries_pass_readonly_guard(self) -> None:
+        fp_queries = build_probe_queries()
+        self.assertIn("dbo.tbl_ShiftPunchRules", fp_queries)
+        self.assertIn("TenChamCong", fp_queries["dbo.NHANVIEN"])
         queries = [
-            *[(f"fp:{k}", v) for k, v in build_probe_queries().items()],
+            *[(f"fp:{k}", v) for k, v in fp_queries.items()],
             *[(f"day:{k}", v) for k, v in build_day_probe_queries().items()],
             ("sinceId", build_mita_select_since_id_sql()),
         ]
-        self.assertEqual(len(queries), 8)
+        self.assertEqual(len(queries), 9)
         for label, sql in queries:
             assert_readonly_mita_sql(sql)
             self.assertNotIn(";", sql, f"Semicolon found in probe for {label}")
+
+    def test_filter_open_payroll_dates_skips_protected_months(self) -> None:
+        protected = {datetime.date(2026, 11, 1)}
+        dates = [datetime.date(2026, 11, 29), datetime.date(2026, 11, 30), datetime.date(2026, 12, 1), datetime.date(2026, 12, 2)]
+        open_d, prot_d = filter_open_payroll_dates(dates, protected)
+        self.assertEqual(open_d, [datetime.date(2026, 12, 1), datetime.date(2026, 12, 2)])
+        self.assertEqual(prot_d, [datetime.date(2026, 11, 29), datetime.date(2026, 11, 30)])
 
     def test_classify_day_status_all_cases(self) -> None:
         self.assertEqual(classify_day_status(0, 0, 0, 0), "NO_MITA_DATA")

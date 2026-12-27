@@ -279,10 +279,16 @@ def build_probe_queries() -> dict[str, str]:
             "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(CaLamViec, GioVaoLamViec, GioKetThucLamViec)) AS VARCHAR(64)) AS sourceChecksum "
             "FROM dbo.CaLamViecNew"
         ),
+        "dbo.tbl_ShiftPunchRules": (
+            "SELECT CAST(NULL AS BIGINT) AS maxId, "
+            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
+            "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(shiftCode, expectedPunches, isCurrent)) AS VARCHAR(64)) AS sourceChecksum "
+            "FROM dbo.tbl_ShiftPunchRules"
+        ),
         "dbo.NHANVIEN": (
             "SELECT CAST(NULL AS BIGINT) AS maxId, "
             "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
-            "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(MaNhanVien, MaChamCong, TenNhanVien, MaKhuVuc, MaPhongBan, ChucVu, NgayVaoLamViec, NghiViecTamThoi)) AS VARCHAR(64)) AS sourceChecksum "
+            "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(MaNhanVien, MaChamCong, TenNhanVien, TenChamCong, MaKhuVuc, MaPhongBan, ChucVu, NgayVaoLamViec, NghiViecTamThoi)) AS VARCHAR(64)) AS sourceChecksum "
             "FROM dbo.NHANVIEN"
         ),
         "dbo.tbl_AttendancePayrollFinal": (
@@ -410,6 +416,32 @@ def _record_heartbeat(pg_eng, *, pushed_count: int, status: str, agent_name: str
         )
 
 
+def filter_open_payroll_dates(
+    dates: list[datetime.date],
+    protected_months: set[datetime.date],
+) -> tuple[list[datetime.date], list[datetime.date]]:
+    """Split candidate payroll dates into (open_dates, protected_dates) without mutating locked periods."""
+    open_d: list[datetime.date] = []
+    prot_d: list[datetime.date] = []
+    for d in sorted(set(dates)):
+        if d.replace(day=1) in protected_months:
+            prot_d.append(d)
+        else:
+            open_d.append(d)
+    return open_d, prot_d
+
+
+def _load_protected_payroll_months(pg_eng) -> set[datetime.date]:
+    with pg_eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                'SELECT "periodMonth" FROM hr."corePayrollPeriod" '
+                "WHERE \"periodStatus\" IN ('LOCKED', 'VERIFIED')"
+            )
+        ).fetchall()
+    return {r[0] for r in rows}
+
+
 def _claim_pending_request(pg_eng) -> dict[str, Any] | None:
     with pg_eng.begin() as conn:
         row = conn.execute(
@@ -525,7 +557,10 @@ def run_sync_cycle(
             )
 
             prev_fp = _load_prev_fingerprints(pg_eng)
-            curr_fp = probe_mita_fingerprints(p_start, p_end)
+            # Probe fingerprints over the full reconciliation window (45d) so older approval-flag edits are caught
+            fp_start = min(p_start, rec_start)
+            fp_end = max(p_end, rec_end)
+            curr_fp = probe_mita_fingerprints(fp_start, fp_end)
             changed = diff_fingerprints(prev_fp, curr_fp, force_all=(force_all or has_explicit_scope))
             changed_set = set(changed)
             logger.info(
@@ -582,38 +617,60 @@ def run_sync_cycle(
                     synced_day_keys.add(("dbo.CheckInOut", d))
                     d += datetime.timedelta(days=1)
 
-            # 2. Shift templates (SCD2)
-            if "dbo.CaLamViecNew" in changed_set:
+            # 2. Shift templates (SCD2) — trigger on either CaLamViecNew OR tbl_ShiftPunchRules change
+            if changed_set & {"dbo.CaLamViecNew", "dbo.tbl_ShiftPunchRules"}:
                 shifts = fetch_mita_shifts()
                 res_s = sync_shifts_to_pg(pg_url, shifts)
                 results["shifts"] = res_s
 
-            # 3. Employees & payroll + approval rule flags (SCD2)
+            # 3. Employees & payroll + approval rule flags (SCD2) — never write into LOCKED/VERIFIED months
+            protected_months = _load_protected_payroll_months(pg_eng)
+            open_gap_payroll, skipped_protected_dates = filter_open_payroll_dates(
+                gap_payroll_dates, protected_months
+            )
+            if skipped_protected_dates:
+                logger.warning(
+                    "Skipping %d payroll gap day(s) in LOCKED/VERIFIED period(s): %s",
+                    len(skipped_protected_dates),
+                    [d.isoformat() for d in skipped_protected_dates[:5]],
+                )
+                results["skippedProtectedDates"] = [d.isoformat() for d in skipped_protected_dates]
+
             pay_sync_start = p_start
             pay_sync_end = p_end
             need_payroll_sync = bool(
-                gap_payroll_dates
+                open_gap_payroll
                 or has_explicit_scope
                 or (changed_set & {"dbo.NHANVIEN", "dbo.tbl_AttendancePayrollFinal", "dbo.tbl_attendanceSchedDailyApproved"})
             )
             if req_scope_start and req_scope_end:
                 pay_sync_start, pay_sync_end = req_scope_start, req_scope_end + datetime.timedelta(days=1)
-            elif gap_payroll_dates:
-                pay_sync_start = min(pay_sync_start, gap_payroll_dates[0])
-                pay_sync_end = max(pay_sync_end, gap_payroll_dates[-1] + datetime.timedelta(days=1))
+            elif open_gap_payroll:
+                pay_sync_start = min(pay_sync_start, open_gap_payroll[0])
+                pay_sync_end = max(pay_sync_end, open_gap_payroll[-1] + datetime.timedelta(days=1))
 
-            if need_payroll_sync:
+            # Clamp out any LOCKED/VERIFIED month edges inside [pay_sync_start, pay_sync_end)
+            candidate_pay_days = []
+            cd = pay_sync_start
+            while cd < pay_sync_end:
+                candidate_pay_days.append(cd)
+                cd += datetime.timedelta(days=1)
+            safe_pay_days, clamped_protected = filter_open_payroll_dates(candidate_pay_days, protected_months)
+            if clamped_protected and "skippedProtectedDates" not in results:
+                results["skippedProtectedDates"] = [d.isoformat() for d in clamped_protected]
+
+            if need_payroll_sync and safe_pay_days:
+                eff_start = safe_pay_days[0]
+                eff_end = safe_pay_days[-1] + datetime.timedelta(days=1)
                 res_ep = sync_employees_and_payroll(
                     pg_url=pg_url,
-                    start_date=pay_sync_start,
-                    end_date=pay_sync_end,
+                    start_date=eff_start,
+                    end_date=eff_end,
                     dry_run=False,
                 )
                 results["employeesAndPayroll"] = res_ep
-                d = pay_sync_start
-                while d < pay_sync_end:
+                for d in safe_pay_days:
                     synced_day_keys.add(("dbo.tbl_AttendancePayrollFinal", d))
-                    d += datetime.timedelta(days=1)
 
             _save_fingerprints(pg_eng, curr_fp, changed_set)
 
