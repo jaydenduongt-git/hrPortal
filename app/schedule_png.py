@@ -199,35 +199,45 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
         draw.text((pad + 40, y + 14), _nfc("BẢN NHÁP (DRAFT) — Vui lòng kiểm tra trước khi áp dụng chính thức"), fill="#7f1d1d", font=f_tag)
         y += draft_h
 
-    # Table header
-    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#cbd5e1", outline="#475569", width=3)
-    draw.text((pad + 24, y + 46), _nfc("Ca / Giờ"), fill="#000000", font=f_hdr)
+    # Table header (dark slate-900 band matching live /lich grid, amber underline on T7/CN)
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#0f172a", outline="#334155", width=3)
+    draw.text((pad + 24, y + 46), _nfc("Ca / Giờ"), fill="#ffffff", font=f_hdr)
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#cbd5e1", outline="#475569", width=3)
-        draw.text((x + 28, y + 16), _nfc(_DOW_VI[i]), fill="#000000", font=f_hdr)
-        draw.text((x + 28, y + 82), _nfc(d.strftime("%d/%m")), fill="#0f172a", font=f_hdr_dt)
+        is_wknd = i >= 5
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#1e293b" if is_wknd else "#0f172a", outline="#334155", width=3)
+        if is_wknd:
+            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#f59e0b")
+        draw.text((x + 28, y + 16), _nfc(_DOW_VI[i]), fill="#ffffff", font=f_hdr)
+        draw.text((x + 28, y + 82), _nfc(d.strftime("%d/%m")), fill="#e2e8f0", font=f_hdr_dt)
     y += thead_h
 
-    # Body rows (ZERO clipping, bold high-contrast black text)
-    for row in wrapped_rows:
+    # Body rows (zebra striping, weekend tint, crisp borders, bold black text, ZERO clipping)
+    for r_idx, row in enumerate(wrapped_rows):
         s = row["shift"]
         rh = int(row["row_h"])
+        is_even = (r_idx % 2 == 1)
         is_added_row = bool(s.get("isAddedRow"))
-        hdr_bg = "#dbeafe" if is_added_row else "#f1f5f9"
-        cell_bg = "#f0f9ff" if is_added_row else "#ffffff"
+        hdr_bg = "#dbeafe" if is_added_row else ("#cbd5e1" if is_even else "#e2e8f0")
 
-        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#64748b", width=3)
+        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#475569", width=3)
         if is_added_row:
-            draw.rectangle((pad, y, pad + 12, y + rh), fill="#1d4ed8")
+            draw.rectangle((pad, y, pad + 14, y + rh), fill="#1d4ed8")
         sy = y + cell_pad_y
         for line in row["sc_lines"]:
             draw.text((pad + 24, sy), line, fill="#000000", font=f_shift)
             sy += line_h_shift
-        draw.text((pad + 24, sy + 4), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#1e293b", font=f_shift_tm)
+        draw.text((pad + 24, sy + 4), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#0f172a", font=f_shift_tm)
 
         for i, chips in enumerate(row["day_chips"]):
             x = pad + shift_col_w + i * day_col_w
+            is_wknd = i >= 5
+            if is_added_row:
+                cell_bg = "#eff6ff"
+            elif is_wknd:
+                cell_bg = "#fef3c7" if is_even else "#fffbeb"
+            else:
+                cell_bg = "#f1f5f9" if is_even else "#ffffff"
             draw.rectangle((x, y, x + day_col_w, y + rh), fill=cell_bg, outline="#64748b", width=3)
             cy = y + cell_pad_y
             for chip in chips:
@@ -239,7 +249,7 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
                 elif chip["wasReassigned"]:
                     fill, border, fg = "#e2e8f0", "#334155", "#000000"
                 else:
-                    fill, border, fg = "#f8fafc", "#94a3b8", "#000000"
+                    fill, border, fg = "#ffffff", "#475569", "#000000"
 
                 draw.rounded_rectangle(
                     (x + 12, cy, x + day_col_w - 12, cy + ch),

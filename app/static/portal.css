@@ -722,6 +722,112 @@ body.page-lich .container {
   }
 }
 
+/* World-class high-contrast grid formatting (matches 3x ultra-HD PNG 1:1) */
+body.page-lich .lich-matrix {
+  border-collapse: collapse;
+  border: 2px solid #475569;
+}
+
+body.page-lich .lich-matrix thead th {
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid #334155;
+  border-bottom: 2px solid #0f172a;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+
+body.page-lich .lich-matrix thead th .muted {
+  color: #cbd5e1;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+/* Subtle weekend (T7, CN) column highlight */
+body.page-lich .lich-matrix thead th:nth-child(7),
+body.page-lich .lich-matrix thead th:nth-child(8) {
+  background: #1e293b;
+  box-shadow: inset 0 -3px 0 #f59e0b;
+}
+
+body.page-lich .lich-matrix tbody tr:nth-child(even):not(.lich-row-added) td.lich-cell {
+  background: #f1f5f9;
+}
+
+body.page-lich .lich-matrix tbody tr:nth-child(odd):not(.lich-row-added) td.lich-cell {
+  background: #ffffff;
+}
+
+body.page-lich .lich-matrix tbody tr:not(.lich-row-added) td.lich-cell:nth-child(7),
+body.page-lich .lich-matrix tbody tr:not(.lich-row-added) td.lich-cell:nth-child(8) {
+  background: #fffbeb;
+}
+
+body.page-lich .lich-matrix tbody tr:nth-child(even):not(.lich-row-added) td.lich-cell:nth-child(7),
+body.page-lich .lich-matrix tbody tr:nth-child(even):not(.lich-row-added) td.lich-cell:nth-child(8) {
+  background: #fef3c7;
+}
+
+body.page-lich .lich-matrix tbody td.lich-cell {
+  border: 1px solid #94a3b8;
+}
+
+body.page-lich .lich-matrix tbody th.lich-shift-hdr {
+  background: #e2e8f0;
+  color: #0f172a;
+  border: 1px solid #94a3b8;
+  border-right: 2px solid #475569;
+  font-weight: 800;
+}
+
+body.page-lich .lich-matrix tbody th.lich-shift-hdr .muted {
+  color: #1e293b;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+body.page-lich .lich-matrix tbody tr:nth-child(even):not(.lich-row-added) th.lich-shift-hdr {
+  background: #cbd5e1;
+}
+
+body.page-lich .lich-chip {
+  background: #ffffff;
+  color: #000000;
+  border: 1.5px solid #64748b;
+  font-weight: 700;
+}
+
+body.page-lich .lich-chip:hover {
+  border-color: #0f172a;
+  background: #e0f2fe;
+}
+
+body.page-lich .lich-chip-has-suffix {
+  background: #ff8c00;
+  color: #000000;
+  border: 2px solid #7c2d12;
+  font-weight: 800;
+}
+
+body.page-lich .lich-chip-added:not(.lich-chip-has-suffix) {
+  background: #bbf7d0;
+  color: #000000;
+  border: 2px solid #14532d;
+  font-weight: 800;
+}
+
+body.page-lich .lich-chip-override:not(.lich-chip-has-suffix):not(.lich-chip-added) {
+  background: #e2e8f0;
+  color: #000000;
+  border: 1.5px dashed #334155;
+}
+
+body.page-lich .lich-add-btn {
+  border-color: #64748b;
+  color: #0f172a;
+  font-weight: 800;
+}
+
 .lich-add-btn {
   display: block;
   width: 100%;
