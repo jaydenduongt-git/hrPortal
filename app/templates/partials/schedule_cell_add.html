@@ -1,4 +1,6 @@
-<form id="add-{{ version_id }}-{{ shift_code }}-{{ attendance_date }}"
+{% set picker_id = 'add-' ~ version_id ~ '-' ~ shift_code ~ '-' ~ attendance_date %}
+{% set field_name = 'employee_code' %}
+<form id="{{ picker_id }}"
       class="lich-cell-editor lich-cell-add-form"
       hx-post="/api/lich/cell/add"
       hx-target="this"
@@ -7,18 +9,24 @@
   <input type="hidden" name="version_id" value="{{ version_id }}">
   <input type="hidden" name="shift_code" value="{{ shift_code }}">
   <input type="hidden" name="attendance_date" value="{{ attendance_date }}">
-  <select name="employee_code"
-          class="lich-select"
-          required
-          aria-label="Chọn nhân viên thêm vào ca"
-          {% if not writes_enabled %}disabled{% endif %}>
-    <option value="">— Chọn nhân viên —</option>
-    {% for emp in employees %}
-      <option value="{{ emp.employeeCode }}">
-        {{ emp.employeeNickName }}{% if emp.nickNameCount and emp.nickNameCount > 1 %} · {{ emp.employeeCode }}{% endif %} ({{ emp.branchCode or '?' }})
-      </option>
-    {% endfor %}
-  </select>
+  <input type="hidden" name="picker_id" value="{{ picker_id }}">
+  <input type="hidden" name="field_name" value="{{ field_name }}">
+  <input type="hidden" name="branch_code" value="{{ branch_code or '' }}">
+  <input type="search"
+         name="q"
+         class="lich-picker-search"
+         placeholder="Tìm tên / alias / mã NV..."
+         maxlength="50"
+         aria-label="Tìm nhân viên theo tên, alias hoặc mã nhân viên"
+         hx-get="/partials/lich/employees/search"
+         hx-trigger="input changed delay:200ms, search"
+         hx-include="closest form"
+         hx-sync="this:replace"
+         hx-target="#{{ picker_id }}-results"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div id="{{ picker_id }}-results">
+    {% include "partials/schedule_employee_results.html" %}
+  </div>
   <input type="text"
          name="cell_suffix"
          class="lich-suffix-input"

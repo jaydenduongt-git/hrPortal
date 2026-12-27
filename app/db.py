@@ -2220,8 +2220,9 @@ def fetch_schedule_matrix(
         key = (sc, r["attendanceDate"])
         cells.setdefault(key, []).append(r)
 
-    # Append user-requested ?add=<shiftCode> rows (validated against vwShiftTemplateOptions; no fake DB rows!)
+    # Mark every valid ?add=<shiftCode> code as isAddedRow (even when it already has saved assignments)
     valid_added: list[str] = []
+    valid_added_upper: set[str] = set()
     for raw_sc in added_shifts or ():
         key_sc = str(raw_sc).strip().upper()
         if not key_sc or key_sc not in option_by_code:
@@ -2229,6 +2230,7 @@ def fetch_schedule_matrix(
         opt = option_by_code[key_sc]
         if opt["shiftCode"] not in valid_added:
             valid_added.append(opt["shiftCode"])
+            valid_added_upper.add(opt["shiftCode"].upper())
         if opt["shiftCode"] not in shift_seen:
             shift_seen.add(opt["shiftCode"])
             shift_order.append(
@@ -2239,6 +2241,10 @@ def fetch_schedule_matrix(
                     "isAddedRow": True,
                 }
             )
+
+    for s in shift_order:
+        if s["shiftCode"].upper() in valid_added_upper:
+            s["isAddedRow"] = True
 
     shift_order.sort(key=lambda s: (s["startLocal"], s["shiftCode"]))
 
@@ -2279,6 +2285,155 @@ def fetch_employee_options(engine: Engine) -> list[dict[str, Any]]:
             )
         ).mappings().all()
     return [dict(r) for r in rows]
+
+
+def search_schedule_employee_aliases(
+    engine: Engine,
+    *,
+    query: str = "",
+    selected_code: str = "",
+    branch_code: str = "",
+    attendance_date: datetime.date | None = None,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Accent-insensitive employee picker backed by vwScheduleEmployeeOptions + vwEmployeeAliases.
+
+    Starts from active non-DEMO employees (home branchCode), LEFT JOINs currently effective
+    aliases, deduplicates to 1 row per employeeId (best-matching alias label), and pins any
+    currently selected employee at the top so HTMX searches never drop selection.
+    """
+    safe_limit = max(1, min(int(limit), 20))
+    needle = " ".join(fold_vi(query[:50]).split())
+    sel_upper = (selected_code or "").strip().upper()
+    branch_upper = (branch_code or "").strip().upper()
+    as_of = attendance_date or datetime.datetime.now(
+        datetime.timezone(datetime.timedelta(hours=7))
+    ).date()
+
+    with engine.connect() as conn:
+        emp_rows = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT "employeeId", "employeeCode", "displayName", "employeeNickName", "branchCode", "nickNameCount"
+                    FROM hr."vwScheduleEmployeeOptions"
+                    ORDER BY "employeeNickName" ASC, "employeeCode" ASC
+                    """
+                )
+            ).mappings().all()
+        ]
+        alias_rows = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT "employeeId", "aliasRaw", "branchCode", "isPreferredDisplay"
+                    FROM hr."vwEmployeeAliases"
+                    WHERE "effectiveFrom" <= :as_of
+                      AND "effectiveTo" >= :as_of
+                    """
+                ),
+                {"as_of": as_of},
+            ).mappings().all()
+        ]
+
+    aliases_by_emp: dict[int, list[dict[str, Any]]] = {}
+    for al in alias_rows:
+        ab = str(al.get("branchCode") or "").strip().upper()
+        if ab and branch_upper and ab != branch_upper:
+            continue
+        aliases_by_emp.setdefault(int(al["employeeId"]), []).append(al)
+
+    ranked: list[tuple[tuple[int, int, int, str, str], dict[str, Any]]] = []
+    for emp in emp_rows:
+        eid = int(emp["employeeId"])
+        code = str(emp["employeeCode"])
+        code_upper = code.upper()
+        home_branch = str(emp.get("branchCode") or "")
+        display_name = str(emp.get("displayName") or "")
+        base_nick = str(emp.get("employeeNickName") or display_name or code)
+        emp_aliases = aliases_by_emp.get(eid, [])
+        is_sel = code_upper == sel_upper and bool(sel_upper)
+        branch_rank = 0 if (branch_upper and home_branch.upper() == branch_upper) else 1
+
+        # Pick best alias label (prefer ★ preferred alias when no query, or best-matching alias on search)
+        best_label = base_nick
+        best_pref = any(bool(a.get("isPreferredDisplay")) for a in emp_aliases)
+        match_tier: int | None = None
+
+        if not needle:
+            pref_alias = next((a for a in emp_aliases if a.get("isPreferredDisplay")), None)
+            if pref_alias:
+                best_label = str(pref_alias["aliasRaw"])
+            match_tier = 5
+        else:
+            code_f = fold_vi(code)
+            disp_f = " ".join(fold_vi(display_name).split())
+            nick_f = " ".join(fold_vi(base_nick).split())
+
+            def _score_text(txt_f: str, is_pref: bool) -> int | None:
+                if txt_f == needle:
+                    return 1
+                if txt_f.startswith(needle):
+                    return 2 if is_pref else 3
+                if any(w.startswith(needle) for w in txt_f.split(" ")):
+                    return 4
+                if needle in txt_f:
+                    return 5
+                return None
+
+            if code_f == needle:
+                match_tier = 0
+            elif code_f.startswith(needle):
+                match_tier = 2
+            elif needle in code_f:
+                match_tier = 5
+
+            candidates: list[tuple[int, int, str, bool]] = []
+            for a in emp_aliases:
+                araw = str(a["aliasRaw"])
+                apref = bool(a.get("isPreferredDisplay"))
+                st = _score_text(" ".join(fold_vi(araw).split()), apref)
+                if st is not None:
+                    candidates.append((st, 0 if apref else 1, araw, apref))
+
+            if candidates:
+                candidates.sort(key=lambda c: (c[0], c[1], c[2]))
+                best_c = candidates[0]
+                if match_tier is None or best_c[0] < match_tier:
+                    match_tier = best_c[0]
+                    best_label = best_c[2]
+                    best_pref = best_c[3]
+
+            for txt_f in (nick_f, disp_f):
+                st = _score_text(txt_f, False)
+                if st is not None and (match_tier is None or st < match_tier):
+                    match_tier = st
+
+        if is_sel or match_tier is not None:
+            item = {
+                "employeeId": eid,
+                "employeeCode": code,
+                "displayName": display_name,
+                "employeeNickName": base_nick,
+                "aliasRaw": best_label,
+                "isPreferredDisplay": best_pref,
+                "branchCode": home_branch or "?",
+                "nickNameCount": int(emp.get("nickNameCount") or 1),
+                "isSelected": is_sel,
+            }
+            sort_key = (
+                0 if is_sel else 1,
+                match_tier if match_tier is not None else 9,
+                branch_rank,
+                fold_vi(best_label),
+                code_upper,
+            )
+            ranked.append((sort_key, item))
+
+    ranked.sort(key=lambda pair: pair[0])
+    return [item for _, item in ranked[:safe_limit]]
 
 
 def update_schedule_cell(

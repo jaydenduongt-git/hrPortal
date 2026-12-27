@@ -1,3 +1,5 @@
+{% set picker_id = 'edit-' ~ cell.assignmentId %}
+{% set field_name = 'new_employee_code' %}
 <form id="cell-{{ cell.assignmentId }}"
       class="lich-cell-editor"
       hx-post="/api/lich/cell"
@@ -7,17 +9,25 @@
   <input type="hidden" name="assignment_id" value="{{ cell.assignmentId }}">
   <input type="hidden" name="expected_employee_id" value="{{ cell.employeeId }}">
   <input type="hidden" name="expected_cell_suffix" value="{{ cell.cellSuffix or '' }}">
-  <select name="new_employee_code"
-          class="lich-select"
-          aria-label="Chọn nhân viên thay thế"
-          {% if not writes_enabled %}disabled{% endif %}>
-    {% for emp in employees %}
-      <option value="{{ emp.employeeCode }}"{% if emp.employeeCode == cell.employeeCode %} selected{% endif %}>
-        {{ emp.employeeNickName }}{% if emp.nickNameCount and emp.nickNameCount > 1 %} · {{ emp.employeeCode }}{% endif %} ({{ emp.branchCode or '?' }})
-      </option>
-    {% endfor %}
-    <option value="">— Bỏ / Trống ca —</option>
-  </select>
+  <input type="hidden" name="picker_id" value="{{ picker_id }}">
+  <input type="hidden" name="field_name" value="{{ field_name }}">
+  <input type="hidden" name="branch_code" value="{{ cell.branchCode or '' }}">
+  <input type="hidden" name="attendance_date" value="{{ cell.attendanceDate }}">
+  <input type="search"
+         name="q"
+         class="lich-picker-search"
+         placeholder="Tìm tên / alias / mã NV..."
+         maxlength="50"
+         aria-label="Tìm nhân viên thay thế theo tên, alias hoặc mã nhân viên"
+         hx-get="/partials/lich/employees/search"
+         hx-trigger="input changed delay:200ms, search"
+         hx-include="closest form"
+         hx-sync="this:replace"
+         hx-target="#{{ picker_id }}-results"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div id="{{ picker_id }}-results">
+    {% include "partials/schedule_employee_results.html" %}
+  </div>
   <input type="text"
          name="cell_suffix"
          class="lich-suffix-input"
@@ -27,7 +37,8 @@
          aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
          {% if not writes_enabled %}disabled{% endif %}>
   <div class="lich-editor-actions">
-    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Lưu</button>
+    <button type="submit" name="action" value="save" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Lưu</button>
+    <button type="submit" name="action" value="clear" class="lich-clear-btn" {% if not writes_enabled %}disabled{% endif %} title="Bỏ nhân viên khỏi ca này">Bỏ ca</button>
     <button type="button"
             class="lich-cancel"
             hx-get="/partials/lich/cell/{{ cell.assignmentId }}"

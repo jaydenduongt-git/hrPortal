@@ -19,6 +19,7 @@
     <div class="lich-legend" aria-label="Chú giải màu ô lịch">
       <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam sáng = Chỉ tô tên có ghi chú cuối (chỉ hiển thị)</span>
       <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Viền nét đứt = Đã sửa thủ công</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Xanh dương = Ca / khung giờ mới thêm</span>
     </div>
   </div>
 </section>
@@ -56,7 +57,10 @@
         {% for s in matrix.shifts %}
         <tr{% if s.isAddedRow %} class="lich-row-added"{% endif %}>
           <th class="lich-sticky-col lich-shift-hdr" scope="row">
-            <div><code>{{ s.shiftCode }}</code></div>
+            <div class="lich-shift-code-line">
+              <code>{{ s.shiftCode }}</code>
+              {% if s.isAddedRow %}<span class="lich-added-badge">Mới</span>{% endif %}
+            </div>
             <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
           </th>
           {% for d in matrix.days %}
@@ -70,7 +74,7 @@
               {% if can_edit_matrix %}
                 <button type="button"
                         class="lich-add-btn"
-                        hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}"
+                        hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}&amp;branch_code={{ matrix.activeBranch | urlencode }}"
                         hx-target="this"
                         hx-swap="outerHTML"
                         title="Thêm nhân viên vào {{ s.shiftCode }} ngày {{ d.strftime('%d/%m') }}">+</button>

@@ -350,7 +350,133 @@ html, body {
 }
 
 .lich-row-added th.lich-shift-hdr {
+  background: #dbeafe;
+  box-shadow: inset 4px 0 0 #2563eb;
+}
+
+.lich-row-added td.lich-cell {
+  background: #f0f9ff;
+}
+
+.lich-row-added .lich-chip:not(.lich-chip-has-suffix) {
+  background: #ffffff;
+}
+
+.lich-shift-code-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.lich-added-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.lich-swatch-added {
+  background: #dbeafe;
+  border: 1.5px solid #2563eb;
+}
+
+/* Searchable vwEmployeeAliases picker (zero inline JS, strict CSP) */
+.lich-picker-search {
+  width: 100%;
+  min-width: 170px;
+  padding: 4px 6px;
+  font-size: 12px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.lich-picker-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.lich-picker-legend {
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.lich-picker-results {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.lich-picker-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 11.5px;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+}
+
+.lich-picker-option:last-child {
+  border-bottom: 0;
+}
+
+.lich-picker-option:hover,
+.lich-picker-option.is-selected {
   background: #eff6ff;
+}
+
+.lich-picker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lich-picker-primary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lich-picker-star {
+  color: #b45309;
+  font-weight: 800;
+}
+
+.lich-picker-meta {
+  font-size: 10px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.lich-picker-empty {
+  padding: 6px;
+  font-size: 11px;
+}
+
+.lich-clear-btn {
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #dc2626;
+  background: #fef2f2;
+  color: #991b1b;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.lich-clear-btn:hover {
+  background: #fee2e2;
 }
 
 .lich-add-btn {

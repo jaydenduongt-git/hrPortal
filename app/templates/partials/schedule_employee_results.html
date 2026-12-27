@@ -1,0 +1,35 @@
+<fieldset class="lich-picker-fieldset">
+  <legend class="lich-picker-legend" aria-live="polite">
+    {% if employees %}
+      {{ employees | length }} kết quả từ <code>vwEmployeeAliases</code>
+    {% else %}
+      Không tìm thấy nhân viên phù hợp
+    {% endif %}
+  </legend>
+  <div class="lich-picker-results">
+    {% for emp in employees %}
+      {% set rid = picker_id ~ '-' ~ emp.employeeCode %}
+      <label class="lich-picker-option{% if emp.isSelected %} is-selected{% endif %}" for="{{ rid }}">
+        <input type="radio"
+               id="{{ rid }}"
+               name="{{ field_name }}"
+               value="{{ emp.employeeCode }}"
+               {% if emp.isSelected %}checked{% endif %}
+               {% if field_name == 'employee_code' %}required{% endif %}
+               {% if not writes_enabled %}disabled{% endif %}>
+        <span class="lich-picker-text">
+          <span class="lich-picker-primary">
+            <strong>{{ emp.aliasRaw }}</strong>
+            {% if emp.isPreferredDisplay %}<span class="lich-picker-star" title="Tên hiển thị ưu tiên">★</span>{% endif %}
+          </span>
+          <span class="lich-picker-meta">
+            <code>{{ emp.employeeCode }}</code> · {{ emp.branchCode }}
+            {% if emp.displayName and emp.displayName != emp.aliasRaw %} · {{ emp.displayName }}{% endif %}
+          </span>
+        </span>
+      </label>
+    {% else %}
+      <div class="lich-picker-empty muted">Thử gõ tên không dấu, biệt danh (alias) hoặc mã NV.</div>
+    {% endfor %}
+  </div>
+</fieldset>

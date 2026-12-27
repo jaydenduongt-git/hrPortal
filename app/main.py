@@ -69,6 +69,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     learn_employee_alias,
+    search_schedule_employee_aliases,
     set_preferred_display_alias,
     propose_punch_adjustment,
     request_mita_sync,
@@ -2042,16 +2043,65 @@ def create_app() -> FastAPI:
             },
         )
 
+    @application.get("/partials/lich/employees/search", response_class=HTMLResponse)
+    def partial_schedule_employee_search(
+        request: Request,
+        q: str = Query(default=""),
+        picker_id: str = Query(default="picker"),
+        field_name: str = Query(default="employee_code"),
+        branch_code: str = Query(default=""),
+        attendance_date: str = Query(default=""),
+        employee_code: str = Query(default=""),
+        new_employee_code: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        safe_field = "new_employee_code" if field_name == "new_employee_code" else "employee_code"
+        selected_code = new_employee_code if safe_field == "new_employee_code" else employee_code
+        as_of: datetime.date | None = None
+        if attendance_date.strip():
+            try:
+                as_of = datetime.date.fromisoformat(attendance_date.strip())
+            except ValueError:
+                as_of = None
+        safe_picker_id = "".join(ch for ch in picker_id if ch.isalnum() or ch in ("-", "_"))[:64] or "picker"
+        employees = search_schedule_employee_aliases(
+            engine,
+            query=q[:50],
+            selected_code=selected_code,
+            branch_code=branch_code,
+            attendance_date=as_of,
+            limit=20,
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_employee_results.html",
+            context={
+                "request": request,
+                "picker_id": safe_picker_id,
+                "field_name": safe_field,
+                "employees": employees,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+            },
+        )
+
     @application.get("/partials/lich/cell/add", response_class=HTMLResponse)
     def partial_schedule_cell_add(
         request: Request,
         version_id: int = Query(...),
         shift_code: str = Query(...),
         attendance_date: str = Query(...),
+        branch_code: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
+        as_of: datetime.date | None = None
+        try:
+            as_of = datetime.date.fromisoformat(attendance_date.strip())
+        except ValueError:
+            as_of = None
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/schedule_cell_add.html",
@@ -2060,7 +2110,13 @@ def create_app() -> FastAPI:
                 "version_id": version_id,
                 "shift_code": shift_code.strip().upper(),
                 "attendance_date": attendance_date.strip(),
-                "employees": fetch_employee_options(engine),
+                "branch_code": branch_code.strip().upper(),
+                "employees": search_schedule_employee_aliases(
+                    engine,
+                    branch_code=branch_code,
+                    attendance_date=as_of,
+                    limit=20,
+                ),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
             },
@@ -2195,7 +2251,13 @@ def create_app() -> FastAPI:
             context={
                 "request": request,
                 "cell": cell,
-                "employees": fetch_employee_options(engine),
+                "employees": search_schedule_employee_aliases(
+                    engine,
+                    selected_code=str(cell.get("employeeCode") or ""),
+                    branch_code=str(cell.get("branchCode") or ""),
+                    attendance_date=cell.get("attendanceDate"),
+                    limit=20,
+                ),
                 "writes_enabled": bool(settings.allow_local_dev_writes) and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL"),
                 "csrf_token": make_csrf_token(user, settings),
             },
@@ -2219,9 +2281,26 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Tham số ca không hợp lệ.",
             ) from exc
+        action = form.get("action", "save").strip().lower()
         exp_suffix = form.get("expected_cell_suffix", "")
-        new_code = form.get("new_employee_code", "")
+        new_code = "" if action == "clear" else form.get("new_employee_code", "").strip()
         new_suffix = form.get("cell_suffix", "")
+        # Safety guard: missing new_employee_code without explicit action=clear must NEVER delete!
+        if action != "clear" and not new_code:
+            old_cell = fetch_schedule_cell(engine, aid)
+            if not old_cell:
+                return HTMLResponse(content='<span class="lich-empty">—</span>')
+            return TEMPLATES.TemplateResponse(
+                request=request,
+                name="partials/schedule_cell.html",
+                context={
+                    "request": request,
+                    "cell": old_cell,
+                    "writes_enabled": True,
+                    "toast_msg": "Vui lòng chọn nhân viên hoặc bấm 'Bỏ ca' để xóa.",
+                    "toast_kind": "err",
+                },
+            )
         try:
             res = update_schedule_cell(
                 get_write_engine(),
