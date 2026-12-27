@@ -72,6 +72,7 @@ from app.db import (
     get_write_engine,
     add_schedule_cell,
     clone_schedule_week,
+    clone_schedule_week_all,
     fetch_schedule_cell_diagnostics,
     fetch_shift_template_options,
     is_schedule_day_locked,
@@ -79,6 +80,7 @@ from app.db import (
     search_schedule_employee_aliases,
     set_preferred_display_alias,
     toggle_schedule_day_lock,
+    toggle_schedule_day_lock_all,
     propose_punch_adjustment,
     request_mita_sync,
     revoke_punch_adjustment,
@@ -2653,6 +2655,83 @@ def create_app() -> FastAPI:
             params["week"] = week
         return RedirectResponse(
             url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/lich/day-lock-all")
+    async def api_toggle_day_lock_all(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày không hợp lệ.",
+            ) from exc
+        grp = "BAN_HANG" if form.get("group", "BAN_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        week = form.get("week", "").strip()
+        lock = form.get("lock", "1") == "1"
+        raw_branches = [b.strip().upper() for b in form.get("branch_codes", "CN1,CN2,CN3,CN4").split(",") if b.strip()]
+        try:
+            res = toggle_schedule_day_lock_all(
+                get_write_engine(),
+                branch_codes=raw_branches or ["CN1", "CN2", "CN3", "CN4"],
+                attendance_date=adate,
+                lock=lock,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            action_txt = "🔒 Đã khóa ngày" if lock else "🔓 Đã mở khóa ngày"
+            msg = f"{action_txt} {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
+        params = {"group": grp, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/schedule/clone-week-all")
+    async def api_clone_schedule_week_all(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            vids = [int(x) for x in form.get("source_version_ids", "").split(",") if x.strip()]
+            target_monday = datetime.date.fromisoformat(form.get("target_period_start", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số sao chép tuần không hợp lệ.",
+            ) from exc
+        grp = "BAN_HANG" if form.get("group", "BAN_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        res = clone_schedule_week_all(
+            get_write_engine(),
+            source_version_ids=vids,
+            target_period_start=target_monday,
+            copy_suffixes=False,
+            actor_email=user.email,
+            actor_role=user.role_code,
+        )
+        msg = (
+            f"✓ Đã sao chép {res['clonedCount']} ca ({res['branchesCloned']} CN) sang tuần {target_monday.isoformat()} "
+            f"(bỏ qua {res['branchesSkipped']} CN đã có dữ liệu)."
+        )
+        return RedirectResponse(
+            url=f"/lich?{urlencode({'group': grp, 'week': target_monday.isoformat(), 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

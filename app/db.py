@@ -3075,6 +3075,94 @@ def clone_schedule_week(
         return dict(row)
 
 
+def toggle_schedule_day_lock_all(
+    write_engine: Engine,
+    *,
+    branch_codes: Sequence[str],
+    attendance_date: datetime.date,
+    lock: bool,
+    actor_email: str,
+    actor_role: str,
+) -> list[dict[str, Any]]:
+    """Lock or unlock a single day across all branches atomically via hr.\"fnToggleScheduleDayLock\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnToggleScheduleDayLock"(
+            CAST(:branch_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:lock AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    results: list[dict[str, Any]] = []
+    with write_engine.begin() as conn:
+        for bc in branch_codes:
+            row = conn.execute(
+                sql,
+                {
+                    "branch_code": str(bc).strip().upper(),
+                    "attendance_date": attendance_date,
+                    "lock": bool(lock),
+                    "actor_email": actor_email.strip(),
+                    "actor_role": actor_role.strip().upper(),
+                },
+            ).mappings().one()
+            results.append(dict(row))
+    return results
+
+
+def clone_schedule_week_all(
+    write_engine: Engine,
+    *,
+    source_version_ids: Sequence[int],
+    target_period_start: datetime.date,
+    copy_suffixes: bool = False,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, int]:
+    """Clone all provided branch versions for 1 week; skips branches that already have a target DRAFT."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnCloneScheduleWeek"(
+            CAST(:source_version_id AS BIGINT),
+            CAST(:target_period_start AS DATE),
+            CAST(:copy_suffixes AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    cloned = skipped = warnings = branches_ok = branches_skipped = 0
+    for vid in source_version_ids:
+        try:
+            with write_engine.begin() as conn:
+                row = conn.execute(
+                    sql,
+                    {
+                        "source_version_id": int(vid),
+                        "target_period_start": target_period_start,
+                        "copy_suffixes": bool(copy_suffixes),
+                        "actor_email": actor_email.strip(),
+                        "actor_role": actor_role.strip().upper(),
+                    },
+                ).mappings().one()
+            cloned += int(row["clonedCount"])
+            skipped += int(row["skippedCount"])
+            warnings += int(row["restWarnings"])
+            branches_ok += 1
+        except Exception:
+            branches_skipped += 1
+    return {
+        "clonedCount": cloned,
+        "skippedCount": skipped,
+        "restWarnings": warnings,
+        "branchesCloned": branches_ok,
+        "branchesSkipped": branches_skipped,
+    }
+
+
 def generate_rotation_draft(
     write_engine: Engine,
     *,

@@ -107,7 +107,19 @@
     </div>
 
     <div class="lich-cmd-right">
-      {% if not is_unified and can_edit_role and matrix.activeVersionId %}
+      {% if is_unified and can_edit_role %}
+        {% set all_vids = matrix.sections | selectattr('versionId') | map(attribute='versionId') | list %}
+        {% if all_vids %}
+          <form method="post" action="/api/schedule/clone-week-all" class="lich-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_version_ids" value="{{ all_vids | join(',') }}">
+            <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
+            <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
+            <input type="hidden" name="group" value="{{ grp }}">
+            <button type="submit" class="btn lich-ctl-btn" title="Copy cả Kho Hàng và Bán Hàng của CN1–CN4 sang tuần {{ matrix.nextWeek }}">📋 Copy tuần sau (CN1–CN4)</button>
+          </form>
+        {% endif %}
+      {% elif not is_unified and can_edit_role and matrix.activeVersionId %}
         <form method="post" action="/api/schedule/clone-week" class="lich-inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="source_version_id" value="{{ matrix.activeVersionId }}">
@@ -148,14 +160,30 @@
           {% for d in matrix.days %}
             {% if is_unified %}
               {% set lcnt = matrix.lockCountsByDay.get(d, 0) %}
-              <th class="lich-day-col{% if lcnt == (matrix.sections | length) and lcnt > 0 %} is-day-locked-hdr{% endif %}">
+              {% set all_locked = (lcnt == (matrix.sections | length) and lcnt > 0) %}
+              <th class="lich-day-col{% if all_locked %} is-day-locked-hdr{% endif %}">
                 <div class="lich-day-hdr-top">
                   <div class="lich-day-title">
                     <span>{{ dow_names[loop.index0] }}</span>
                     <span class="lich-day-date">{{ d.strftime('%d/%m') }}</span>
                   </div>
-                  {% if lcnt > 0 %}
-                    <span class="lich-hdr-lock-cnt" title="{{ lcnt }}/{{ matrix.sections | length }} chi nhánh đã khóa ngày {{ d.strftime('%d/%m') }}">{{ lcnt }}/{{ matrix.sections | length }} 🔒</span>
+                  {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
+                    <form method="post" action="/api/lich/day-lock-all" class="lich-lock-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="group" value="{{ grp }}">
+                      <input type="hidden" name="branch_codes" value="{{ matrix.branches | join(',') }}">
+                      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                      <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
+                      <input type="hidden" name="lock" value="{{ '0' if all_locked else '1' }}">
+                      <button type="submit"
+                              class="lich-lock-icon-btn{% if all_locked %} is-locked{% endif %}"
+                              aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if all_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
+                              title="{{ 'Ngày đã khóa cả 4 CN — bấm để mở khóa' if all_locked else 'Khóa ngày cho toàn bộ CN1–CN4' }}">
+                        {{ '🔒' if all_locked else '🔓' }}
+                      </button>
+                    </form>
+                  {% elif all_locked %}
+                    <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">🔒</span>
                   {% endif %}
                 </div>
               </th>
@@ -196,49 +224,9 @@
           {% for sec in matrix.sections %}
             {% set sec_can_edit = (can_edit_role and sec.versionId is not none and sec.versionStatus == 'DRAFT') %}
             <tr class="lich-sec-hdr-row">
-              <th class="lich-sticky-col lich-sec-title-cell" scope="colgroup">
-                <div class="lich-sec-title-line">
-                  <span class="lich-sec-name">{{ sec.branchLabel }}</span>
-                  {% if sec.versionId is not none %}
-                    <span class="lich-sec-status">{{ sec.versionStatus }}</span>
-                  {% else %}
-                    <span class="lich-sec-status is-missing">Chưa có</span>
-                  {% endif %}
-                </div>
-                {% if can_edit_role and sec.versionId is not none %}
-                  <form method="post" action="/api/schedule/clone-week" class="lich-sec-copy-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <input type="hidden" name="source_version_id" value="{{ sec.versionId }}">
-                    <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
-                    <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
-                    <input type="hidden" name="branch_code" value="{{ sec.branchCode }}">
-                    <input type="hidden" name="group" value="{{ grp }}">
-                    <button type="submit" class="lich-copy-cn-btn" title="Copy {{ sec.branchCode }} (cả Kho + Bán) sang tuần {{ matrix.nextWeek }}">📋 Copy {{ sec.branchCode }}</button>
-                  </form>
-                {% endif %}
+              <th class="lich-sticky-col lich-sec-title-cell" scope="colgroup" colspan="8">
+                <span class="lich-sec-name">{{ sec.branchLabel }}</span>
               </th>
-              {% for d in matrix.days %}
-                {% set is_locked = (d in sec.dayLocks) %}
-                <td class="lich-sec-day-cell{% if is_locked %} is-day-locked{% endif %}">
-                  {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
-                    <form method="post" action="/api/lich/day-lock" class="lich-lock-form">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                      <input type="hidden" name="group" value="{{ grp }}">
-                      <input type="hidden" name="branch_code" value="{{ sec.branchCode }}">
-                      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-                      <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
-                      <input type="hidden" name="lock" value="{{ '0' if is_locked else '1' }}">
-                      <button type="submit"
-                              class="lich-sec-lock-btn{% if is_locked %} is-locked{% endif %}"
-                              title="{{ sec.branchCode ~ ' ' ~ d.strftime('%d/%m') ~ ': đã khóa — bấm mở khóa' if is_locked else 'Khóa ' ~ sec.branchCode ~ ' ngày ' ~ d.strftime('%d/%m') }}">
-                        {{ '🔒 Khóa' if is_locked else '🔓' }}
-                      </button>
-                    </form>
-                  {% elif is_locked %}
-                    <span class="lich-sec-lock-btn is-locked" title="{{ sec.branchCode }} đã khóa">🔒</span>
-                  {% endif %}
-                </td>
-              {% endfor %}
             </tr>
             {% for s in sec.shifts %}
               <tr>
