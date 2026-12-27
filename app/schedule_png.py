@@ -1,4 +1,4 @@
-"""Server-side Zalo-ready PNG renderer for /lich schedule matrix (zero external CDN, strict CSP)."""
+"""Server-side ultra-sharp 2x retina PNG renderer for /lich schedule matrix (zero external CDN, strict CSP)."""
 from __future__ import annotations
 
 import datetime
@@ -34,18 +34,49 @@ def _nfc(val: object) -> str:
     return unicodedata.normalize("NFC", str(val or ""))
 
 
-def _truncate_px(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_w: int) -> str:
-    if draw.textlength(text, font=font) <= max_w:
-        return text
-    ell = "…"
-    out = text
-    while out and draw.textlength(out + ell, font=font) > max_w:
-        out = out[:-1]
-    return (out + ell) if out else ell
+def _wrap_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    max_w: int,
+) -> list[str]:
+    """Word-wrap text cleanly so ZERO characters are ever cut or replaced with ellipses."""
+    raw = text.strip()
+    if not raw:
+        return [""]
+    if draw.textlength(raw, font=font) <= max_w:
+        return [raw]
+
+    words = raw.split(" ")
+    lines: list[str] = []
+    cur = ""
+    for word in words:
+        cand = f"{cur} {word}".strip() if cur else word
+        if draw.textlength(cand, font=font) <= max_w:
+            cur = cand
+            continue
+        if cur:
+            lines.append(cur)
+            cur = ""
+        # Handle single token wider than max_w (e.g. long shiftCode with underscores)
+        if draw.textlength(word, font=font) <= max_w:
+            cur = word
+        else:
+            chunk = ""
+            for ch in word:
+                if chunk and draw.textlength(chunk + ch, font=font) > max_w:
+                    lines.append(chunk)
+                    chunk = ch
+                else:
+                    chunk += ch
+            cur = chunk
+    if cur:
+        lines.append(cur)
+    return lines or [raw]
 
 
 def render_schedule_png(matrix: dict[str, Any]) -> bytes:
-    """Render a crisp 1080px-wide mobile-readable PNG of the selected branch/week schedule.
+    """Render a super-sharp 2160px-wide (2x retina) lossless PNG with ZERO clipped text.
 
     Privacy: shows ONLY approved nicknames (+ optional display suffix), NO employee codes or full names.
     """
@@ -56,55 +87,96 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     shifts: list[dict[str, Any]] = list(matrix.get("shifts") or [])
     cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = dict(matrix.get("cells") or {})
 
-    width = 1080
-    pad = 24
-    shift_col_w = 176
+    # 2x Retina canvas (2160px wide = crisp text even when zoomed on phones & Zalo)
+    width = 2160
+    pad = 40
+    shift_col_w = 340
     day_col_w = (width - pad * 2 - shift_col_w) // 7
+    chip_inner_pad_x = 12
+    chip_text_max_w = day_col_w - 16 - chip_inner_pad_x * 2
+    shift_text_max_w = shift_col_w - 28
 
-    f_title = _load_font(30)
-    f_sub = _load_font(18)
-    f_hdr = _load_font(19)
-    f_shift = _load_font(15)
-    f_chip = _load_font(15)
-    f_tag = _load_font(13)
+    f_title = _load_font(56)
+    f_sub = _load_font(32)
+    f_hdr = _load_font(36)
+    f_hdr_dt = _load_font(28)
+    f_shift = _load_font(27)
+    f_shift_tm = _load_font(24)
+    f_chip = _load_font(28)
+    f_tag = _load_font(24)
 
-    # Measure row heights dynamically so every single shift fits cleanly without clipping
-    chip_h = 26
-    chip_gap = 4
-    cell_pad_y = 8
-    row_heights: list[int] = []
+    # Scratch draw context for exact pixel measurement
+    scratch = Image.new("RGB", (10, 10), "#ffffff")
+    m_draw = ImageDraw.Draw(scratch)
+
+    line_h_chip = 34
+    chip_pad_y = 9
+    chip_gap = 8
+    cell_pad_y = 14
+    line_h_shift = 34
+
+    # Pre-wrap every shift header & cell chip so nothing is ever cut off
+    wrapped_rows: list[dict[str, Any]] = []
     for s in shifts:
-        sc = str(s["shiftCode"])
-        max_items = 1
+        sc = _nfc(s["shiftCode"])
+        sc_lines = _wrap_lines(m_draw, sc, f_shift, shift_text_max_w)
+        shift_hdr_h = cell_pad_y * 2 + len(sc_lines) * line_h_shift + 32
+
+        day_items_wrapped: list[list[dict[str, Any]]] = []
+        max_day_h = shift_hdr_h
         for d in days:
-            cnt = len(cells.get((sc, d), []))
-            if cnt > max_items:
-                max_items = cnt
-        h = max(56, max_items * (chip_h + chip_gap) + cell_pad_y * 2)
-        row_heights.append(h)
+            items = cells.get((str(s["shiftCode"]), d), [])
+            wrapped_chips: list[dict[str, Any]] = []
+            col_h = cell_pad_y * 2
+            for c in items:
+                nick = _nfc(c.get("employeeNickName") or c.get("displayName") or "")
+                suffix = _nfc(c.get("cellSuffix") or "").strip()
+                label = f"{nick} {suffix}".strip() if suffix else nick
+                lines = _wrap_lines(m_draw, label, f_chip, chip_text_max_w)
+                ch = chip_pad_y * 2 + len(lines) * line_h_chip
+                wrapped_chips.append(
+                    {
+                        "lines": lines,
+                        "height": ch,
+                        "suffix": suffix,
+                        "wasAdded": bool(c.get("wasAdded")),
+                        "wasReassigned": bool(c.get("wasReassigned")),
+                    }
+                )
+                col_h += ch + chip_gap
+            if wrapped_chips:
+                col_h -= chip_gap
+            day_items_wrapped.append(wrapped_chips)
+            if col_h > max_day_h:
+                max_day_h = col_h
 
-    header_h = 112
-    draft_h = 34 if status == "DRAFT" else 0
-    thead_h = 56
-    legend_h = 54
-    body_h = sum(row_heights) if row_heights else 64
+        wrapped_rows.append(
+            {
+                "shift": s,
+                "sc_lines": sc_lines,
+                "day_chips": day_items_wrapped,
+                "row_h": max(92, max_day_h),
+            }
+        )
+
+    header_h = 188
+    draft_h = 62 if status == "DRAFT" else 0
+    thead_h = 104
+    legend_h = 92
+    body_h = sum(r["row_h"] for r in wrapped_rows) if wrapped_rows else 120
     height = pad + header_h + draft_h + thead_h + body_h + legend_h + pad
-
-    # Cap total image height defensively to prevent memory abuse
-    if height > 3800:
-        height = 3800
 
     img = Image.new("RGB", (width, height), "#ffffff")
     draw = ImageDraw.Draw(img)
 
     y = pad
     # Title bar
-    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 8), radius=12, fill="#0f172a")
-    draw.text((pad + 20, y + 18), _nfc(f"LỊCH XOAY CA · {branch}"), fill="#ffffff", font=f_title)
+    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 16), radius=20, fill="#0f172a")
+    draw.text((pad + 36, y + 28), _nfc(f"LỊCH XOAY CA · {branch}"), fill="#ffffff", font=f_title)
     now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")
     draw.text(
-        (pad + 20, y + 60),
+        (pad + 36, y + 104),
         _nfc(f"Tuần: {week_start.strftime('%d/%m/%Y')} – {week_end}  ·  Xuất lúc {now_vn} (GMT+7)"),
         fill="#cbd5e1",
         font=f_sub,
@@ -112,85 +184,81 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     y += header_h
 
     if status == "DRAFT":
-        draw.rectangle((pad, y, width - pad, y + draft_h - 6), fill="#fee2e2", outline="#dc2626", width=2)
-        draw.text((pad + 16, y + 4), _nfc("BẢN NHÁP (DRAFT) — Vui lòng kiểm tra trước khi áp dụng chính thức"), fill="#991b1b", font=f_tag)
+        draw.rounded_rectangle((pad, y, width - pad, y + draft_h - 12), radius=10, fill="#fee2e2", outline="#dc2626", width=3)
+        draw.text((pad + 28, y + 11), _nfc("BẢN NHÁP (DRAFT) — Vui lòng kiểm tra trước khi áp dụng chính thức"), fill="#991b1b", font=f_tag)
         y += draft_h
 
     # Table header
-    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#e2e8f0", outline="#cbd5e1")
-    draw.text((pad + 10, y + 17), _nfc("Ca / Giờ"), fill="#0f172a", font=f_hdr)
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#e2e8f0", outline="#94a3b8", width=2)
+    draw.text((pad + 18, y + 32), _nfc("Ca / Khung giờ"), fill="#0f172a", font=f_hdr)
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#e2e8f0", outline="#cbd5e1")
-        lbl = f"{_DOW_VI[i]}"
-        dt = d.strftime("%d/%m")
-        draw.text((x + 12, y + 6), _nfc(lbl), fill="#0f172a", font=f_hdr)
-        draw.text((x + 12, y + 30), _nfc(dt), fill="#334155", font=f_shift)
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#e2e8f0", outline="#94a3b8", width=2)
+        draw.text((x + 20, y + 12), _nfc(_DOW_VI[i]), fill="#0f172a", font=f_hdr)
+        draw.text((x + 20, y + 56), _nfc(d.strftime("%d/%m")), fill="#334155", font=f_hdr_dt)
     y += thead_h
 
-    # Body rows
-    for idx, s in enumerate(shifts):
-        if y + row_heights[idx] > height - legend_h - pad:
-            break
-        rh = row_heights[idx]
-        sc = str(s["shiftCode"])
+    # Body rows (ZERO clipping!)
+    for row in wrapped_rows:
+        s = row["shift"]
+        rh = int(row["row_h"])
         is_added_row = bool(s.get("isAddedRow"))
         hdr_bg = "#dbeafe" if is_added_row else "#f8fafc"
         cell_bg = "#f0f9ff" if is_added_row else "#ffffff"
 
-        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#cbd5e1")
+        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#94a3b8", width=2)
         if is_added_row:
-            draw.rectangle((pad, y, pad + 5, y + rh), fill="#2563eb")
-        draw.text((pad + 10, y + 10), _truncate_px(draw, _nfc(sc), f_shift, shift_col_w - 18), fill="#0f172a", font=f_shift)
-        draw.text((pad + 10, y + 30), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#475569", font=f_tag)
+            draw.rectangle((pad, y, pad + 8, y + rh), fill="#2563eb")
+        sy = y + cell_pad_y
+        for line in row["sc_lines"]:
+            draw.text((pad + 16, sy), line, fill="#0f172a", font=f_shift)
+            sy += line_h_shift
+        draw.text((pad + 16, sy + 2), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#475569", font=f_shift_tm)
 
-        for i, d in enumerate(days):
+        for i, chips in enumerate(row["day_chips"]):
             x = pad + shift_col_w + i * day_col_w
-            draw.rectangle((x, y, x + day_col_w, y + rh), fill=cell_bg, outline="#cbd5e1")
-            items = cells.get((sc, d), [])
+            draw.rectangle((x, y, x + day_col_w, y + rh), fill=cell_bg, outline="#94a3b8", width=2)
             cy = y + cell_pad_y
-            for c in items:
-                nick = _nfc(c.get("employeeNickName") or c.get("displayName") or "")
-                suffix = _nfc(c.get("cellSuffix") or "").strip()
-                was_added = bool(c.get("wasAdded"))
-                label = f"{nick} {suffix}".strip() if suffix else nick
-
-                if suffix:
+            for chip in chips:
+                ch = int(chip["height"])
+                if chip["suffix"]:
                     fill, border, fg = "#ff8c00", "#9a3412", "#111827"
-                elif was_added:
+                elif chip["wasAdded"]:
                     fill, border, fg = "#d1fae5", "#166534", "#064e3b"
-                elif bool(c.get("wasReassigned")):
-                    fill, border, fg = "#f1f5f9", "#64748b", "#0f172a"
+                elif chip["wasReassigned"]:
+                    fill, border, fg = "#f1f5f9", "#475569", "#0f172a"
                 else:
                     fill, border, fg = "#f8fafc", "#cbd5e1", "#0f172a"
 
                 draw.rounded_rectangle(
-                    (x + 4, cy, x + day_col_w - 4, cy + chip_h),
-                    radius=5,
+                    (x + 8, cy, x + day_col_w - 8, cy + ch),
+                    radius=10,
                     fill=fill,
                     outline=border,
-                    width=1,
+                    width=2,
                 )
-                txt = _truncate_px(draw, label, f_chip, day_col_w - 14)
-                draw.text((x + 8, cy + 4), txt, fill=fg, font=f_chip)
-                cy += chip_h + chip_gap
+                ty = cy + chip_pad_y
+                for line in chip["lines"]:
+                    draw.text((x + 8 + chip_inner_pad_x, ty), line, fill=fg, font=f_chip)
+                    ty += line_h_chip
+                cy += ch + chip_gap
         y += rh
 
     # Legend bar
-    y += 10
-    draw.rounded_rectangle((pad, y, width - pad, y + 38), radius=8, fill="#f8fafc", outline="#e2e8f0")
-    lx = pad + 12
+    y += 18
+    draw.rounded_rectangle((pad, y, width - pad, y + 66), radius=14, fill="#f8fafc", outline="#cbd5e1", width=2)
+    lx = pad + 26
     items_leg = (
         ("#ff8c00", "#9a3412", "Ghi chú cuối (vd: TC)"),
         ("#d1fae5", "#166534", "Mới thêm (+NV)"),
-        ("#f1f5f9", "#64748b", "Đã đổi người"),
+        ("#f1f5f9", "#475569", "Đã đổi người"),
         ("#dbeafe", "#2563eb", "Hàng ca thêm"),
     )
     for bg, bd, txt in items_leg:
-        draw.rounded_rectangle((lx, y + 10, lx + 18, y + 28), radius=3, fill=bg, outline=bd, width=2)
-        draw.text((lx + 24, y + 10), _nfc(txt), fill="#334155", font=f_tag)
-        lx += int(draw.textlength(_nfc(txt), font=f_tag)) + 52
+        draw.rounded_rectangle((lx, y + 16, lx + 34, y + 50), radius=6, fill=bg, outline=bd, width=3)
+        draw.text((lx + 46, y + 19), _nfc(txt), fill="#1e293b", font=f_tag)
+        lx += int(draw.textlength(_nfc(txt), font=f_tag)) + 98
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="PNG", compress_level=6)
     return buf.getvalue()
