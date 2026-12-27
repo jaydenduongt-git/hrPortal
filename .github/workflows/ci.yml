@@ -93,14 +93,13 @@ jobs:
           for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql db/migrations/010_*.sql db/migrations/011_*.sql db/migrations/012_*.sql db/migrations/013_*.sql; do
             echo "Applying $f"
             psql -v ON_ERROR_STOP=1 -f "$f"
+            case "$f" in
+              db/migrations/00[7-9]*|db/migrations/01[0-9]*)
+                echo "Idempotency rerun $f"
+                psql -v ON_ERROR_STOP=1 -f "$f"
+                ;;
+            esac
           done
-          psql -v ON_ERROR_STOP=1 -f db/migrations/007_single_table_scd2_mita.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/008_full_fraud_signals.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/009_payroll_rule_flags.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/010_mita_auto_sync.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/011_mita_day_reconciliation.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/012_shift_effective_date_bitemporal.sql
-          psql -v ON_ERROR_STOP=1 -f db/migrations/013_pg_native_shift_rules.sql
       - name: Seed minimal synthetic DEMO row (no PII)
         env:
           PGHOST: 127.0.0.1
