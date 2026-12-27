@@ -3,11 +3,13 @@
 {% block content %}
 <div class="page-header">
   <h1>Giải trình quy tắc</h1>
-  <span class="subtitle">Tóm tắt kết quả theo dòng đã tính công · Mặc định ẩn dữ liệu mẫu</span>
+  <span class="subtitle">Chuỗi quy tắc suy ra trực tiếp từ <code>hr."vwDailyAttendance"</code> · Mặc định ẩn dữ liệu mẫu</span>
 </div>
 
-<div class="banner">
-  <strong>Chưa có nguồn dữ liệu</strong> chi tiết từng bước Rule Trace (dự kiến bổ sung khi chạy đồng bộ payroll PG ở Tuần 4). Dưới đây là tóm tắt trạng thái ghép cặp hiện có.
+<div class="actions-row" style="margin-bottom: 10px;">
+  {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+    <a class="btn" href="/export/phase1.xlsx">⬇ Xuất Excel 5 sheet (.xlsx)</a>
+  {% endif %}
 </div>
 
 <form class="filter-bar" method="get" action="/rule-trace" data-auto-submit="true">
@@ -45,7 +47,8 @@
         <th>Mã NV</th>
         <th>Ca</th>
         <th class="num">Tổng phút</th>
-        <th>Ghi nhận hệ thống</th>
+        <th>Trạng thái</th>
+        <th>Chuỗi quy tắc áp dụng</th>
         <th>Nguồn</th>
       </tr>
     </thead>
@@ -53,10 +56,37 @@
       {% for r in pager.rows %}
       <tr>
         <td>{{ r.attendanceDate }}</td>
-        <td>{{ r.employeeCode }}</td>
+        <td>
+          {% if r.employeeCode and not r.employeeCode.startswith('DEMO') %}
+            <a class="cell-link" href="/punches/{{ r.employeeCode | urlencode }}/{{ r.attendanceDate }}">{{ r.employeeCode }}</a>
+          {% else %}
+            {{ r.employeeCode }}
+          {% endif %}
+        </td>
         <td>{{ r.shiftCode }}</td>
         <td class="num">{{ r.totalWorkingMin }}</td>
         <td>{{ r.punchStatusFlag or '—' }}</td>
+        <td>
+          {% if r.employeeCode in ('PMK00018', 'PMK00062') %}
+            <span class="badge badge-info">BRD_AUTO_10H</span>
+          {% endif %}
+          {% if r.shiftCode and 'TX' in r.shiftCode.upper() %}
+            <span class="badge badge-info">TX_600M_FLOOR</span>
+          {% endif %}
+          {% if r.otMin and r.otMin > 0 %}
+            <span class="badge badge-info">OT +{{ r.otMin }}p</span>
+          {% endif %}
+          {% if r.nightMin and r.nightMin > 0 %}
+            <span class="badge badge-info">Đêm {{ r.nightMin }}p</span>
+          {% endif %}
+          {% if r.punchStatusFlag == '4 Punches' %}
+            <span class="badge badge-info">4P_SPLIT_BREAK</span>
+          {% elif r.punchStatusFlag in ('Missed Clock In', 'Missed Clock Out', 'No Punch', 'Excess Punches') %}
+            <span class="badge badge-warn">{{ r.punchStatusFlag }}</span>
+          {% else %}
+            <span class="badge badge-ok">STANDARD</span>
+          {% endif %}
+        </td>
         <td>
           {% if r.employeeCode and r.employeeCode.startswith('DEMO') %}
             <span class="badge badge-demo">Dữ liệu mẫu</span>
@@ -66,7 +96,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="empty-state">Chưa có nguồn dữ liệu.</td></tr>
+      <tr><td colspan="7" class="empty-state">Chưa có nguồn dữ liệu.</td></tr>
       {% endfor %}
     </tbody>
   </table>

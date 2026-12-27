@@ -169,7 +169,20 @@ def recompute_and_compare(
 
         if missing_tpl and emp_code not in {"PMK00018", "PMK00062"}:
             missing_template_days += 1
-            recomputed_total_min += s_min
+            if len(sample_diffs) < 20:
+                sample_diffs.append(
+                    {
+                        "employeeCode": emp_code,
+                        "attendanceDate": att_date.isoformat(),
+                        "shifts": [str(r["shiftCode"]) for r in day_rows],
+                        "storedMin": s_min,
+                        "recomputedMin": None,
+                        "deltaMin": None,
+                        "reason": "MISSING_SHIFT_TEMPLATE",
+                        "rawPunches": len(punches_by_day.get((emp_code, att_date), [])),
+                        "flags": [str(r.get("punchStatusFlag") or "") for r in day_rows],
+                    }
+                )
             continue
 
         res = calculate_shift_day(
@@ -214,8 +227,16 @@ def recompute_and_compare(
         "exactMatchDays": exact_match_days,
         "diffDays": diff_days,
         "missingTemplateDays": missing_template_days,
-        "matchPct": round(100.0 * exact_match_days / total_days, 2) if total_days else 100.0,
-        "note": "Diffs may reflect Sheet-level allowEarly/allowLate flags not stored in corePayrollFinal.",
+        "matchPct": round(100.0 * exact_match_days / total_days, 2) if total_days else 0.0,
+        "status": (
+            "FAIL_EMPTY"
+            if len(stored_rows) == 0
+            else ("PASS" if (diff_days == 0 and missing_template_days == 0) else "FAIL_MISMATCH")
+        ),
+        "note": (
+            "Strict fail-closed parity check against hr.\"vwPayrollCurrent\" using synced "
+            "allowEarly/allowLate flags (migration 009) and hr.\"coreShiftTemplate\"."
+        ),
         "sampleDiffs": sample_diffs,
     }
 
@@ -226,6 +247,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--start", default="2026-12-01")
     parser.add_argument("--end", default="2026-12-26")
     parser.add_argument("--raw-only", action="store_true", help="Ignore approved virtual adjustments.")
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="Emit diagnostic JSON with exit 0 even when empty or mismatched.",
+    )
     args = parser.parse_args(argv)
 
     engine = create_engine(args.pg_url, future=True)
@@ -236,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         approved_only=not args.raw_only,
     )
     print(json.dumps(report, indent=2, ensure_ascii=False))
+    if not args.report_only and report["status"] != "PASS":
+        return 2
     return 0
 
 

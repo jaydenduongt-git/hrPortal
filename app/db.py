@@ -1796,3 +1796,110 @@ def revoke_punch_adjustment(
             },
         ).mappings().one()
         return dict(row)
+
+
+def fetch_dq_scorecard(engine: Engine) -> dict[str, Any]:
+    """Read-only PostgreSQL DQ scorecard computed strictly from hr.\"vw*\" views."""
+    parity_sql = text(
+        """
+        WITH b AS (
+            SELECT COALESCE(SUM("workedHours") * 60, 0)::BIGINT AS total_min,
+                   COALESCE(SUM("shiftCount"), 0)::BIGINT AS row_cnt
+            FROM hr."vwBranchSummary"
+        ),
+        e AS (
+            SELECT COALESCE(SUM("totalWorkingMin"), 0)::BIGINT AS total_min,
+                   COALESCE(SUM("shiftCount"), 0)::BIGINT AS row_cnt
+            FROM hr."vwEmployeeSummary"
+            WHERE "employeeCode" NOT LIKE 'DEMO%'
+        ),
+        d AS (
+            SELECT COALESCE(SUM("totalWorkingMin"), 0)::BIGINT AS total_min,
+                   COALESCE(SUM("totalManDay"), 0)::NUMERIC(14, 2) AS total_md,
+                   COUNT(*)::BIGINT AS row_cnt
+            FROM hr."vwDailyAttendance"
+            WHERE "employeeCode" NOT LIKE 'DEMO%'
+        ),
+        f AS (
+            SELECT COUNT(*)::BIGINT AS row_cnt,
+                   COALESCE(BOOL_OR("partialCoverage"), FALSE) AS has_partial
+            FROM hr."vwFraudSignals"
+        ),
+        p AS (
+            SELECT COUNT(*) FILTER (WHERE "periodStatus" = 'LOCKED')::BIGINT AS locked_cnt
+            FROM hr."vwPayrollPeriodStatus"
+        ),
+        c AS (
+            SELECT COALESCE("rawMitaPunchCount", 0)::BIGINT AS raw_mita_cnt
+            FROM hr."vwFounderCockpit"
+            LIMIT 1
+        )
+        SELECT
+            b.total_min AS "branchTotalMin",
+            b.row_cnt AS "branchRows",
+            e.total_min AS "empTotalMin",
+            e.row_cnt AS "empRows",
+            d.total_min AS "dailyTotalMin",
+            d.total_md AS "dailyManDay",
+            d.row_cnt AS "dailyRows",
+            f.row_cnt AS "fraudRowCount",
+            (NOT f.has_partial) AS "fraudFullCoverage",
+            p.locked_cnt AS "lockedPeriodCount",
+            COALESCE(c.raw_mita_cnt, 0) AS "rawMitaCount"
+        FROM b, e, d, f, p
+        LEFT JOIN c ON TRUE
+        """
+    )
+    with engine.connect() as conn:
+        row = dict(conn.execute(parity_sql).mappings().one())
+
+    branch_min = int(row["branchTotalMin"] or 0)
+    emp_min = int(row["empTotalMin"] or 0)
+    daily_min = int(row["dailyTotalMin"] or 0)
+    daily_rows = int(row["dailyRows"] or 0)
+    minutes_parity = (branch_min == emp_min == daily_min)
+    rows_parity = (int(row["branchRows"] or 0) == int(row["empRows"] or 0) == daily_rows)
+    fraud_full = bool(row["fraudFullCoverage"])
+    fraud_rows = int(row["fraudRowCount"] or 0)
+
+    checks = [
+        {
+            "label": "Khớp tổng phút (vwBranchSummary == vwEmployeeSummary == vwDailyAttendance)",
+            "passed": minutes_parity,
+            "actual": f"{branch_min} / {emp_min} / {daily_min}",
+            "expected": "Bằng nhau tuyệt đối (0m lệch)",
+        },
+        {
+            "label": "Khớp số dòng ca làm (non-DEMO)",
+            "passed": rows_parity,
+            "actual": f"{row['branchRows']} / {row['empRows']} / {daily_rows}",
+            "expected": "Bằng nhau tuyệt đối (0 fan-out)",
+        },
+        {
+            "label": "Độ phủ tín hiệu gian lận (11/11 signal, partialCoverage = FALSE)",
+            "passed": fraud_full,
+            "actual": f"{'11/11' if fraud_full else 'PARTIAL'} ({fraud_rows} dòng)",
+            "expected": "partialCoverage = FALSE",
+        },
+        {
+            "label": "Kỳ công đã khóa (LOCKED)",
+            "passed": int(row["lockedPeriodCount"] or 0) >= 1,
+            "actual": str(row["lockedPeriodCount"]),
+            "expected": ">= 1 kỳ LOCKED",
+        },
+        {
+            "label": "Dữ liệu chấm công thô MITA đã nạp",
+            "passed": int(row["rawMitaCount"] or 0) > 0,
+            "actual": str(row["rawMitaCount"]),
+            "expected": "> 0 bản ghi",
+        },
+    ]
+    return {
+        **row,
+        "dailyHours": f"{daily_min / 60.0:,.1f}",
+        "minutesParityPass": minutes_parity,
+        "rowsParityPass": rows_parity,
+        "overallPass": all(c["passed"] for c in checks),
+        "checks": checks,
+        "syncRuns": [],
+    }

@@ -158,8 +158,14 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
 
     def test_fraud_view_full_coverage_and_zero_fanout_columns(self) -> None:
         with self.conn.cursor() as cur:
-            cur.execute('SELECT COALESCE(BOOL_OR("partialCoverage"), FALSE) FROM hr."vwFraudSignals"')
-            self.assertFalse(cur.fetchone()[0], "vwFraudSignals must have partialCoverage = FALSE after migration 008")
+            # Verify view definition itself sets partialCoverage = FALSE (no empty-table false pass)
+            cur.execute("SELECT pg_get_viewdef('hr.\"vwFraudSignals\"'::regclass, true)")
+            view_def = cur.fetchone()[0]
+            self.assertIn('false as "partialcoverage"', view_def.lower())
+            cur.execute('SELECT COUNT(*), COALESCE(BOOL_OR("partialCoverage"), FALSE) FROM hr."vwFraudSignals"')
+            fraud_cnt, has_partial = cur.fetchone()
+            self.assertFalse(has_partial, "vwFraudSignals must have partialCoverage = FALSE after migration 008")
+            self.assertGreaterEqual(fraud_cnt, 0)
             cur.execute('SELECT COUNT(*) FROM hr."vwBranchSummary"')
             cur.fetchall()
             cur.execute('SELECT COUNT(*) FROM hr."vwEmployeeSummary"')

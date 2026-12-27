@@ -214,21 +214,43 @@ def calculate_shift_day(
             ot = max(0, total - OT_THRESHOLD_MINUTES)
             return PayrollDayResult(total, max(0, day - ot), night, ot, round_man_day(total), "Paired Punches", (c1, c2))
 
-        if gap_min > 0 and len(punches) == 4:
-            # Gapped 2-shift day with 4 punches: compute [p0->p1] on s1 and [p2->p3] on s2 independently.
-            p1_in = punches[0] if s1.allow_early or punches[0] >= s1_start else s1_start
-            p1_out = punches[1] if s1.allow_late or punches[1] <= s1_end else s1_end
-            p2_in = punches[2] if s2.allow_early or punches[2] >= s2_start else s2_start
-            p2_out = punches[3] if s2.allow_late or punches[3] <= s2_end else s2_end
-            sec1 = max(0, int((p1_out - p1_in).total_seconds()))
-            sec2 = max(0, int((p2_out - p2_in).total_seconds()))
-            dsec1 = _day_seconds(attendance_date, p1_in, p1_out) if sec1 > 0 else 0
-            dsec2 = _day_seconds(attendance_date, p2_in, p2_out) if sec2 > 0 else 0
-            total = round_half_up_minutes(sec1) + round_half_up_minutes(sec2)
-            day_base = min(total, round_half_up_minutes(dsec1) + round_half_up_minutes(dsec2))
-            night = max(0, total - day_base)
-            ot = max(0, total - OT_THRESHOLD_MINUTES)
-            return PayrollDayResult(total, max(0, day_base - ot), night, ot, round_man_day(total), "4 Punches", tuple(punches))
+        if gap_min > 0 and len(punches) >= 4:
+            # Gapped 2-shift day with >= 4 raw punches: debounce bursts (900s) first so
+            # duplicate double-taps (e.g. 5-6 raw punches -> 4 clusters) map cleanly to
+            # [c0->c1] on s1 and [c2->c3] on s2.
+            clusters = cluster_punches_900s(punches)
+            if len(clusters) == 4:
+                raw_p1_in = clusters[0][0] if s1.allow_early else _closest_to(clusters[0], s1_start, prefer_later_tie=True)
+                raw_p1_out = clusters[1][-1] if s1.allow_late else _closest_to(clusters[1], s1_end, prefer_later_tie=False)
+                raw_p2_in = clusters[2][0] if s2.allow_early else _closest_to(clusters[2], s2_start, prefer_later_tie=True)
+                raw_p2_out = clusters[3][-1] if s2.allow_late else _closest_to(clusters[3], s2_end, prefer_later_tie=False)
+                p1_in = raw_p1_in if s1.allow_early or raw_p1_in >= s1_start else s1_start
+                p1_out = raw_p1_out if s1.allow_late or raw_p1_out <= s1_end else s1_end
+                p2_in = raw_p2_in if s2.allow_early or raw_p2_in >= s2_start else s2_start
+                p2_out = raw_p2_out if s2.allow_late or raw_p2_out <= s2_end else s2_end
+                sec1 = max(0, int((p1_out - p1_in).total_seconds()))
+                sec2 = max(0, int((p2_out - p2_in).total_seconds()))
+                dsec1 = _day_seconds(attendance_date, p1_in, p1_out) if sec1 > 0 else 0
+                dsec2 = _day_seconds(attendance_date, p2_in, p2_out) if sec2 > 0 else 0
+                total = round_half_up_minutes(sec1) + round_half_up_minutes(sec2)
+                day_base = min(total, round_half_up_minutes(dsec1) + round_half_up_minutes(dsec2))
+                night = max(0, total - day_base)
+                # %TX% driver rule: >= 4 raw punches unlocks 600m floor
+                if has_tx and len(punches) >= 4 and total < TX_FLOOR_MINUTES:
+                    diff = TX_FLOOR_MINUTES - total
+                    total = TX_FLOOR_MINUTES
+                    day_base += diff
+                ot = max(0, total - OT_THRESHOLD_MINUTES)
+                flag = "4 Punches" if len(punches) == 4 else "Excess Punches"
+                return PayrollDayResult(
+                    total,
+                    max(0, day_base - ot),
+                    night,
+                    ot,
+                    round_man_day(total),
+                    flag,
+                    (raw_p1_in, raw_p1_out, raw_p2_in, raw_p2_out),
+                )
 
     # Single-shift Option C calculation
     s = ordered_shifts[0]

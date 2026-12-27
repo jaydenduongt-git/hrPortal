@@ -47,6 +47,7 @@ from app.db import (
     fetch_cockpit,
     fetch_daily_attendance_page,
     fetch_directory_page,
+    fetch_dq_scorecard,
     fetch_employee_autocomplete,
     fetch_employee_detail_rollup,
     fetch_employee_summary_page,
@@ -1435,6 +1436,136 @@ def create_app() -> FastAPI:
                 )
         fname = f"pmk_tong_cong_{year}_{month:02d}.csv"
         return _csv_response(fname, headers, csv_rows, grid="tong_cong", role=user.role_code)
+
+    @application.get("/dq", response_class=HTMLResponse)
+    def dq_scorecard(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="dq.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "dq",
+                "page_title": "DQ Scorecard",
+                "dq": fetch_dq_scorecard(engine),
+            },
+        )
+
+    @application.get("/export/phase1.xlsx")
+    def export_phase1_xlsx(
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        # 1. Summary
+        ws_sum = wb.active
+        ws_sum.title = "Summary"
+        ws_sum.append(["Mã NV", "Họ tên", "Chi nhánh", "Ngày", "Ca", "Tổng Công", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Ngoại lệ"])
+        sum_batch = fetch_employee_summary_page(engine, include_demo=False, page=1, page_size=500)
+        for r in sum_batch["rows"]:
+            ws_sum.append([
+                sanitize_csv_cell(r["employeeCode"]), sanitize_csv_cell(r["displayName"]),
+                sanitize_csv_cell(r["branchCode"]), r["workdayCount"], r["shiftCount"],
+                round(float(r["totalManDay"]), 2), round(r["totalWorkingMin"] / 60.0, 1),
+                round(r["dayMin"] / 60.0, 1), round(r["nightMin"] / 60.0, 1),
+                round(r["otMin"] / 60.0, 1), r["exceptionCount"],
+            ])
+
+        # 2. Detail (capped at MAX_EXPORT_ROWS)
+        ws_det = wb.create_sheet("Detail")
+        ws_det.append(["Ngày", "Mã NV", "Họ tên", "Chi nhánh", "Ca", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Công", "Trạng thái"])
+        det_rows: list[dict[str, Any]] = []
+        pg = 1
+        while len(det_rows) < MAX_EXPORT_ROWS:
+            b = fetch_daily_attendance_page(engine, include_demo=False, page=pg, page_size=200)
+            det_rows.extend(b["rows"])
+            if not b["has_next"]:
+                break
+            pg += 1
+        det_rows = det_rows[:MAX_EXPORT_ROWS]
+        for r in det_rows:
+            ws_det.append([
+                str(r["attendanceDate"]), sanitize_csv_cell(r["employeeCode"]),
+                sanitize_csv_cell(r["displayName"]), sanitize_csv_cell(r["branchCode"] or ""),
+                sanitize_csv_cell(r["shiftCode"]), round(r["totalWorkingMin"] / 60.0, 1),
+                round(r["dayMin"] / 60.0, 1), round(r["nightMin"] / 60.0, 1),
+                round(r["otMin"] / 60.0, 1), round(float(r["totalManDay"]), 2),
+                sanitize_csv_cell(r["punchStatusFlag"] or ""),
+            ])
+
+        # 3. Tổng Công (Hours by employee / day 1..31 matrix)
+        ws_tc = wb.create_sheet("Tổng Công")
+        tc = fetch_tong_cong_matrix(engine, include_demo=False)
+        tc_days = tc.get("days", [])
+        ws_tc.append(["Chi nhánh", "Mã NV", "Họ tên", "Tổng (Giờ)", "Tổng Công", *[f"N{d}" for d in tc_days]])
+        for grp in tc.get("groups", []):
+            for emp in grp.get("employees", []):
+                day_map = emp.get("dayHoursMap", emp.get("days", {}))
+                ws_tc.append([
+                    sanitize_csv_cell(emp.get("branchCode") or grp.get("branchCode") or ""),
+                    sanitize_csv_cell(emp["employeeCode"]),
+                    sanitize_csv_cell(emp["displayName"]),
+                    round(float(emp.get("totalHours", 0.0)), 1),
+                    round(float(emp.get("totalManDay", 0.0)), 2),
+                    *[round(float(day_map.get(d, 0.0) or 0.0), 1) for d in tc_days],
+                ])
+
+        # 4. Rule Trace
+        ws_rt = wb.create_sheet("Rule Trace")
+        ws_rt.append(["Ngày", "Mã NV", "Ca", "Tổng (Phút)", "OT (Phút)", "Đêm (Phút)", "Trạng thái", "Quy tắc áp dụng"])
+        for r in det_rows:
+            rules = []
+            if r["employeeCode"] in ("PMK00018", "PMK00062"):
+                rules.append("BRD_AUTO_10H")
+            if r["shiftCode"] and "TX" in str(r["shiftCode"]).upper():
+                rules.append("TX_600M_FLOOR")
+            if (r.get("otMin") or 0) > 0:
+                rules.append(f"OT+{r['otMin']}p")
+            if (r.get("nightMin") or 0) > 0:
+                rules.append(f"NIGHT+{r['nightMin']}p")
+            rules.append("4P_SPLIT_BREAK" if r.get("punchStatusFlag") == "4 Punches" else (r.get("punchStatusFlag") or "STANDARD"))
+            ws_rt.append([
+                str(r["attendanceDate"]), sanitize_csv_cell(r["employeeCode"]),
+                sanitize_csv_cell(r["shiftCode"]), r["totalWorkingMin"],
+                r.get("otMin") or 0, r.get("nightMin") or 0,
+                sanitize_csv_cell(r.get("punchStatusFlag") or ""),
+                sanitize_csv_cell(", ".join(rules)),
+            ])
+
+        # 5. Discrepancy (ATTENTION + ESCALATION)
+        ws_dis = wb.create_sheet("Discrepancy")
+        ws_dis.append(["Tầng", "Lý do", "Ngày", "Mã NV", "Chi nhánh", "Ca", "Trạng thái", "Công"])
+        for tier_name in ("ATTENTION", "ESCALATION"):
+            q_batch = fetch_risk_queue_page(engine, tier=tier_name, include_demo=False, page=1, page_size=500)
+            for r in q_batch["rows"]:
+                ws_dis.append([
+                    sanitize_csv_cell(r.get("reviewTier") or tier_name),
+                    sanitize_csv_cell(r.get("reviewReason") or ""),
+                    str(r["attendanceDate"]), sanitize_csv_cell(r["employeeCode"]),
+                    sanitize_csv_cell(r.get("branchCode") or ""),
+                    sanitize_csv_cell(r.get("shiftCode") or ""),
+                    sanitize_csv_cell(r.get("punchStatusFlag") or ""),
+                    round(float(r.get("totalManDay") or 0.0), 2),
+                ])
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        logger.info("xlsx_export workbook=phase1 role=%s detail_rows=%d", user.role_code, len(det_rows))
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="pmk_phase1_report.xlsx"',
+                "Cache-Control": "no-store, max-age=0",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @application.get("/rules", response_class=HTMLResponse)
     def business_rules(

@@ -24,9 +24,14 @@
 - Canonical SSoT: `/Users/thinhduong/dev/ai-projects/shared/skills/` (relative symlink `../../../../../shared/skills` inside `hrPortal/.claude/skills` and `hrPortal/.agents/skills`).
 - Verified live reads of `2026-12-27` lessons by **Claude Code**, **Codex**, and **Gemini**.
 
-## 4. Remaining Gates Before Week 5 / GCP Spend (`$0` until done)
-1. **Independent raw-punch payroll recomputation:** Run `payroll/engine.py` across Dec 1–25 & Nov `LOCKED` straight from `corePunch` + wire approved-only `vwEffectivePunch` recalculation (zero unexplained diffs).
-2. **PostgreSQL 18 service job in CI:** Run migrations `001–007` + live RBAC/SCD2 integration tests inside GitHub Actions without skipping.
-3. **12-week `btree_gist` scheduler UI & generator.**
-4. **Remaining fraud signals:** `LUNCH_BRIDGE`, `ZERO_PAY_TRAP`, `OUT_CAP_PRESSURE`, `EARLY_SPIKE`, `MANUAL_OVERRIDE`.
-5. **Week 5 Go-Live:** Verified `IapAuth` JWT, database-level RLS, Cloud SQL provisioning, and Vietnam PDPL Art. 20 sign-off.
+## 4. Phase 1 Closure Status (`2026-12-27`)
+- **Done & live in CI / repo:**
+  - Migration `008_full_fraud_signals.sql`: 11/11 fraud signals (`partialCoverage = FALSE`).
+  - Migration `009`: `allowEarly` / `allowLate` / `extraShiftFlag` synced into `corePayrollFinal` via SCD2 (`84644c3`).
+  - `.github/workflows/ci.yml`: `pg18-integration` service job running migrations `001–008` + live RBAC/SCD2 tests with `REQUIRE_LIVE_PG=1` (zero skips).
+  - `payroll/engine.py` + `payroll/recomputeAndVerify.py`: cluster-based gapped 2-shift calculation + `%TX%` `600m` floor on gapped 2-shift days (**`97.71%` match, `1,023 / 1,047` employee-days**, `16` diffs mostly Dec 21–22 `4 Punches` + `8` `PHAT_SINH_AUTO_*` missing templates); verifier now **fails closed (`exit 2`)** on empty/mismatch/missing-template.
+  - Portal Phase 1 additions: `/dq` Daily DQ Scorecard (read-only `hr."vw*"`), `/export/phase1.xlsx` (5 sheets: `Summary`, `Detail`, `Tổng Công`, `Rule Trace`, `Discrepancy`, formula-safe), live derived rule-trace badges on `/rule-trace`, PWA `manifest.json`.
+- **Remaining before formal Phase 1 close / Week 5 GCP spend (`$0` until Founder sign-off):**
+  1. Resolve or document the remaining `16` Dec 21–22 `4 Punches` diffs & `8` `PHAT_SINH_AUTO_*` missing templates, and import Nov `LOCKED` (`1,800` rows) into local PG so Nov parity is non-empty.
+  2. Verified Google Cloud `IapAuth` JWT (Week 5), automated daily digest (Week 5), optional `VI/EN` toggle, and Founder sign-off on Phase 1 close / Vietnam PDPL Art. 20.
+  3. 12-week `btree_gist` scheduler generator & UI (Phase 3 / Weeks 8–11).

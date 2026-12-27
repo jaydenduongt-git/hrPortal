@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Bảng điểm chất lượng dữ liệu (DQ Scorecard)</h1>
+  <span class="subtitle">Đối soát trực tiếp trên PostgreSQL 18 (schema <code>hr</code>, chỉ đọc) ·
+    {% if dq.overallPass %}
+      <span class="badge badge-ok">PASS</span>
+    {% else %}
+      <span class="badge badge-warn">FAIL</span>
+    {% endif %}
+  </span>
+</div>
+
+<section class="grid">
+  <div class="card">
+    <div class="metric-label">Chi nhánh / NV / Ngày công (non-DEMO)</div>
+    <div class="metric-value">{{ dq.dailyRows }}</div>
+    <div class="metric-note">{{ dq.dailyHours }} giờ · {{ dq.dailyManDay }} công</div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Khớp tổng giờ giữa 3 view</div>
+    <div class="metric-value">{{ 'PASS' if dq.minutesParityPass else 'FAIL' }}</div>
+    <div class="metric-note">Branch: {{ dq.branchTotalMin }}m · Emp: {{ dq.empTotalMin }}m · Daily: {{ dq.dailyTotalMin }}m</div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Độ phủ tín hiệu gian lận</div>
+    <div class="metric-value">{{ '11/11' if dq.fraudFullCoverage else 'PARTIAL' }}</div>
+    <div class="metric-note">{{ dq.fraudRowCount }} dòng trong <code>vwFraudSignals</code></div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Kỳ khóa (LOCKED)</div>
+    <div class="metric-value">{{ dq.lockedPeriodCount }}</div>
+    <div class="metric-note">Bản ghi quẹt thô MITA: {{ dq.rawMitaCount }}</div>
+  </div>
+</section>
+
+<h2>Chi tiết kiểm tra tự động</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Kiểm tra</th>
+        <th>Trạng thái</th>
+        <th class="num">Giá trị thực</th>
+        <th>Mục tiêu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for chk in dq.checks %}
+      <tr>
+        <td>{{ chk.label }}</td>
+        <td>
+          {% if chk.passed %}
+            <span class="badge badge-ok">PASS</span>
+          {% else %}
+            <span class="badge badge-warn">FAIL</span>
+          {% endif %}
+        </td>
+        <td class="num">{{ chk.actual }}</td>
+        <td>{{ chk.expected }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if dq.syncRuns %}
+<h2>Lịch sử đồng bộ MITACOSQL gần nhất</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Nguồn</th>
+        <th>Trạng thái</th>
+        <th class="num">Quét</th>
+        <th class="num">Mới</th>
+        <th class="num">Cập nhật</th>
+        <th class="num">Thiếu nguồn</th>
+        <th>Bắt đầu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in dq.syncRuns %}
+      <tr>
+        <td>{{ run.sourceName }}</td>
+        <td>{{ run.statusCode }}</td>
+        <td class="num">{{ run.rowsSeen }}</td>
+        <td class="num">{{ run.rowsInserted }}</td>
+        <td class="num">{{ run.rowsUpdated }}</td>
+        <td class="num">{{ run.rowsMissing }}</td>
+        <td>{{ run.startedDate }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
