@@ -61,12 +61,17 @@ def fetch_mita_shifts() -> list[dict[str, Any]]:
     sql = text(
         """
         SELECT
-            LTRIM(RTRIM(CaLamViec)) AS shiftCode,
-            CAST(GioVaoLamViec AS TIME) AS startTime,
-            CAST(GioKetThucLamViec AS TIME) AS endTime
-        FROM dbo.CaLamViecNew
-        WHERE CaLamViec IS NOT NULL
-          AND LTRIM(RTRIM(CaLamViec)) <> N''
+            LTRIM(RTRIM(c.CaLamViec)) AS shiftCode,
+            CAST(c.GioVaoLamViec AS TIME) AS startTime,
+            CAST(c.GioKetThucLamViec AS TIME) AS endTime,
+            COALESCE(r.expectedPunches, 2) AS expectedPunches
+        FROM dbo.CaLamViecNew c
+        LEFT JOIN dbo.tbl_ShiftPunchRules r
+          ON REPLACE(UPPER(LTRIM(RTRIM(r.shiftCode))), N'Đ', N'D')
+           = REPLACE(UPPER(LTRIM(RTRIM(c.CaLamViec))), N'Đ', N'D')
+         AND r.isCurrent = 1
+        WHERE c.CaLamViec IS NOT NULL
+          AND LTRIM(RTRIM(c.CaLamViec)) <> N''
         ORDER BY shiftCode ASC
         """
     )
@@ -124,7 +129,9 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                 skipped += 1
                 continue
             is_night = start_t.hour >= 20 or start_t.hour < 6 or (start_t.hour * 60 + start_t.minute + dur) > 1320
-            expected = 2
+            expected = int(r.get("expectedPunches") or 2)
+            if expected not in (2, 4):
+                expected = 2
             row_hash = compute_shift_row_hash(code, start_t, dur, expected, is_night)
             seen_keys.add(norm)
 

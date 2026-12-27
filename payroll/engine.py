@@ -214,6 +214,22 @@ def calculate_shift_day(
             ot = max(0, total - OT_THRESHOLD_MINUTES)
             return PayrollDayResult(total, max(0, day - ot), night, ot, round_man_day(total), "Paired Punches", (c1, c2))
 
+        if gap_min > 0 and len(punches) == 4:
+            # Gapped 2-shift day with 4 punches: compute [p0->p1] on s1 and [p2->p3] on s2 independently.
+            p1_in = punches[0] if s1.allow_early or punches[0] >= s1_start else s1_start
+            p1_out = punches[1] if s1.allow_late or punches[1] <= s1_end else s1_end
+            p2_in = punches[2] if s2.allow_early or punches[2] >= s2_start else s2_start
+            p2_out = punches[3] if s2.allow_late or punches[3] <= s2_end else s2_end
+            sec1 = max(0, int((p1_out - p1_in).total_seconds()))
+            sec2 = max(0, int((p2_out - p2_in).total_seconds()))
+            dsec1 = _day_seconds(attendance_date, p1_in, p1_out) if sec1 > 0 else 0
+            dsec2 = _day_seconds(attendance_date, p2_in, p2_out) if sec2 > 0 else 0
+            total = round_half_up_minutes(sec1) + round_half_up_minutes(sec2)
+            day_base = min(total, round_half_up_minutes(dsec1) + round_half_up_minutes(dsec2))
+            night = max(0, total - day_base)
+            ot = max(0, total - OT_THRESHOLD_MINUTES)
+            return PayrollDayResult(total, max(0, day_base - ot), night, ot, round_man_day(total), "4 Punches", tuple(punches))
+
     # Single-shift Option C calculation
     s = ordered_shifts[0]
     s_start, s_end = _to_vn(s.shift_start), _to_vn(s.shift_end)
