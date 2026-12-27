@@ -54,12 +54,28 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Ca</th><th class="num">Tổng (giờ)</th><th class="num">Ngày</th><th class="num">Đêm</th><th class="num">OT</th><th class="num">Công</th><th>Cờ trạng thái</th></tr>
+        <tr><th>Ca</th><th>Giờ vào ca</th><th>Giờ ra ca</th><th class="num">Tổng (giờ)</th><th class="num">Ngày</th><th class="num">Đêm</th><th class="num">OT</th><th class="num">Công</th><th>Cờ trạng thái</th></tr>
       </thead>
       <tbody>
         {% for s in detail.shifts %}
         <tr>
           <td><code>{{ s.shiftCode }}</code></td>
+          <td>
+            {% if s.shiftStartLocal %}
+              <strong>{{ s.shiftStartLocal.strftime('%H:%M') }}</strong>
+              {% if s.windowSource == 'INFERRED' %}<span class="muted">(suy ra)</span>{% endif %}
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if s.shiftEndLocal %}
+              <strong>{{ s.shiftEndLocal.strftime('%H:%M') }}</strong>
+              {% if s.crossesMidnight %}<span class="badge badge-info">+1 ngày</span>{% endif %}
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
           <td class="num">{{ '%.1f' | format(s.totalWorkingMin / 60.0) }}</td>
           <td class="num">{{ '%.1f' | format(s.dayMin / 60.0) }}</td>
           <td class="num">{{ '%.1f' | format(s.nightMin / 60.0) }}</td>
@@ -68,7 +84,7 @@
           <td><span class="badge {% if s.punchStatusFlag in ('Paired Punches', '4 Punches') %}badge-ok{% else %}badge-demo{% endif %}">{{ s.punchStatusFlag or '—' }}</span></td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="empty-state">Chưa có dòng payroll cho ngày này (hiển thị raw MITA bên dưới nếu có).</td></tr>
+        <tr><td colspan="9" class="empty-state">Chưa có dòng payroll cho ngày này (hiển thị raw MITA bên dưới nếu có).</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -88,6 +104,7 @@
           <th>#ID</th>
           <th>Nguồn</th>
           <th>Giờ gốc (Raw MITA)</th>
+          <th>Cách lần trước</th>
           <th>Giờ hiệu lực</th>
           <th>Máy chấm</th>
           <th>Điều chỉnh (SCD2)</th>
@@ -104,6 +121,15 @@
             </span>
           </td>
           <td>{{ p.rawLocalDate.strftime('%Y-%m-%d %H:%M:%S') if p.rawLocalDate else '—' }}</td>
+          <td>
+            {% if p.isDoubleTap %}
+              <span class="badge badge-danger">⚠ Quẹt đúp {{ p.gapMinFromPrev }}p</span>
+            {% elif p.gapMinFromPrev is not none %}
+              <span class="muted">+{{ p.gapMinFromPrev }}p</span>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
           <td>
             <strong>{{ p.effectiveLocalDate.strftime('%Y-%m-%d %H:%M:%S') if p.effectiveLocalDate else '—' }}</strong>
             {% if p.isSuppressed %}<span class="badge badge-danger">Đã ẩn</span>{% endif %}
@@ -143,7 +169,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="empty-state">Không có lần chấm công nào trong ngày này (No Punch).</td></tr>
+        <tr><td colspan="8" class="empty-state">Không có lần chấm công nào trong ngày này (No Punch).</td></tr>
         {% endfor %}
       </tbody>
     </table>

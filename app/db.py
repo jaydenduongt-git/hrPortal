@@ -1570,11 +1570,22 @@ def fetch_punch_day_detail(
     )
     shifts_sql = text(
         """
-        SELECT "shiftCode", "totalWorkingMin", "dayMin", "nightMin", "otMin", "totalManDay", "punchStatusFlag"
+        SELECT
+            "shiftCode",
+            "shiftStartLocal",
+            "shiftEndLocal",
+            "crossesMidnight",
+            "windowSource",
+            "totalWorkingMin",
+            "dayMin",
+            "nightMin",
+            "otMin",
+            "totalManDay",
+            "punchStatusFlag"
         FROM hr."vwDailyAttendance"
         WHERE "employeeCode" = :emp_code
           AND "attendanceDate" = :att_date
-        ORDER BY "shiftCode" ASC
+        ORDER BY "shiftStartLocal" ASC NULLS LAST, "shiftCode" ASC
         """
     )
     punches_sql = text(
@@ -1629,6 +1640,20 @@ def fetch_punch_day_detail(
         punches = [dict(r) for r in conn.execute(punches_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
         period = conn.execute(period_sql, {"period_month": period_month}).mappings().first()
         fraud = [dict(r) for r in conn.execute(fraud_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
+
+    prev_raw_dt: datetime.datetime | None = None
+    for p in punches:
+        raw_dt = p.get("rawLocalDate")
+        if raw_dt is not None and prev_raw_dt is not None:
+            gap_sec = (raw_dt - prev_raw_dt).total_seconds()
+            gap_min = round(gap_sec / 60.0)
+            p["gapMinFromPrev"] = gap_min
+            p["isDoubleTap"] = 0 <= gap_sec < 900
+        else:
+            p["gapMinFromPrev"] = None
+            p["isDoubleTap"] = False
+        if raw_dt is not None:
+            prev_raw_dt = raw_dt
 
     return {
         "employee": dict(emp) if emp else None,
