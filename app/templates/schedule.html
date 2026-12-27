@@ -16,23 +16,8 @@
     <div class="banner banner-info" style="margin-top:10px;">{{ msg }}</div>
   {% endif %}
   <div class="lich-toolbar">
-    <form method="get" action="/lich" class="lich-add-shift-form">
-      <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
-      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-      {% for sc in matrix.addedShifts %}
-        <input type="hidden" name="add" value="{{ sc }}">
-      {% endfor %}
-      <label for="lich-add-shift-select" class="muted" style="font-size:12px; font-weight:600;">+ Thêm ca / khung giờ:</label>
-      <select id="lich-add-shift-select" name="add" class="lich-select" style="width:auto; min-width:200px;">
-        <option value="">— Chọn ca từ danh sách —</option>
-        {% for opt in matrix.shiftOptions %}
-          <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
-        {% endfor %}
-      </select>
-      <button type="submit" class="btn">+ Hiện hàng ca</button>
-    </form>
     <div class="lich-legend" aria-label="Chú giải màu ô lịch">
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam sáng = Có ghi chú cuối tên (chỉ hiển thị)</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam sáng = Chỉ tô tên có ghi chú cuối (chỉ hiển thị)</span>
       <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Viền nét đứt = Đã sửa thủ công</span>
     </div>
   </div>
@@ -70,7 +55,7 @@
       <tbody>
         {% for s in matrix.shifts %}
         <tr{% if s.isAddedRow %} class="lich-row-added"{% endif %}>
-          <th class="lich-sticky-col lich-shift-hdr">
+          <th class="lich-sticky-col lich-shift-hdr" scope="row">
             <div><code>{{ s.shiftCode }}</code></div>
             <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
           </th>
@@ -96,6 +81,32 @@
         {% else %}
         <tr><td colspan="8" class="muted">Chưa có ca nào cho chi nhánh/tuần này.</td></tr>
         {% endfor %}
+        {% if can_edit_matrix %}
+        <tr class="lich-add-row">
+          <th class="lich-sticky-col lich-add-row-hdr" scope="row">
+            <form method="get" action="/lich" class="lich-add-row-form">
+              <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
+              <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+              {% for sc in matrix.addedShifts %}
+                <input type="hidden" name="add" value="{{ sc }}">
+              {% endfor %}
+              <label for="lich-add-shift-select" class="lich-add-row-label">+ Thêm ca / khung giờ</label>
+              <select id="lich-add-shift-select"
+                      name="add"
+                      class="lich-add-row-select"
+                      aria-label="Chọn ca hoặc khung giờ để thêm hàng vào bảng"
+                      required>
+                <option value="">— Chọn ca —</option>
+                {% for opt in matrix.shiftOptions %}
+                  <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="lich-add-row-btn">+ Thêm hàng</button>
+            </form>
+          </th>
+          <td colspan="7" class="lich-add-row-hint">Chọn ca / khung giờ ở cột trái để thêm hàng vào bảng lịch.</td>
+        </tr>
+        {% endif %}
       </tbody>
     </table>
   </div>
