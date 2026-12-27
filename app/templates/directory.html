@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, active_filters_strip, search_box, hidden_submit %}
+{% from "partials/filters.html" import multi_select, active_filters_strip, search_box, hidden_submit, sort_th %}
 {% block content %}
 <div class="page-header">
   <h1>Danh bạ nhân sự</h1>
@@ -37,18 +37,18 @@
   <table>
     <thead>
       <tr>
-        <th>Mã NV</th>
-        <th>Họ tên</th>
-        <th>Chi nhánh</th>
-        <th>Phòng ban</th>
-        <th>Chức vụ</th>
+        {{ sort_th('Mã NV', 'code', sort_meta) }}
+        {{ sort_th('Họ tên', 'name', sort_meta) }}
+        {{ sort_th('Chi nhánh', 'branch', sort_meta) }}
+        {{ sort_th('Phòng ban', 'dept', sort_meta) }}
+        {{ sort_th('Chức vụ', 'title', sort_meta) }}
         <th>Loại dữ liệu</th>
       </tr>
     </thead>
     <tbody>
       {% for r in pager.rows %}
       <tr>
-        <td>{{ r.employeeCode }}</td>
+        <td><a class="cell-link" href="/detail-by-employee?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a></td>
         <td>{{ r.displayName }}</td>
         <td>{{ r.branchName or r.branchCode or '—' }}</td>
         <td>{{ r.deptName or '—' }}</td>

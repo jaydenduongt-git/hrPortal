@@ -21,6 +21,11 @@ from app.db import (
     ALL_MONTHS,
     ALL_YEARS,
     DEFAULT_PAGE_SIZE,
+    DIRECTORY_SORT,
+    FRAUD_SORT,
+    RISK_SORT,
+    SUMMARY_SORT,
+    WORKHOURS_SORT,
     fetch_adjustments,
     fetch_branch_summary,
     fetch_cockpit,
@@ -73,6 +78,31 @@ def _query_url(base_path: str, **params: Any) -> str:
             continue
         clean[k] = v
     return f"{base_path}?{urlencode(clean, doseq=True)}" if clean else base_path
+
+
+def _build_sort_meta(
+    base_path: str,
+    hx_path: str,
+    keys: tuple[str, ...],
+    current_sort: str,
+    current_dir: str,
+    filters: dict[str, Any],
+) -> dict[str, dict[str, str]]:
+    """Build safe sort href/hx_url + aria-sort metadata (always resets to page=1)."""
+    out: dict[str, dict[str, str]] = {}
+    for k in keys:
+        is_active = current_sort == k
+        next_dir = "desc" if (is_active and current_dir == "asc") else "asc"
+        aria = "ascending" if (is_active and current_dir == "asc") else ("descending" if is_active else "none")
+        arrow = "▲" if (is_active and current_dir == "asc") else ("▼" if is_active else "⇅")
+        out[k] = {
+            "href": _query_url(base_path, sort=k, dir=next_dir, **filters),
+            "hx_url": _query_url(hx_path, sort=k, dir=next_dir, **filters) if hx_path else "",
+            "aria": aria,
+            "arrow": arrow,
+            "active": "1" if is_active else "",
+        }
+    return out
 
 
 def _build_active_filters(base_path: str, params: dict[str, Any]) -> list[dict[str, str]]:
@@ -175,6 +205,8 @@ def create_app() -> FastAPI:
         month: list[int] = Query(default=[]),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -189,6 +221,8 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {
             "branch": branch,
@@ -199,12 +233,15 @@ def create_app() -> FastAPI:
             "month": month,
             "include_demo": include_demo or None,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/workhours", "/partials/workhours", tuple(WORKHOURS_SORT), pager["sort"], pager["dir"], filters)
         context: dict[str, Any] = {
             "request": request,
             "user": user,
             "active_nav": "workhours",
             "page_title": "Giờ công hàng ngày",
             "pager": pager,
+            "sort_meta": sort_meta,
             "all_branches": ALL_BRANCHES,
             "all_years": ALL_YEARS,
             "all_months": ALL_MONTHS,
@@ -217,10 +254,10 @@ def create_app() -> FastAPI:
             "include_demo": include_demo,
             "active_filters": _build_active_filters("/workhours", filters),
             "clear_url": "/workhours",
-            "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-            "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-            "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-            "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            "prev_url": _query_url("/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+            "next_url": _query_url("/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+            "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+            "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
         }
         return TEMPLATES.TemplateResponse(request=request, name="workhours.html", context=context)
 
@@ -235,6 +272,8 @@ def create_app() -> FastAPI:
         month: list[int] = Query(default=[]),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -249,6 +288,8 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {
             "branch": branch,
@@ -259,6 +300,8 @@ def create_app() -> FastAPI:
             "month": month,
             "include_demo": include_demo or None,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/workhours", "/partials/workhours", tuple(WORKHOURS_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/workhours_panel.html",
@@ -266,12 +309,13 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/workhours", filters),
                 "clear_url": "/workhours",
-                "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-                "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -343,6 +387,8 @@ def create_app() -> FastAPI:
         month: list[int] = Query(default=[]),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -358,6 +404,8 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         flag_counts = fetch_risk_flag_counts(engine, include_demo=include_demo)
         filters = {
@@ -370,6 +418,8 @@ def create_app() -> FastAPI:
             "month": month,
             "include_demo": include_demo or None,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/risk", "/partials/risk", tuple(RISK_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="risk.html",
@@ -379,6 +429,7 @@ def create_app() -> FastAPI:
                 "active_nav": "risk",
                 "page_title": "Cảnh báo bất thường",
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "flag_counts": flag_counts,
                 "all_branches": ALL_BRANCHES,
                 "all_years": ALL_YEARS,
@@ -393,10 +444,10 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/risk", filters),
                 "clear_url": "/risk",
-                "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -412,6 +463,8 @@ def create_app() -> FastAPI:
         month: list[int] = Query(default=[]),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -427,6 +480,8 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {
             "branch": branch,
@@ -438,6 +493,8 @@ def create_app() -> FastAPI:
             "month": month,
             "include_demo": include_demo or None,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/risk", "/partials/risk", tuple(RISK_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/risk_panel.html",
@@ -445,12 +502,13 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/risk", filters),
                 "clear_url": "/risk",
-                "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -480,6 +538,8 @@ def create_app() -> FastAPI:
         q: str = Query(default="", max_length=50),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="code", max_length=20),
+        dir: str = Query(default="asc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -490,8 +550,12 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {"branch": branch, "q": q, "include_demo": include_demo or None}
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/directory", "", tuple(DIRECTORY_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="directory.html",
@@ -501,14 +565,15 @@ def create_app() -> FastAPI:
                 "active_nav": "directory",
                 "page_title": "Danh bạ nhân sự",
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "all_branches": ALL_BRANCHES,
                 "selected_branches": branch,
                 "q": q,
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/directory", filters),
                 "clear_url": "/directory",
-                "prev_url": _query_url("/directory", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/directory", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/directory", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/directory", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -519,6 +584,8 @@ def create_app() -> FastAPI:
         q: str = Query(default="", max_length=50),
         include_demo: bool = Query(default=False),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="cong", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -529,8 +596,12 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {"branch": branch, "q": q, "include_demo": include_demo or None}
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/summary", "", tuple(SUMMARY_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="summary.html",
@@ -540,14 +611,15 @@ def create_app() -> FastAPI:
                 "active_nav": "summary",
                 "page_title": "Tổng hợp theo NV",
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "all_branches": ALL_BRANCHES,
                 "selected_branches": branch,
                 "q": q,
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/summary", filters),
                 "clear_url": "/summary",
-                "prev_url": _query_url("/summary", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/summary", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/summary", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/summary", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -564,6 +636,8 @@ def create_app() -> FastAPI:
         year: list[int] = Query(default=[]),
         month: list[int] = Query(default=[]),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="score", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         # Strictly restricted to FOUNDER & HR (OPS_PAYROLL / EMPLOYEE get 403)
         user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
         engine: Engine = Depends(get_engine),
@@ -581,6 +655,8 @@ def create_app() -> FastAPI:
             months=month,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {
             "branch": branch,
@@ -593,6 +669,8 @@ def create_app() -> FastAPI:
             "year": year,
             "month": month,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/fraud", "/partials/fraud", tuple(FRAUD_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="fraud.html",
@@ -602,6 +680,7 @@ def create_app() -> FastAPI:
                 "active_nav": "fraud",
                 "page_title": "Kiểm tra gian lận",
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "tier_counts": fetch_fraud_tier_counts(engine),
                 "patterns_30d": fetch_fraud_30d(engine, limit=20),
                 "all_branches": ALL_BRANCHES,
@@ -621,10 +700,10 @@ def create_app() -> FastAPI:
                 "q": q,
                 "active_filters": _build_active_filters("/fraud", filters),
                 "clear_url": "/fraud",
-                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 
@@ -641,6 +720,8 @@ def create_app() -> FastAPI:
         year: list[int] = Query(default=[]),
         month: list[int] = Query(default=[]),
         page: int = Query(default=1, ge=1),
+        sort: str = Query(default="score", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -657,6 +738,8 @@ def create_app() -> FastAPI:
             months=month,
             page=page,
             page_size=DEFAULT_PAGE_SIZE,
+            sort=sort,
+            sort_dir=dir,
         )
         filters = {
             "branch": branch,
@@ -669,6 +752,8 @@ def create_app() -> FastAPI:
             "year": year,
             "month": month,
         }
+        page_filters = {**filters, "sort": pager["sort"], "dir": pager["dir"]}
+        sort_meta = _build_sort_meta("/fraud", "/partials/fraud", tuple(FRAUD_SORT), pager["sort"], pager["dir"], filters)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/fraud_panel.html",
@@ -676,12 +761,13 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/fraud", filters),
                 "clear_url": "/fraud",
-                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
-                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
-                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
         )
 

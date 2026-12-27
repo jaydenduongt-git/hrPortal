@@ -1,4 +1,4 @@
-{% from "partials/filters.html" import active_filters_strip %}
+{% from "partials/filters.html" import active_filters_strip, sort_th %}
 {{ active_filters_strip(active_filters, clear_url) }}
 <div class="pager-bar">
   <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> cảnh báo (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
@@ -20,25 +20,25 @@
   <table>
     <thead>
       <tr>
-        <th>Ngày</th>
-        <th>Mã NV</th>
-        <th>Họ tên</th>
-        <th>CN</th>
-        <th>Ca</th>
-        <th class="num">Phút</th>
-        <th>Cờ cảnh báo</th>
+        {{ sort_th('Ngày', 'date', sort_meta, '#risk-panel') }}
+        {{ sort_th('Mã NV', 'code', sort_meta, '#risk-panel') }}
+        {{ sort_th('Họ tên', 'name', sort_meta, '#risk-panel') }}
+        {{ sort_th('CN', 'branch', sort_meta, '#risk-panel') }}
+        {{ sort_th('Ca', 'shift', sort_meta, '#risk-panel') }}
+        {{ sort_th('Giờ', 'work', sort_meta, '#risk-panel', True) }}
+        {{ sort_th('Cờ cảnh báo', 'flag', sort_meta, '#risk-panel') }}
         <th>Nguồn</th>
       </tr>
     </thead>
     <tbody>
       {% for r in pager.rows %}
       <tr>
-        <td>{{ r.attendanceDate }}</td>
-        <td>{{ r.employeeCode }}</td>
+        <td><a class="cell-link" href="/workhours?q={{ r.employeeCode | urlencode }}&start_date={{ r.attendanceDate }}&end_date={{ r.attendanceDate }}">{{ r.attendanceDate }}</a></td>
+        <td><a class="cell-link" href="/detail-by-employee?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a></td>
         <td>{{ r.displayName }}</td>
         <td>{{ r.branchCode or '—' }}</td>
         <td>{{ r.shiftCode }}</td>
-        <td class="num">{{ r.totalWorkingMin }}</td>
+        <td class="num">{{ '%.1f' | format(r.totalWorkingMin / 60.0) }}</td>
         <td><span class="badge badge-demo">{{ r.punchStatusFlag }}</span></td>
         <td>
           {% if r.dataKind == 'DEMO' %}

@@ -20,6 +20,84 @@ ALL_BRANCHES: tuple[str, ...] = ("CN1", "CN2", "CN3", "CN4")
 ALL_YEARS: tuple[int, ...] = (2025, 2026, 2027)
 ALL_MONTHS: tuple[int, ...] = tuple(range(1, 13))
 
+# Strict ORDER BY allowlists (zero raw SQL interpolation from request params).
+WORKHOURS_SORT: dict[str, str] = {
+    "date": '"attendanceDate"',
+    "code": '"employeeCode"',
+    "name": '"displayName"',
+    "branch": '"branchCode"',
+    "shift": '"shiftCode"',
+    "work": '"totalWorkingMin"',
+    "day": '"dayMin"',
+    "night": '"nightMin"',
+    "ot": '"otMin"',
+    "cong": '"totalManDay"',
+    "status": '"punchStatusFlag"',
+}
+SUMMARY_SORT: dict[str, str] = {
+    "code": '"employeeCode"',
+    "name": '"displayName"',
+    "branch": '"branchCode"',
+    "days": '"workdayCount"',
+    "shifts": '"shiftCount"',
+    "cong": '"totalManDay"',
+    "work": '"totalWorkingMin"',
+    "day": '"dayMin"',
+    "night": '"nightMin"',
+    "ot": '"otMin"',
+    "exc": '"exceptionCount"',
+}
+RISK_SORT: dict[str, str] = {
+    "date": '"attendanceDate"',
+    "code": '"employeeCode"',
+    "name": '"displayName"',
+    "branch": '"branchCode"',
+    "shift": '"shiftCode"',
+    "work": '"totalWorkingMin"',
+    "flag": '"punchStatusFlag"',
+}
+FRAUD_SORT: dict[str, str] = {
+    "score": '"riskScore"',
+    "tier": '"riskTier"',
+    "rclass": '"riskClass"',
+    "date": '"attendanceDate"',
+    "code": '"employeeCode"',
+    "name": '"displayName"',
+    "branch": '"branchCode"',
+    "punches": '"rawPunchCount"',
+    "span": '"rawSpanMin"',
+    "paid": '"paidMin"',
+}
+DIRECTORY_SORT: dict[str, str] = {
+    "code": '"employeeCode"',
+    "name": '"displayName"',
+    "branch": '"branchCode"',
+    "dept": '"deptName"',
+    "title": '"title"',
+}
+
+
+def _resolve_order_by(
+    sort_key: str,
+    sort_dir: str,
+    allowlist: dict[str, str],
+    default_key: str,
+    default_dir: str,
+    tiebreaker: str,
+) -> tuple[str, str, str]:
+    """Return (resolved_key, resolved_dir, safe_sql_order_clause)."""
+    key = sort_key.strip().lower()
+    if key not in allowlist:
+        key = default_key
+        direction = default_dir.upper()
+    else:
+        direction = "ASC" if sort_dir.strip().lower() == "asc" else "DESC"
+    if direction not in ("ASC", "DESC"):
+        direction = "DESC"
+    col_sql = allowlist[key]
+    order_clause = f"{col_sql} {direction}, {tiebreaker}"
+    return key, direction.lower(), order_clause
+
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
@@ -211,8 +289,13 @@ def fetch_daily_attendance_page(
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    sort: str = "date",
+    sort_dir: str = "desc",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    r_sort, r_dir, order_sql = _resolve_order_by(
+        sort, sort_dir, WORKHOURS_SORT, "date", "desc", '"employeeCode" ASC, "shiftCode" ASC'
+    )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
 
@@ -260,7 +343,7 @@ def fetch_daily_attendance_page(
                 "calculatedDate"
             FROM hr."vwDailyAttendance"
             {where_clause}
-            ORDER BY "attendanceDate" DESC, "employeeCode" ASC, "shiftCode" ASC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
             """
         )
@@ -272,7 +355,10 @@ def fetch_daily_attendance_page(
             ).mappings().all()
         ]
 
-    return _build_page_result(rows, total, clamped_page, safe_size)
+    res = _build_page_result(rows, total, clamped_page, safe_size)
+    res["sort"] = r_sort
+    res["dir"] = r_dir
+    return res
 
 
 def fetch_risk_flag_counts(
@@ -309,8 +395,13 @@ def fetch_risk_queue_page(
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    sort: str = "date",
+    sort_dir: str = "desc",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    r_sort, r_dir, order_sql = _resolve_order_by(
+        sort, sort_dir, RISK_SORT, "date", "desc", '"riskRowId" DESC'
+    )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     clean_flags = _clean_str_list(flags, upper=False, max_len=50)
     cleaned_search = search.strip()[:50]
@@ -360,7 +451,7 @@ def fetch_risk_queue_page(
                 "calculatedDate"
             FROM hr."vwRiskQueue"
             {where_clause}
-            ORDER BY "attendanceDate" DESC, "riskRowId" DESC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
             """
         )
@@ -372,7 +463,10 @@ def fetch_risk_queue_page(
             ).mappings().all()
         ]
 
-    return _build_page_result(rows, total, clamped_page, safe_size)
+    res = _build_page_result(rows, total, clamped_page, safe_size)
+    res["sort"] = r_sort
+    res["dir"] = r_dir
+    return res
 
 
 def fetch_adjustments(engine: Engine, limit: int = 100) -> list[dict[str, Any]]:
@@ -401,8 +495,13 @@ def fetch_directory_page(
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    sort: str = "code",
+    sort_dir: str = "asc",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    r_sort, r_dir, order_sql = _resolve_order_by(
+        sort, sort_dir, DIRECTORY_SORT, "code", "asc", '"employeeCode" ASC'
+    )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
 
@@ -437,7 +536,7 @@ def fetch_directory_page(
                 "isActive"
             FROM hr."vwEmployeeDirectory"
             {where_clause}
-            ORDER BY "employeeCode" ASC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
             """
         )
@@ -449,7 +548,10 @@ def fetch_directory_page(
             ).mappings().all()
         ]
 
-    return _build_page_result(rows, total, clamped_page, safe_size)
+    res = _build_page_result(rows, total, clamped_page, safe_size)
+    res["sort"] = r_sort
+    res["dir"] = r_dir
+    return res
 
 
 def fetch_branch_summary(engine: Engine) -> list[dict[str, Any]]:
@@ -483,8 +585,13 @@ def fetch_employee_summary_page(
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    sort: str = "cong",
+    sort_dir: str = "desc",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    r_sort, r_dir, order_sql = _resolve_order_by(
+        sort, sort_dir, SUMMARY_SORT, "cong", "desc", '"employeeCode" ASC'
+    )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
 
@@ -524,7 +631,7 @@ def fetch_employee_summary_page(
                 "latestCalculatedDate"
             FROM hr."vwEmployeeSummary"
             {where_clause}
-            ORDER BY "totalManDay" DESC, "employeeCode" ASC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
             """
         )
@@ -536,7 +643,10 @@ def fetch_employee_summary_page(
             ).mappings().all()
         ]
 
-    return _build_page_result(rows, total, clamped_page, safe_size)
+    res = _build_page_result(rows, total, clamped_page, safe_size)
+    res["sort"] = r_sort
+    res["dir"] = r_dir
+    return res
 
 
 def fetch_fraud_tier_counts(engine: Engine) -> list[dict[str, Any]]:
@@ -570,8 +680,13 @@ def fetch_fraud_signals_page(
     months: Sequence[int] | None = None,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
+    sort: str = "score",
+    sort_dir: str = "desc",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
+    r_sort, r_dir, order_sql = _resolve_order_by(
+        sort, sort_dir, FRAUD_SORT, "score", "desc", '"attendanceDate" DESC, "signalRowId" DESC'
+    )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     clean_tiers = _clean_str_list(tiers, upper=True, max_len=10)
     clean_classes = _clean_str_list(rclasses, upper=True, max_len=20)
@@ -644,7 +759,7 @@ def fetch_fraud_signals_page(
                 "partialCoverage"
             FROM hr."vwFraudSignals"
             {where_clause}
-            ORDER BY "riskScore" DESC, "attendanceDate" DESC, "signalRowId" DESC
+            ORDER BY {order_sql}
             LIMIT :limit OFFSET :offset
             """
         )
@@ -656,7 +771,10 @@ def fetch_fraud_signals_page(
             ).mappings().all()
         ]
 
-    return _build_page_result(rows, total, clamped_page, safe_size)
+    res = _build_page_result(rows, total, clamped_page, safe_size)
+    res["sort"] = r_sort
+    res["dir"] = r_dir
+    return res
 
 
 def fetch_fraud_30d(engine: Engine, limit: int = 30) -> list[dict[str, Any]]:

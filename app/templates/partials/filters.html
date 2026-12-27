@@ -74,3 +74,14 @@
 <button class="sr-only" type="submit">Áp dụng</button>
 <noscript><button class="btn" type="submit">Áp dụng</button></noscript>
 {% endmacro %}
+
+{% macro sort_th(label, key, sort_meta, target='', numeric=False) %}
+{% set m = sort_meta.get(key, {'href': '#', 'hx_url': '', 'aria': 'none', 'arrow': '⇅', 'active': ''}) %}
+<th class="{{ 'num' if numeric else '' }}" aria-sort="{{ m.aria }}">
+  <a class="sort-link {{ 'active' if m.active else '' }}"
+     href="{{ m.href }}"
+     {% if target and m.hx_url %}hx-get="{{ m.hx_url }}" hx-target="{{ target }}"{% endif %}>
+    {{ label }} <span class="sort-arrow">{{ m.arrow }}</span>
+  </a>
+</th>
+{% endmacro %}

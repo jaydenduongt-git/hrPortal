@@ -14,19 +14,37 @@
     <div class="role-pill">{{ user.role_code }} · {{ user.auth_source }}</div>
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
-    <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}">Điều khiển</a>
-    <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}">Cảnh báo</a>
-    {% if user.role_code in ('FOUNDER', 'HR') %}
-      <a href="/fraud" class="{{ 'active' if active_nav == 'fraud' else '' }}">Cần kiểm tra</a>
-    {% endif %}
-    <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}">Tổng hợp</a>
-    <a href="/tong-cong" class="{{ 'active' if active_nav == 'tong_cong' else '' }}">Tổng Công</a>
-    <a href="/detail-by-employee" class="{{ 'active' if active_nav == 'detail_emp' else '' }}">Chi tiết NV</a>
-    <a href="/workhours" class="{{ 'active' if active_nav == 'workhours' else '' }}">Giờ công</a>
-    <a href="/rule-trace" class="{{ 'active' if active_nav == 'rule_trace' else '' }}">Giải trình</a>
-    <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}">Điều chỉnh</a>
-    <a href="/directory" class="{{ 'active' if active_nav == 'directory' else '' }}">Danh bạ</a>
-    <a href="/rules" class="{{ 'active' if active_nav == 'rules' else '' }}">Quy tắc</a>
+    <details class="nav-group">
+      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">Tổng quan ▾</summary>
+      <div class="nav-menu">
+        <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}">Điều khiển</a>
+        <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}">Cảnh báo</a>
+        {% if user.role_code in ('FOUNDER', 'HR') %}
+          <a href="/fraud" class="{{ 'active' if active_nav == 'fraud' else '' }}">Cần kiểm tra</a>
+        {% endif %}
+      </div>
+    </details>
+
+    <details class="nav-group">
+      <summary class="{{ 'active' if active_nav in ('summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">Chấm công ▾</summary>
+      <div class="nav-menu">
+        <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}">Tổng hợp theo NV</a>
+        <a href="/tong-cong" class="{{ 'active' if active_nav == 'tong_cong' else '' }}">Tổng Công (Giờ)</a>
+        <a href="/detail-by-employee" class="{{ 'active' if active_nav == 'detail_emp' else '' }}">Chi tiết theo NV</a>
+        <a href="/workhours" class="{{ 'active' if active_nav == 'workhours' else '' }}">Giờ công hàng ngày</a>
+      </div>
+    </details>
+
+    <details class="nav-group">
+      <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules') else '' }}">Kiểm soát ▾</summary>
+      <div class="nav-menu">
+        <a href="/rule-trace" class="{{ 'active' if active_nav == 'rule_trace' else '' }}">Giải trình quy tắc</a>
+        <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}">Yêu cầu điều chỉnh</a>
+        <a href="/rules" class="{{ 'active' if active_nav == 'rules' else '' }}">Quy tắc nghiệp vụ</a>
+      </div>
+    </details>
+
+    <a href="/directory" class="nav-direct {{ 'active' if active_nav == 'directory' else '' }}">Nhân sự</a>
   </nav>
   <main class="container">
     <div class="banner banner-warn">

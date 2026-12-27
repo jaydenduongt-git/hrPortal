@@ -13,6 +13,7 @@ import psycopg2
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
+from app.db import WORKHOURS_SORT, _resolve_order_by
 from app.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,22 @@ class PortalStaticBoundaryTests(unittest.TestCase):
         digest = hashlib.sha256(HTMX_PATH.read_bytes()).hexdigest()
         self.assertEqual(digest, EXPECTED_HTMX_SHA256)
 
+    def test_sort_allowlist_blocks_sql_injection(self) -> None:
+        key, direction, sql = _resolve_order_by(
+            "date; DROP TABLE hr.\"corePunch\";--",
+            "asc; DELETE",
+            WORKHOURS_SORT,
+            "date",
+            "desc",
+            '"employeeCode" ASC',
+        )
+        self.assertEqual(key, "date")
+        self.assertEqual(direction, "desc")
+        self.assertEqual(sql, '"attendanceDate" DESC, "employeeCode" ASC')
+        k2, d2, sql2 = _resolve_order_by("work", "asc", WORKHOURS_SORT, "date", "desc", '"employeeCode" ASC')
+        self.assertEqual((k2, d2), ("work", "asc"))
+        self.assertEqual(sql2, '"totalWorkingMin" ASC, "employeeCode" ASC')
+
 
 class PortalRouteAndSecurityTests(unittest.TestCase):
     def _build_client(self, settings: Settings) -> TestClient:
@@ -114,6 +131,8 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             "end_idx": 100,
             "has_prev": False,
             "has_next": True,
+            "sort": "date",
+            "dir": "desc",
         }
         empty_pager = {
             "rows": [],
@@ -125,6 +144,8 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             "end_idx": 0,
             "has_prev": False,
             "has_next": False,
+            "sort": "code",
+            "dir": "asc",
         }
         fake_flags = [{"punchStatusFlag": "No Punch", "flagCount": 33}]
         settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="FOUNDER")

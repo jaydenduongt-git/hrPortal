@@ -1,4 +1,4 @@
-{% from "partials/filters.html" import active_filters_strip %}
+{% from "partials/filters.html" import active_filters_strip, sort_th %}
 {{ active_filters_strip(active_filters, clear_url) }}
 <div class="pager-bar">
   <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng cần kiểm tra (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
@@ -20,17 +20,17 @@
   <table>
     <thead>
       <tr>
-        <th class="num">Điểm</th>
-        <th>Mức</th>
-        <th>Phân loại</th>
-        <th>Ngày</th>
-        <th>Mã NV</th>
-        <th>Họ tên</th>
-        <th>CN</th>
+        {{ sort_th('Điểm', 'score', sort_meta, '#fraud-panel', True) }}
+        {{ sort_th('Mức', 'tier', sort_meta, '#fraud-panel') }}
+        {{ sort_th('Phân loại', 'rclass', sort_meta, '#fraud-panel') }}
+        {{ sort_th('Ngày', 'date', sort_meta, '#fraud-panel') }}
+        {{ sort_th('Mã NV', 'code', sort_meta, '#fraud-panel') }}
+        {{ sort_th('Họ tên', 'name', sort_meta, '#fraud-panel') }}
+        {{ sort_th('CN', 'branch', sort_meta, '#fraud-panel') }}
         <th>Ca</th>
-        <th class="num">Quẹt</th>
-        <th class="num">Biên độ (p)</th>
-        <th class="num">Trả (p)</th>
+        {{ sort_th('Quẹt', 'punches', sort_meta, '#fraud-panel', True) }}
+        {{ sort_th('Biên độ (g)', 'span', sort_meta, '#fraud-panel', True) }}
+        {{ sort_th('Trả (g)', 'paid', sort_meta, '#fraud-panel', True) }}
         <th>Tín hiệu cần kiểm tra</th>
       </tr>
     </thead>
@@ -40,14 +40,14 @@
         <td class="num"><strong>{{ r.riskScore }}</strong></td>
         <td><span class="badge {{ 'badge-demo' if r.riskTier in ('HIGH', 'MED') else 'badge-info' }}">{{ r.riskTier }}</span></td>
         <td>{{ r.riskClass }}</td>
-        <td>{{ r.attendanceDate }}</td>
-        <td><a href="/workhours?q={{ r.employeeCode | urlencode }}&date={{ r.attendanceDate }}">{{ r.employeeCode }}</a></td>
+        <td><a class="cell-link" href="/workhours?q={{ r.employeeCode | urlencode }}&start_date={{ r.attendanceDate }}&end_date={{ r.attendanceDate }}">{{ r.attendanceDate }}</a></td>
+        <td><a class="cell-link" href="/detail-by-employee?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a></td>
         <td>{{ r.displayName }}</td>
         <td>{{ r.branchCode }}</td>
         <td>{{ r.shiftCode }}</td>
         <td class="num">{{ r.rawPunchCount }}</td>
-        <td class="num">{{ r.rawSpanMin }}</td>
-        <td class="num">{{ r.paidMin }}</td>
+        <td class="num">{{ '%.1f' | format(r.rawSpanMin / 60.0) }}</td>
+        <td class="num">{{ '%.1f' | format(r.paidMin / 60.0) }}</td>
         <td>{{ r.signalCodes }}</td>
       </tr>
       {% else %}

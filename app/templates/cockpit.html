@@ -66,7 +66,13 @@
         <td class="num">{{ '%.1f' | format(b.dayHours) }}</td>
         <td class="num">{{ '%.1f' | format(b.nightHours) }}</td>
         <td class="num">{{ '%.1f' | format(b.otHours) }}</td>
-        <td class="num">{{ b.exceptionCount }}</td>
+        <td class="num">
+          {% if b.exceptionCount > 0 %}
+            <a class="cell-link" href="/risk?branch={{ b.branchCode | urlencode }}">{{ b.exceptionCount }}</a>
+          {% else %}
+            0
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

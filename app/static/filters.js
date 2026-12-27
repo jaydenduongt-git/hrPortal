@@ -82,8 +82,8 @@
       }
     });
 
-    // Close open dropdowns when clicking outside.
-    document.querySelectorAll("details.multi-dd[open]").forEach(function (dd) {
+    // Close open dropdowns & nav groups when clicking outside.
+    document.querySelectorAll("details.multi-dd[open], details.nav-group[open]").forEach(function (dd) {
       if (!dd.contains(ev.target)) {
         dd.removeAttribute("open");
       }
@@ -95,7 +95,7 @@
       document.querySelectorAll(".ac-slot").forEach(function (slot) {
         slot.innerHTML = "";
       });
-      document.querySelectorAll("details.multi-dd[open]").forEach(function (dd) {
+      document.querySelectorAll("details.multi-dd[open], details.nav-group[open]").forEach(function (dd) {
         dd.removeAttribute("open");
       });
     }
