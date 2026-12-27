@@ -237,6 +237,107 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             self.assertTrue(is_active)
             self.assertEqual(active_id, req_id_1)
 
+    def test_shift_effective_date_bitemporal_and_confirm_rpc(self) -> None:
+        with self.conn.cursor() as cur:
+            # Verify views use effectivePeriod (not sync validPeriod)
+            cur.execute(
+                """
+                SELECT
+                    POSITION('effectivePeriod' IN pg_get_viewdef('hr."vwDailyAttendance"'::regclass, true)) > 0,
+                    POSITION('effectivePeriod' IN pg_get_viewdef('hr."vwFraudSignals"'::regclass, true)) > 0,
+                    has_table_privilege('hr_portal_ro', 'hr."vwShiftEffectiveHistory"', 'SELECT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnConfirmShiftEffectiveDate"(integer,date,varchar,varchar)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True, True))
+
+            # Insert synthetic shift v1 ACTIVE from 2026-01-01 (08:00)
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod"
+                ) VALUES (
+                    'TEST_BITEMP', '08:00', 480, 2,
+                    DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE',
+                    1, REPEAT('a', 64), 'INSERT', tstzrange(NOW() - INTERVAL '10 days', NOW() - INTERVAL '1 second', '[)')
+                )
+                RETURNING "templateId"
+                """
+            )
+            v1_id = cur.fetchone()[0]
+
+            # Insert synthetic shift v2 PENDING_EFFECTIVE_DATE (07:00)
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod"
+                ) VALUES (
+                    'TEST_BITEMP', '07:00', 480, 2,
+                    CURRENT_DATE, NULL, 'PENDING_EFFECTIVE_DATE',
+                    2, REPEAT('b', 64), 'UPDATE', tstzrange(NOW(), NULL, '[)')
+                )
+                RETURNING "templateId"
+                """
+            )
+            v2_id = cur.fetchone()[0]
+
+            # Unauthorized role blocked
+            cur.execute("SAVEPOINT sp_eff_auth")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnConfirmShiftEffectiveDate"(%s, %s, %s, %s)',
+                    (v2_id, "2026-12-15", "ops@ci.pmk", "OPS_PAYROLL"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_eff_auth")
+
+            # LOCKED month blocked
+            cur.execute(
+                'INSERT INTO hr."corePayrollPeriod" ("periodMonth", "periodStatus") '
+                "VALUES ('2026-11-01', 'LOCKED') "
+                'ON CONFLICT ("periodMonth") DO UPDATE SET "periodStatus" = \'LOCKED\''
+            )
+            cur.execute("SAVEPOINT sp_eff_lock")
+            with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
+                cur.execute(
+                    'SELECT * FROM hr."fnConfirmShiftEffectiveDate"(%s, %s, %s, %s)',
+                    (v2_id, "2026-11-15", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_eff_lock")
+
+            # Confirm effectiveFrom = 2026-12-15
+            cur.execute(
+                'SELECT "templateId", "effectiveStatus", "closedTemplateId" '
+                'FROM hr."fnConfirmShiftEffectiveDate"(%s, %s, %s, %s)',
+                (v2_id, "2026-12-15", "hr@ci.pmk", "HR"),
+            )
+            self.assertEqual(cur.fetchone(), (v2_id, "ACTIVE", v1_id))
+
+            # 2026-12-14 -> 08:00 (v1); 2026-12-15 -> 07:00 (v2)
+            cur.execute(
+                """
+                SELECT "startLocal"::TEXT FROM hr."coreShiftTemplate"
+                WHERE "shiftCode" = 'TEST_BITEMP'
+                  AND "effectiveStatus" = 'ACTIVE'
+                  AND "effectivePeriod" @> DATE '2026-12-14'
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], "08:00:00")
+            cur.execute(
+                """
+                SELECT "startLocal"::TEXT FROM hr."coreShiftTemplate"
+                WHERE "shiftCode" = 'TEST_BITEMP'
+                  AND "effectiveStatus" = 'ACTIVE'
+                  AND "effectivePeriod" @> DATE '2026-12-15'
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], "07:00:00")
+
 
 if __name__ == "__main__":
     unittest.main()

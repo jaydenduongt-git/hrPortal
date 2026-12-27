@@ -142,11 +142,11 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                         """
                         INSERT INTO hr."coreShiftTemplate" (
                             "shiftCode", "startLocal", "durationMin", "expectedPunches",
-                            "isNightEligible", "effectiveFrom", "isCurrent",
+                            "isNightEligible", "effectiveFrom", "effectivePeriod", "effectiveStatus", "isCurrent",
                             "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
                         ) VALUES (
                             :shiftCode, :startLocal, :durationMin, :expectedPunches,
-                            :isNightEligible, CURRENT_DATE, TRUE,
+                            :isNightEligible, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE', TRUE,
                             1, :rowHash, 'INSERT', tstzrange(:now_ts, NULL, '[)'), :syncRunId
                         )
                         """
@@ -180,11 +180,11 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                         """
                         INSERT INTO hr."coreShiftTemplate" (
                             "shiftCode", "startLocal", "durationMin", "expectedPunches",
-                            "isNightEligible", "effectiveFrom", "isCurrent",
+                            "isNightEligible", "effectiveFrom", "effectivePeriod", "effectiveStatus", "isCurrent",
                             "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
                         ) VALUES (
                             :shiftCode, :startLocal, :durationMin, :expectedPunches,
-                            :isNightEligible, CURRENT_DATE, TRUE,
+                            :isNightEligible, CURRENT_DATE, NULL, 'PENDING_EFFECTIVE_DATE', TRUE,
                             :ver, :rowHash, :ctype,
                             tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
                         )

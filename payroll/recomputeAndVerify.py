@@ -86,7 +86,8 @@ def recompute_and_compare(
             FROM hr."coreShiftTemplate" t
             WHERE REPLACE(UPPER(BTRIM(p."shiftCode")), 'Đ', 'D')
                 = REPLACE(UPPER(BTRIM(t."shiftCode")), 'Đ', 'D')
-              AND upper_inf(t."validPeriod")
+              AND t."effectiveStatus" = 'ACTIVE'
+              AND t."effectivePeriod" @> p."attendanceDate"
             ORDER BY t."versionNo" DESC
             LIMIT 1
         ) st ON TRUE
