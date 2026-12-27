@@ -2888,7 +2888,7 @@ def search_schedule_employee_aliases(
                 if st is not None and (match_tier is None or st < match_tier):
                     match_tier = st
 
-        if is_sel or match_tier is not None:
+        if (not needle and is_sel) or match_tier is not None:
             item = {
                 "employeeId": eid,
                 "employeeCode": code,
@@ -2898,7 +2898,7 @@ def search_schedule_employee_aliases(
                 "isPreferredDisplay": best_pref,
                 "branchCode": home_branch or "?",
                 "nickNameCount": int(emp.get("nickNameCount") or 1),
-                "isSelected": is_sel,
+                "isSelected": is_sel and (not needle or match_tier is not None),
             }
             sort_key = (
                 0 if is_sel else 1,

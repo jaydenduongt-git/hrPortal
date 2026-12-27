@@ -25,10 +25,11 @@
          aria-controls="{{ picker_id }}-results"
          aria-label="Tìm nhân viên theo tên, alias hoặc mã nhân viên"
          hx-get="/partials/lich/employees/search"
-         hx-trigger="input changed delay:120ms, search"
-         hx-include="closest form"
+         hx-trigger="input changed delay:100ms, search"
+         hx-include="closest form [name='picker_id'], closest form [name='field_name'], closest form [name='branch_code'], closest form [name='attendance_date']"
          hx-sync="this:replace"
          hx-target="#{{ picker_id }}-results"
+         hx-swap="innerHTML"
          {% if not writes_enabled %}disabled{% endif %}>
   <div id="{{ picker_id }}-results">
     {% include "partials/schedule_employee_results.html" %}
