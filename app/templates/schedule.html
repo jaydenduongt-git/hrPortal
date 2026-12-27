@@ -201,7 +201,19 @@
   <h2>Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</h2>
   <form method="post" action="/api/schedule/generate" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Mã mẫu xoay<br><input type="text" name="pattern_code" placeholder="BVB_XLDH_6" required></label>
+    <label>Mã mẫu xoay (Nguyên Tắc)<br>
+      {% if rotation_patterns %}
+        <select name="pattern_code" required>
+          {% for p in rotation_patterns %}
+            <option value="{{ p.patternCode }}"{% if p.branchCode == matrix.activeBranch %} selected{% endif %}>
+              {{ p.patternCode }} · {{ p.branchCode }} {{ p.deptCode }} ({{ p.cycleWeeks }} tuần, {{ p.groupSize }} vị trí)
+            </option>
+          {% endfor %}
+        </select>
+      {% else %}
+        <input type="text" name="pattern_code" placeholder="CN1_KH_3" required>
+      {% endif %}
+    </label>
     <label>Thứ Hai gốc<br><input type="date" name="anchor_monday" value="2026-12-28" required></label>
     <label>Bắt đầu chu kỳ<br><input type="date" name="cycle_start" value="2026-12-28" required></label>
     <label>Số ngày (7–84)<br><input type="number" name="horizon_days" value="84" min="7" max="84" required></label>

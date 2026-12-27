@@ -2199,6 +2199,28 @@ def fetch_shift_template_options(
     ]
 
 
+def fetch_rotation_pattern_options(engine: Engine) -> list[dict[str, Any]]:
+    """Read-only list of seeded Nguyên Tắc rotation patterns for /lich generator dropdown."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT
+                    "patternCode",
+                    "branchCode",
+                    "deptCode",
+                    "groupSize",
+                    "cycleWeeks",
+                    "effectiveFrom",
+                    "ruleCount"
+                FROM hr."vwRotationPatternOptions"
+                ORDER BY "branchCode" ASC, "patternCode" ASC
+                """
+            )
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def fetch_schedule_matrix(
     engine: Engine,
     *,

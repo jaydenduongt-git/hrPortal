@@ -1082,6 +1082,18 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertFalse(cur.fetchone()[0])
 
+    def test_rotation_pattern_options_view_grant(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwRotationPatternOptions"', 'SELECT')
+                """
+            )
+            self.assertTrue(cur.fetchone()[0])
+            cur.execute('SELECT * FROM hr."vwRotationPatternOptions" LIMIT 5')
+            cur.fetchall()
+
 
 if __name__ == "__main__":
     unittest.main()
