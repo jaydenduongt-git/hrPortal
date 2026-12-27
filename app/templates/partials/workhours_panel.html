@@ -3,6 +3,7 @@
 <div class="pager-bar">
   <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
   <div class="pager-actions">
+    {% if export_url %}<a class="btn" href="{{ export_url }}">↓ Xuất CSV</a>{% endif %}
     {% if pager.has_prev %}
       <a class="btn" href="{{ prev_url }}" hx-get="{{ prev_hx_url }}" hx-target="#workhours-panel">‹ Trước</a>
     {% else %}

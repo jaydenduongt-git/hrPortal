@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -9,7 +12,7 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.engine import Engine
@@ -50,6 +53,52 @@ from app.db import (
 APP_DIR = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(APP_DIR / "templates"))
 TEMPLATES.env.autoescape = True
+logger = logging.getLogger("hrportal")
+MAX_EXPORT_ROWS = 5000
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
+def sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize CSV formula injection on string cells ONLY (keeps numeric values numeric)."""
+    if value is None:
+        return ""
+    if isinstance(value, (int, float)):
+        return value
+    text_val = str(value)
+    stripped = text_val.lstrip(" ")
+    if stripped and (stripped[0] in FORMULA_PREFIXES or text_val[0] in FORMULA_PREFIXES):
+        return "'" + text_val
+    return text_val
+
+
+def _csv_response(filename: str, headers: list[str], rows: list[list[Any]], *, grid: str, role: str) -> StreamingResponse:
+    """Stream Excel-safe UTF-8-BOM CSV with formula neutralization & audit log (zero PII logged)."""
+    logger.info("csv_export grid=%s role=%s rows=%d", grid, role, len(rows))
+
+    def _gen():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        buf.write("\ufeff")
+        writer.writerow(headers)
+        yield buf.getvalue()
+        buf.seek(0)
+        buf.truncate(0)
+        for row in rows:
+            writer.writerow([sanitize_csv_cell(c) for c in row])
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate(0)
+
+    safe_name = "".join(ch for ch in filename if ch.isalnum() or ch in ("-", "_", "."))
+    return StreamingResponse(
+        _gen(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 CSP_POLICY = (
     "default-src 'self'; "
@@ -355,6 +404,7 @@ def create_app() -> FastAPI:
             "active_filters": _build_active_filters("/workhours", filters),
             "clear_url": "/workhours",
             "return_to": sanitize_return_to(return_to),
+            "export_url": _query_url("/export/workhours", **page_filters),
             "prev_url": _query_url("/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
             "next_url": _query_url("/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -414,6 +464,7 @@ def create_app() -> FastAPI:
                 "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/workhours", filters),
                 "clear_url": "/workhours",
+                "export_url": _query_url("/export/workhours", **page_filters),
                 "prev_url": _query_url("/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/workhours", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -548,6 +599,7 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/risk", filters),
                 "clear_url": "/risk",
+                "export_url": _query_url("/export/risk", **page_filters),
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -609,6 +661,7 @@ def create_app() -> FastAPI:
                 "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/risk", filters),
                 "clear_url": "/risk",
+                "export_url": _query_url("/export/risk", **page_filters),
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -678,6 +731,7 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/directory", filters),
                 "clear_url": "/directory",
+                "export_url": _query_url("/export/directory", **page_filters),
                 "prev_url": _query_url("/directory", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/directory", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
@@ -724,6 +778,7 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/summary", filters),
                 "clear_url": "/summary",
+                "export_url": _query_url("/export/summary", **page_filters),
                 "prev_url": _query_url("/summary", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/summary", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
             },
@@ -806,6 +861,7 @@ def create_app() -> FastAPI:
                 "q": q,
                 "active_filters": _build_active_filters("/fraud", filters),
                 "clear_url": "/fraud",
+                "export_url": _query_url("/export/fraud", **page_filters),
                 "prev_url": _query_url("/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -870,6 +926,7 @@ def create_app() -> FastAPI:
                 "sort_meta": sort_meta,
                 "active_filters": _build_active_filters("/fraud", filters),
                 "clear_url": "/fraud",
+                "export_url": _query_url("/export/fraud", **page_filters),
                 "prev_url": _query_url("/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/fraud", page=pager["page"] + 1, **page_filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **page_filters) if pager["has_prev"] else "",
@@ -940,6 +997,7 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "active_filters": _build_active_filters("/tong-cong", filters),
                 "clear_url": "/tong-cong",
+                "export_url": _query_url("/export/tong-cong", year=year, month=month, branch=branch, q=q, include_demo=include_demo or None),
             },
         )
 
@@ -1124,6 +1182,196 @@ def create_app() -> FastAPI:
         )
         resp.headers["HX-Push-Url"] = current_url
         return resp
+
+    @application.get("/export/workhours")
+    def export_workhours(
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        include_demo: bool = Query(default=False),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        rows_data: list[dict[str, Any]] = []
+        page_num = 1
+        while len(rows_data) < MAX_EXPORT_ROWS:
+            batch = fetch_daily_attendance_page(
+                engine, branches=branch, search=q, start_date=start_date, end_date=end_date,
+                years=year, months=month, include_demo=include_demo, page=page_num, page_size=200,
+                sort=sort, sort_dir=dir,
+            )
+            rows_data.extend(batch["rows"])
+            if not batch["has_next"]:
+                break
+            page_num += 1
+        rows_data = rows_data[:MAX_EXPORT_ROWS]
+        headers = ["Ngày", "Mã NV", "Họ tên", "Chi nhánh", "Ca", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Công", "Trạng thái"]
+        csv_rows = [
+            [
+                r["attendanceDate"], r["employeeCode"], r["displayName"], r["branchCode"] or "",
+                r["shiftCode"], round(r["totalWorkingMin"] / 60.0, 1), round(r["dayMin"] / 60.0, 1),
+                round(r["nightMin"] / 60.0, 1), round(r["otMin"] / 60.0, 1),
+                round(float(r["totalManDay"]), 2), r["punchStatusFlag"] or "",
+            ]
+            for r in rows_data
+        ]
+        return _csv_response("pmk_gio_cong.csv", headers, csv_rows, grid="workhours", role=user.role_code)
+
+    @application.get("/export/summary")
+    def export_summary(
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        sort: str = Query(default="cong", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        batch = fetch_employee_summary_page(
+            engine, branches=branch, search=q, include_demo=include_demo, page=1, page_size=200,
+            sort=sort, sort_dir=dir,
+        )
+        headers = ["Mã NV", "Họ tên", "Chi nhánh", "Ngày", "Ca", "Tổng Công", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Ngoại lệ"]
+        csv_rows = [
+            [
+                r["employeeCode"], r["displayName"], r["branchCode"], r["workdayCount"], r["shiftCount"],
+                round(float(r["totalManDay"]), 2), round(r["totalWorkingMin"] / 60.0, 1),
+                round(r["dayMin"] / 60.0, 1), round(r["nightMin"] / 60.0, 1),
+                round(r["otMin"] / 60.0, 1), r["exceptionCount"],
+            ]
+            for r in batch["rows"]
+        ]
+        return _csv_response("pmk_tong_hop_nv.csv", headers, csv_rows, grid="summary", role=user.role_code)
+
+    @application.get("/export/risk")
+    def export_risk(
+        branch: list[str] = Query(default=[]),
+        flag: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        include_demo: bool = Query(default=False),
+        sort: str = Query(default="date", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        rows_data: list[dict[str, Any]] = []
+        page_num = 1
+        while len(rows_data) < MAX_EXPORT_ROWS:
+            batch = fetch_risk_queue_page(
+                engine, branches=branch, flags=flag, search=q, start_date=start_date, end_date=end_date,
+                years=year, months=month, include_demo=include_demo, page=page_num, page_size=200,
+                sort=sort, sort_dir=dir,
+            )
+            rows_data.extend(batch["rows"])
+            if not batch["has_next"]:
+                break
+            page_num += 1
+        rows_data = rows_data[:MAX_EXPORT_ROWS]
+        headers = ["Ngày", "Mã NV", "Họ tên", "Chi nhánh", "Ca", "Giờ", "Cờ cảnh báo", "Nguồn"]
+        csv_rows = [
+            [
+                r["attendanceDate"], r["employeeCode"], r["displayName"], r["branchCode"] or "",
+                r["shiftCode"], round(r["totalWorkingMin"] / 60.0, 1), r["punchStatusFlag"], r["dataKind"],
+            ]
+            for r in rows_data
+        ]
+        return _csv_response("pmk_canh_bao.csv", headers, csv_rows, grid="risk", role=user.role_code)
+
+    @application.get("/export/fraud")
+    def export_fraud(
+        branch: list[str] = Query(default=[]),
+        tier: list[str] = Query(default=[]),
+        rclass: list[str] = Query(default=[]),
+        signal: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        start_date: str = Query(default="", max_length=10),
+        end_date: str = Query(default="", max_length=10),
+        year: list[int] = Query(default=[]),
+        month: list[int] = Query(default=[]),
+        sort: str = Query(default="score", max_length=20),
+        dir: str = Query(default="desc", max_length=10),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        rows_data: list[dict[str, Any]] = []
+        page_num = 1
+        while len(rows_data) < MAX_EXPORT_ROWS:
+            batch = fetch_fraud_signals_page(
+                engine, branches=branch, tiers=tier, rclasses=rclass, signals=signal, search=q,
+                start_date=start_date, end_date=end_date, years=year, months=month,
+                page=page_num, page_size=200, sort=sort, sort_dir=dir,
+            )
+            rows_data.extend(batch["rows"])
+            if not batch["has_next"]:
+                break
+            page_num += 1
+        rows_data = rows_data[:MAX_EXPORT_ROWS]
+        headers = ["Điểm", "Mức", "Phân loại", "Ngày", "Mã NV", "Họ tên", "Chi nhánh", "Ca", "Quẹt", "Biên độ (Giờ)", "Trả (Giờ)", "Tín hiệu"]
+        csv_rows = [
+            [
+                r["riskScore"], r["riskTier"], r["riskClass"], r["attendanceDate"], r["employeeCode"],
+                r["displayName"], r["branchCode"], r["shiftCode"], r["rawPunchCount"],
+                round(r["rawSpanMin"] / 60.0, 1), round(r["paidMin"] / 60.0, 1), r["signalCodes"],
+            ]
+            for r in rows_data
+        ]
+        return _csv_response("pmk_can_kiem_tra.csv", headers, csv_rows, grid="fraud", role=user.role_code)
+
+    @application.get("/export/directory")
+    def export_directory(
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        sort: str = Query(default="code", max_length=20),
+        dir: str = Query(default="asc", max_length=10),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        batch = fetch_directory_page(
+            engine, branches=branch, search=q, include_demo=include_demo, page=1, page_size=200,
+            sort=sort, sort_dir=dir,
+        )
+        headers = ["Mã NV", "Họ tên", "Chi nhánh", "Phòng ban", "Chức vụ", "Hoạt động"]
+        csv_rows = [
+            [r["employeeCode"], r["displayName"], r["branchCode"] or "", r["deptName"] or "", r["title"] or "", r["isActive"]]
+            for r in batch["rows"]
+        ]
+        return _csv_response("pmk_danh_ba.csv", headers, csv_rows, grid="directory", role=user.role_code)
+
+    @application.get("/export/tong-cong")
+    def export_tong_cong(
+        year: int = Query(default=2026, ge=2020, le=2100),
+        month: int = Query(default=12, ge=1, le=12),
+        branch: list[str] = Query(default=[]),
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        matrix = fetch_tong_cong_matrix(
+            engine, year=year, month=month, branches=branch, search=q, include_demo=include_demo,
+        )
+        headers = ["Mã NV", "Họ tên", "Chi nhánh"] + [f"Ngày {d}" for d in matrix["days"]] + ["Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Công"]
+        csv_rows: list[list[Any]] = []
+        for grp in matrix["groups"]:
+            for e in grp["employees"]:
+                day_vals = [round(e["dailyHours"][d], 1) if e["dailyHours"].get(d, 0) > 0 else "" for d in matrix["days"]]
+                csv_rows.append(
+                    [e["employeeCode"], e["displayName"], e["branchCode"]]
+                    + day_vals
+                    + [round(e["totalHours"], 1), round(e["dayHours"], 1), round(e["nightHours"], 1), round(e["otHours"], 1), round(e["totalManDay"], 2)]
+                )
+        fname = f"pmk_tong_cong_{year}_{month:02d}.csv"
+        return _csv_response(fname, headers, csv_rows, grid="tong_cong", role=user.role_code)
 
     @application.get("/rules", response_class=HTMLResponse)
     def business_rules(

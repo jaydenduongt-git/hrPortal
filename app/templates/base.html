@@ -9,6 +9,7 @@
   <script src="/static/filters.js" defer></script>
 </head>
 <body hx-history="false">
+  <div class="app-header">
   <header class="topbar">
     <div class="brand">PMK Foods · Cổng Nhân Sự (Chỉ đọc)</div>
     <div class="role-pill">{{ user.role_code }} · {{ user.auth_source }}</div>
@@ -47,6 +48,7 @@
 
     <a href="/directory" class="nav-direct {{ 'active' if active_nav == 'directory' else '' }}">Nhân sự</a>
   </nav>
+  </div>
   <main class="container">
     <div class="banner banner-warn">
       Môi trường nội bộ Tuần 3 · <strong>Chỉ đọc (hr."vw*")</strong> · Không có dữ liệu PII nhạy cảm.

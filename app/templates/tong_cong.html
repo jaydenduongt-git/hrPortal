@@ -30,6 +30,9 @@
 
 <div class="pager-bar">
   <span>Tổng: <strong>{{ matrix.grandTotal.employees }}</strong> nhân viên · <strong>{{ '%.1f' | format(matrix.grandTotal.totalHours) }}</strong> giờ làm · <strong>{{ '%.1f' | format(matrix.grandTotal.otHours) }}</strong> giờ OT · <strong>{{ '%.2f' | format(matrix.grandTotal.totalManDay) }}</strong> công</span>
+  <div class="pager-actions">
+    {% if export_url %}<a class="btn" href="{{ export_url }}">↓ Xuất CSV</a>{% endif %}
+  </div>
 </div>
 
 <div class="table-wrap">

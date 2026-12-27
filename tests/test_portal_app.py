@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
 from app.db import WORKHOURS_SORT, _resolve_order_by, parse_open_paths
-from app.main import create_app, sanitize_return_to
+from app.main import create_app, sanitize_csv_cell, sanitize_return_to
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "app"
@@ -97,6 +97,18 @@ class PortalStaticBoundaryTests(unittest.TestCase):
         parsed = parse_open_paths(raw)
         self.assertEqual(len(parsed), 20)
         self.assertFalse(any(p.count("/") >= 3 for p in parsed))
+
+    def test_csv_formula_neutralization_preserves_numbers(self) -> None:
+        self.assertEqual(sanitize_csv_cell("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0")
+        self.assertEqual(sanitize_csv_cell("  +1+1"), "'  +1+1")
+        self.assertEqual(sanitize_csv_cell("-formula"), "'-formula")
+        self.assertEqual(sanitize_csv_cell("@SUM(A1)"), "'@SUM(A1)")
+        self.assertEqual(sanitize_csv_cell("\tbad"), "'\tbad")
+        self.assertEqual(sanitize_csv_cell("\n=1"), "'\n=1")
+        self.assertEqual(sanitize_csv_cell(-1.5), -1.5)
+        self.assertEqual(sanitize_csv_cell(42), 42)
+        self.assertEqual(sanitize_csv_cell(None), "")
+        self.assertEqual(sanitize_csv_cell("Nguyễn Văn A"), "Nguyễn Văn A")
 
 
 class PortalRouteAndSecurityTests(unittest.TestCase):
@@ -216,13 +228,13 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         client = self._build_client(settings)
         # Client attempts to spoof FOUNDER via headers — must be ignored!
         spoof = {"X-User-Email": "admin@pmk.vn", "X-Dev-Role": "FOUNDER"}
-        for path in ("/", "/explorer", "/partials/explorer", "/summary", "/tong-cong", "/detail-by-employee", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
+        for path in ("/", "/explorer", "/partials/explorer", "/summary", "/tong-cong", "/detail-by-employee", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options", "/export/summary", "/export/risk", "/export/fraud", "/export/directory", "/export/tong-cong"):
             resp = client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for EMPLOYEE on {path}")
 
         ops_settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="OPS_PAYROLL")
         ops_client = self._build_client(ops_settings)
-        for path in ("/fraud", "/partials/fraud"):
+        for path in ("/fraud", "/partials/fraud", "/export/fraud"):
             resp = ops_client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for OPS_PAYROLL on {path}")
 
