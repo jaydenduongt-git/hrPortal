@@ -250,7 +250,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             patch("app.main.fetch_fraud_tier_counts", return_value=[]),
             patch("app.main.fetch_fraud_30d", return_value=[]),
             patch("app.main.fetch_risk_queue_page", return_value=empty_pager),
-            patch("app.main.fetch_risk_tier_counts", return_value={"ATTENTION": 152, "ESCALATION": 530, "GOOD": 807}),
+            patch("app.main.fetch_risk_tier_counts", return_value={"ATTENTION": 152, "ESCALATION": 0, "GOOD": 1337}),
             patch("app.main.fetch_risk_flag_counts", return_value=fake_flags),
             patch("app.main.fetch_adjustments", return_value=[]),
             patch("app.main.fetch_adjustment_history", return_value=[]),

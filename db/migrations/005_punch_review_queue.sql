@@ -21,11 +21,13 @@ WITH DayWorst AS (
     GROUP BY p."employeeId", p."attendanceDate"
 ),
 DayFraud AS (
+    -- Only MED/HIGH (riskScore >= 30) escalate otherwise BRD-passing shifts out of GOOD.
+    -- All LOW signals (e.g. lone CO_PUNCH_PAIR score 20 from coworkers queuing) stay intact in /fraud & vwFraudSignals.
     SELECT DISTINCT
         f."employeeCode",
         f."attendanceDate"
     FROM hr."vwFraudSignals" f
-    WHERE f."riskClass" IN ('FRAUD_REVIEW', 'POLICY_REVIEW')
+    WHERE f."riskTier" IN ('MED', 'HIGH')
 ),
 PendingAdj AS (
     SELECT DISTINCT
@@ -159,9 +161,10 @@ DECLARE
     v_now            TIMESTAMPTZ := clock_timestamp();
     v_shift_codes    TEXT;
     v_raw_count      INTEGER;
-    v_has_no_punch   BOOLEAN := FALSE;
-    v_has_fraud_sig  BOOLEAN := FALSE;
-    v_day_tier       VARCHAR(20) := 'ATTENTION';
+    v_has_no_punch      BOOLEAN := FALSE;
+    v_has_any_fraud_sig BOOLEAN := FALSE;
+    v_has_med_high_sig  BOOLEAN := FALSE;
+    v_day_tier          VARCHAR(20) := 'ATTENTION';
     v_delta_min      NUMERIC;
     v_close_gap      BOOLEAN := FALSE;
 BEGIN
@@ -248,14 +251,15 @@ BEGIN
         v_day_tier := 'ATTENTION';
     END IF;
 
-    SELECT EXISTS (
-        SELECT 1 FROM hr."vwFraudSignals" f
-        WHERE f."employeeCode" = p_employee_code
-          AND f."attendanceDate" = p_attendance_date
-          AND f."riskClass" IN ('FRAUD_REVIEW', 'POLICY_REVIEW')
-    ) INTO v_has_fraud_sig;
+    SELECT
+        COALESCE(BOOL_OR(f."riskClass" IN ('FRAUD_REVIEW', 'POLICY_REVIEW')), FALSE),
+        COALESCE(BOOL_OR(f."riskTier" IN ('MED', 'HIGH')), FALSE)
+    INTO v_has_any_fraud_sig, v_has_med_high_sig
+    FROM hr."vwFraudSignals" f
+    WHERE f."employeeCode" = p_employee_code
+      AND f."attendanceDate" = p_attendance_date;
 
-    IF v_day_tier = 'GOOD' AND v_has_fraud_sig THEN
+    IF v_day_tier = 'GOOD' AND v_has_med_high_sig THEN
         v_day_tier := 'ESCALATION';
     END IF;
 
@@ -336,7 +340,8 @@ BEGIN
         v_violations := ARRAY_APPEND(v_violations, 'TX_FLOOR_600M_TRIGGER');
     END IF;
 
-    IF p_action_code IN ('SUPPRESS', 'RETIME') AND v_has_fraud_sig THEN
+    -- Keep FOUNDER review for SUPPRESS/RETIME on ANY fraud-signal day (incl. lone CO_PUNCH_PAIR) to prevent buddy-punch cover-up.
+    IF p_action_code IN ('SUPPRESS', 'RETIME') AND v_has_any_fraud_sig THEN
         v_violations := ARRAY_APPEND(v_violations, 'FRAUD_SIGNAL_DAY');
     END IF;
 
