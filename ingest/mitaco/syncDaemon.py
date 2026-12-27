@@ -28,7 +28,12 @@ from sqlalchemy import create_engine, text
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
-from ingest.mitaco.reader import WatermarkStore, load_mita_engine, sync_punches  # noqa: E402
+from ingest.mitaco.reader import (  # noqa: E402
+    WatermarkStore,
+    load_mita_engine,
+    sync_punches,
+    sync_punches_since_id,
+)
 from ingest.mitaco.syncEmployeePayroll import sync_employees_and_payroll  # noqa: E402
 from ingest.mitaco.syncShiftTemplates import fetch_mita_shifts, sync_shifts_to_pg  # noqa: E402
 
@@ -36,7 +41,220 @@ VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 LOCK_KEY = "hr_mita_sync_daemon"
 NOTIFY_CHANNEL = "mitaSync"
 DEFAULT_STATE_DB = Path(__file__).resolve().parent / ".state.db"
+DEFAULT_RECONCILE_DAYS = 45
 logger = logging.getLogger("hrportal.syncDaemon")
+
+
+def classify_day_status(
+    mita_count: int,
+    mita_metric: int,
+    pg_count: int,
+    pg_metric: int,
+) -> str:
+    """Deterministic per-day reconciliation status (same rules for punches & payroll)."""
+    if mita_count == 0 and pg_count == 0:
+        return "NO_MITA_DATA"
+    if mita_count > 0 and pg_count == 0:
+        return "MISSING"
+    if mita_count == 0 and pg_count > 0:
+        return "SOURCE_DELETED"
+    if pg_count < mita_count:
+        return "PARTIAL"
+    if pg_count > mita_count:
+        return "SOURCE_DELETED"
+    if mita_metric != pg_metric:
+        return "CHANGED"
+    return "MATCHED"
+
+
+def default_reconcile_window(
+    today: datetime.date | None = None,
+    days: int = DEFAULT_RECONCILE_DAYS,
+) -> tuple[datetime.date, datetime.date]:
+    ref = today or datetime.datetime.now(VN_TZ).date()
+    return ref - datetime.timedelta(days=max(1, int(days)) - 1), ref + datetime.timedelta(days=1)
+
+
+def build_day_probe_queries() -> dict[str, str]:
+    """Read-only per-day aggregate queries on MITACOSQL (SUM(ID) / SUM(minutes), no BINARY_CHECKSUM)."""
+    return {
+        "dbo.CheckInOut": (
+            "SELECT CAST(GioCham AS DATE) AS attendanceDate, "
+            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
+            "CAST(ISNULL(SUM(CAST(ID AS BIGINT)), 0) AS BIGINT) AS metricValue, "
+            "CAST(MAX(ID) AS BIGINT) AS maxId "
+            "FROM dbo.CheckInOut "
+            "WHERE GioCham >= :start_date AND GioCham < :end_date "
+            "GROUP BY CAST(GioCham AS DATE)"
+        ),
+        "dbo.tbl_AttendancePayrollFinal": (
+            "SELECT CAST(attendanceDate AS DATE) AS attendanceDate, "
+            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
+            "CAST(ISNULL(SUM(CAST(ISNULL(totalWorkingMinutesAdj, 0) AS BIGINT)), 0) AS BIGINT) AS metricValue, "
+            "CAST(NULL AS BIGINT) AS maxId "
+            "FROM dbo.tbl_AttendancePayrollFinal "
+            "WHERE attendanceDate >= :start_date AND attendanceDate < :end_date "
+            "GROUP BY CAST(attendanceDate AS DATE)"
+        ),
+    }
+
+
+def _fetch_pg_daily_aggregates(
+    pg_eng,
+    start_date: datetime.date,
+    end_date: datetime.date,
+) -> dict[str, dict[datetime.date, dict[str, int | None]]]:
+    punch_sql = text(
+        """
+        SELECT
+            ("punchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE AS "attendanceDate",
+            COUNT(*)::BIGINT AS "rowCount",
+            COALESCE(SUM(COALESCE("sourceRowId", 0)), 0)::BIGINT AS "metricValue",
+            MAX("sourceRowId")::BIGINT AS "maxId"
+        FROM hr."corePunch"
+        WHERE "punchSource" = 'MITA'
+          AND "deviceEmployeeCode" NOT LIKE '900%'
+          AND ("punchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE >= :start_date
+          AND ("punchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE < :end_date
+        GROUP BY 1
+        """
+    )
+    payroll_sql = text(
+        """
+        SELECT
+            p."attendanceDate" AS "attendanceDate",
+            COUNT(*)::BIGINT AS "rowCount",
+            COALESCE(SUM(p."totalWorkingMin"), 0)::BIGINT AS "metricValue",
+            NULL::BIGINT AS "maxId"
+        FROM hr."corePayrollFinal" p
+        JOIN hr."coreEmployee" e
+          ON e."employeeId" = p."employeeId" AND e."isCurrent" = TRUE
+        WHERE p."isCurrent" = TRUE
+          AND e."employeeCode" NOT LIKE 'DEMO%'
+          AND p."attendanceDate" >= :start_date
+          AND p."attendanceDate" < :end_date
+        GROUP BY 1
+        """
+    )
+    params = {"start_date": start_date, "end_date": end_date}
+    with pg_eng.connect() as conn:
+        punch_rows = conn.execute(punch_sql, params).mappings().all()
+        payroll_rows = conn.execute(payroll_sql, params).mappings().all()
+    return {
+        "dbo.CheckInOut": {
+            r["attendanceDate"]: {
+                "rowCount": int(r["rowCount"] or 0),
+                "metricValue": int(r["metricValue"] or 0),
+                "maxId": int(r["maxId"]) if r["maxId"] is not None else None,
+            }
+            for r in punch_rows
+        },
+        "dbo.tbl_AttendancePayrollFinal": {
+            r["attendanceDate"]: {
+                "rowCount": int(r["rowCount"] or 0),
+                "metricValue": int(r["metricValue"] or 0),
+                "maxId": None,
+            }
+            for r in payroll_rows
+        },
+    }
+
+
+def _reconcile_and_save_days(
+    pg_eng,
+    start_date: datetime.date,
+    end_date: datetime.date,
+    *,
+    mark_synced_dates: set[tuple[str, datetime.date]] | None = None,
+) -> list[dict[str, Any]]:
+    """Compare MITACOSQL vs PG per day (VN calendar) and upsert hr.\"coreMitaDayReconciliation\"."""
+    mita_eng = load_mita_engine()
+    queries = build_day_probe_queries()
+    params = {"start_date": start_date, "end_date": end_date}
+    mita_agg: dict[str, dict[datetime.date, dict[str, int | None]]] = {}
+    with mita_eng.connect() as conn:
+        for tbl, sql_str in queries.items():
+            rows = conn.execute(text(sql_str), params).mappings().all()
+            mita_agg[tbl] = {
+                r["attendanceDate"]: {
+                    "rowCount": int(r["rowCount"] or 0),
+                    "metricValue": int(r["metricValue"] or 0),
+                    "maxId": int(r["maxId"]) if r["maxId"] is not None else None,
+                }
+                for r in rows
+            }
+
+    pg_agg = _fetch_pg_daily_aggregates(pg_eng, start_date, end_date)
+    synced_set = mark_synced_dates or set()
+    records: list[dict[str, Any]] = []
+    cur_d = start_date
+    while cur_d < end_date:
+        for tbl in ("dbo.CheckInOut", "dbo.tbl_AttendancePayrollFinal"):
+            m = mita_agg[tbl].get(cur_d, {"rowCount": 0, "metricValue": 0, "maxId": None})
+            p = pg_agg[tbl].get(cur_d, {"rowCount": 0, "metricValue": 0, "maxId": None})
+            status_code = classify_day_status(
+                int(m["rowCount"] or 0),
+                int(m["metricValue"] or 0),
+                int(p["rowCount"] or 0),
+                int(p["metricValue"] or 0),
+            )
+            records.append(
+                {
+                    "sourceTable": tbl,
+                    "attendanceDate": cur_d,
+                    "mitaRowCount": int(m["rowCount"] or 0),
+                    "pgRowCount": int(p["rowCount"] or 0),
+                    "mitaMetric": int(m["metricValue"] or 0),
+                    "pgMetric": int(p["metricValue"] or 0),
+                    "mitaMaxId": m["maxId"],
+                    "pgMaxId": p["maxId"],
+                    "statusCode": status_code,
+                    "didSync": (tbl, cur_d) in synced_set,
+                }
+            )
+        cur_d += datetime.timedelta(days=1)
+
+    upsert_sql = text(
+        """
+        INSERT INTO hr."coreMitaDayReconciliation" (
+            "sourceTable", "attendanceDate", "mitaRowCount", "pgRowCount",
+            "mitaMetric", "pgMetric", "mitaMaxId", "pgMaxId",
+            "statusCode", "prevStatusCode", "prevChangedDate", "checkedDate", "lastSyncedDate"
+        )
+        VALUES (
+            :sourceTable, :attendanceDate, :mitaRowCount, :pgRowCount,
+            :mitaMetric, :pgMetric, :mitaMaxId, :pgMaxId,
+            :statusCode, NULL, NULL, clock_timestamp(),
+            CASE WHEN :didSync THEN clock_timestamp() ELSE NULL END
+        )
+        ON CONFLICT ("sourceTable", "attendanceDate") DO UPDATE SET
+            "prevStatusCode" = CASE
+                WHEN hr."coreMitaDayReconciliation"."statusCode" IS DISTINCT FROM EXCLUDED."statusCode"
+                THEN hr."coreMitaDayReconciliation"."statusCode"
+                ELSE hr."coreMitaDayReconciliation"."prevStatusCode"
+            END,
+            "prevChangedDate" = CASE
+                WHEN hr."coreMitaDayReconciliation"."statusCode" IS DISTINCT FROM EXCLUDED."statusCode"
+                THEN clock_timestamp()
+                ELSE hr."coreMitaDayReconciliation"."prevChangedDate"
+            END,
+            "mitaRowCount" = EXCLUDED."mitaRowCount",
+            "pgRowCount" = EXCLUDED."pgRowCount",
+            "mitaMetric" = EXCLUDED."mitaMetric",
+            "pgMetric" = EXCLUDED."pgMetric",
+            "mitaMaxId" = EXCLUDED."mitaMaxId",
+            "pgMaxId" = EXCLUDED."pgMaxId",
+            "statusCode" = EXCLUDED."statusCode",
+            "checkedDate" = clock_timestamp(),
+            "lastSyncedDate" = CASE
+                WHEN :didSync THEN clock_timestamp()
+                ELSE hr."coreMitaDayReconciliation"."lastSyncedDate"
+            END
+        """
+    )
+    with pg_eng.begin() as conn:
+        conn.execute(upsert_sql, records)
+    return records
 
 
 def default_payroll_window(today: datetime.date | None = None) -> tuple[datetime.date, datetime.date]:
@@ -192,7 +410,7 @@ def _record_heartbeat(pg_eng, *, pushed_count: int, status: str, agent_name: str
         )
 
 
-def _claim_pending_request(pg_eng) -> int | None:
+def _claim_pending_request(pg_eng) -> dict[str, Any] | None:
     with pg_eng.begin() as conn:
         row = conn.execute(
             text(
@@ -210,11 +428,11 @@ def _claim_pending_request(pg_eng) -> int | None:
                     "claimedDate" = clock_timestamp()
                 FROM target
                 WHERE r."requestId" = target."requestId"
-                RETURNING r."requestId"
+                RETURNING r."requestId", r."scopeStartDate", r."scopeEndDate"
                 """
             )
-        ).fetchone()
-    return int(row[0]) if row else None
+        ).mappings().first()
+    return dict(row) if row else None
 
 
 def _finish_request(
@@ -272,34 +490,97 @@ def run_sync_cycle(
             logger.info("Another syncDaemon cycle holds the advisory lock; skipping.")
             return {"status": "LOCKED_SKIP", "changedSources": []}
 
-        request_id = _claim_pending_request(pg_eng)
+        claimed = _claim_pending_request(pg_eng)
+        request_id = int(claimed["requestId"]) if claimed else None
+        req_scope_start = claimed.get("scopeStartDate") if claimed else None
+        req_scope_end = claimed.get("scopeEndDate") if claimed else None
+        has_explicit_scope = bool(req_scope_start and req_scope_end)
+
         changed: list[str] = []
         results: dict[str, Any] = {}
         pushed_total = 0
+        synced_day_keys: set[tuple[str, datetime.date]] = set()
 
         try:
+            # Determine reconciliation window (45 days rolling or explicit override)
+            rec_start, rec_end = default_reconcile_window()
+            if start_date and end_date:
+                rec_start, rec_end = start_date, end_date
+            if req_scope_start and req_scope_end:
+                rec_start = min(rec_start, req_scope_start)
+                rec_end = max(rec_end, req_scope_end + datetime.timedelta(days=1))
+
+            # Pre-sync per-day reconciliation
+            pre_recon = _reconcile_and_save_days(pg_eng, rec_start, rec_end)
+            gap_punch_dates = sorted(
+                r["attendanceDate"]
+                for r in pre_recon
+                if r["sourceTable"] == "dbo.CheckInOut" and r["statusCode"] in {"MISSING", "PARTIAL", "CHANGED"}
+            )
+            gap_payroll_dates = sorted(
+                r["attendanceDate"]
+                for r in pre_recon
+                if r["sourceTable"] == "dbo.tbl_AttendancePayrollFinal"
+                and r["statusCode"] in {"MISSING", "PARTIAL", "CHANGED"}
+            )
+
             prev_fp = _load_prev_fingerprints(pg_eng)
             curr_fp = probe_mita_fingerprints(p_start, p_end)
-            changed = diff_fingerprints(prev_fp, curr_fp, force_all=force_all)
+            changed = diff_fingerprints(prev_fp, curr_fp, force_all=(force_all or has_explicit_scope))
             changed_set = set(changed)
-            logger.info("Probe complete. changed=%s", changed or ["NONE"])
+            logger.info(
+                "Probe complete. changed=%s gap_punch_days=%d gap_payroll_days=%d",
+                changed or ["NONE"],
+                len(gap_punch_dates),
+                len(gap_payroll_dates),
+            )
 
-            # 1. Raw punches (tracked by MAX(ID)+COUNT(*), never timestamp alone)
-            if "dbo.CheckInOut" in changed_set:
+            # 1a. Always pull any new MITA punch by ID (never loses late offline punches with old GioCham!)
+            with pg_eng.connect() as conn:
+                pg_max_id = int(
+                    conn.execute(
+                        text(
+                            'SELECT COALESCE(MAX("sourceRowId"), 0) '
+                            'FROM hr."corePunch" WHERE "punchSource" = \'MITA\''
+                        )
+                    ).scalar_one()
+                )
+            res_id = sync_punches_since_id(pg_url=pg_url, min_id=pg_max_id)
+            if int(res_id.get("insertedCount", 0)) > 0:
+                results["punchesById"] = res_id
+                pushed_total += int(res_id.get("insertedCount", 0))
+
+            # 1b. Date-targeted punch sync for any gap days or explicit UI request scope
+            punch_sync_start: datetime.date | None = None
+            punch_sync_end: datetime.date | None = None
+            if req_scope_start and req_scope_end:
+                punch_sync_start, punch_sync_end = req_scope_start, req_scope_end + datetime.timedelta(days=1)
+            elif gap_punch_dates:
+                punch_sync_start, punch_sync_end = gap_punch_dates[0], gap_punch_dates[-1] + datetime.timedelta(days=1)
+            elif "dbo.CheckInOut" in changed_set:
                 store = WatermarkStore(state_db)
                 now_vn = datetime.datetime.now(VN_TZ)
                 wm = store.get("mitaco-lan-reader")
                 s_dt = (wm - datetime.timedelta(hours=replay_hours)) if wm else (now_vn - datetime.timedelta(hours=replay_hours))
                 e_dt = now_vn + datetime.timedelta(minutes=5)
-                res_p = sync_punches(
-                    pg_url=pg_url,
-                    start_dt=s_dt,
-                    end_dt=e_dt,
-                    state_db=state_db,
-                    advance_watermark=True,
-                )
+                res_p = sync_punches(pg_url=pg_url, start_dt=s_dt, end_dt=e_dt, state_db=state_db, advance_watermark=True)
                 results["punches"] = res_p
                 pushed_total += int(res_p.get("insertedCount", 0))
+
+            if punch_sync_start and punch_sync_end:
+                res_p = sync_punches(
+                    pg_url=pg_url,
+                    start_dt=datetime.datetime.combine(punch_sync_start, datetime.time.min, tzinfo=VN_TZ),
+                    end_dt=datetime.datetime.combine(punch_sync_end, datetime.time.min, tzinfo=VN_TZ),
+                    state_db=state_db,
+                    advance_watermark=False,
+                )
+                results["punchesByDay"] = res_p
+                pushed_total += int(res_p.get("insertedCount", 0))
+                d = punch_sync_start
+                while d < punch_sync_end:
+                    synced_day_keys.add(("dbo.CheckInOut", d))
+                    d += datetime.timedelta(days=1)
 
             # 2. Shift templates (SCD2)
             if "dbo.CaLamViecNew" in changed_set:
@@ -308,19 +589,45 @@ def run_sync_cycle(
                 results["shifts"] = res_s
 
             # 3. Employees & payroll + approval rule flags (SCD2)
-            if changed_set & {"dbo.NHANVIEN", "dbo.tbl_AttendancePayrollFinal", "dbo.tbl_attendanceSchedDailyApproved"}:
+            pay_sync_start = p_start
+            pay_sync_end = p_end
+            need_payroll_sync = bool(
+                gap_payroll_dates
+                or has_explicit_scope
+                or (changed_set & {"dbo.NHANVIEN", "dbo.tbl_AttendancePayrollFinal", "dbo.tbl_attendanceSchedDailyApproved"})
+            )
+            if req_scope_start and req_scope_end:
+                pay_sync_start, pay_sync_end = req_scope_start, req_scope_end + datetime.timedelta(days=1)
+            elif gap_payroll_dates:
+                pay_sync_start = min(pay_sync_start, gap_payroll_dates[0])
+                pay_sync_end = max(pay_sync_end, gap_payroll_dates[-1] + datetime.timedelta(days=1))
+
+            if need_payroll_sync:
                 res_ep = sync_employees_and_payroll(
                     pg_url=pg_url,
-                    start_date=p_start,
-                    end_date=p_end,
+                    start_date=pay_sync_start,
+                    end_date=pay_sync_end,
                     dry_run=False,
                 )
                 results["employeesAndPayroll"] = res_ep
+                d = pay_sync_start
+                while d < pay_sync_end:
+                    synced_day_keys.add(("dbo.tbl_AttendancePayrollFinal", d))
+                    d += datetime.timedelta(days=1)
 
             _save_fingerprints(pg_eng, curr_fp, changed_set)
 
+            # Post-sync reconciliation (records exact Before -> After transition!)
+            post_recon = _reconcile_and_save_days(
+                pg_eng,
+                rec_start,
+                rec_end,
+                mark_synced_dates=synced_day_keys if synced_day_keys else None,
+            )
+            remaining_gaps = sum(1 for r in post_recon if r["statusCode"] in {"MISSING", "PARTIAL", "CHANGED"})
+
             # Always emit a heartbeat so topbar badge reflects fresh probe even with 0 changes
-            if "dbo.CheckInOut" not in changed_set:
+            if "punches" not in results and "punchesByDay" not in results and "punchesById" not in results:
                 _record_heartbeat(pg_eng, pushed_count=pushed_total, status="OK")
 
             if request_id is not None:
@@ -335,6 +642,8 @@ def run_sync_cycle(
                 "status": "OK",
                 "requestId": request_id,
                 "changedSources": changed,
+                "preGapDays": len(set(gap_punch_dates) | set(gap_payroll_dates)),
+                "remainingGapRows": remaining_gaps,
                 "results": results,
             }
         except Exception as exc:

@@ -63,6 +63,22 @@ def build_mita_select_sql() -> str:
     """
 
 
+def build_mita_select_since_id_sql() -> str:
+    """Select newly inserted MITA punches strictly by ID (catches late offline punches with old GioCham)."""
+    return """
+        SELECT
+            ID AS sourceRowId,
+            CAST(MaChamCong AS VARCHAR(50)) AS deviceEmployeeCode,
+            GioCham AS punchDateRaw,
+            ISNULL(LTRIM(RTRIM(TenMay)), N'') AS deviceName,
+            MaSoMay AS deviceNumber,
+            KieuCham AS punchType
+        FROM dbo.CheckInOut
+        WHERE ID > :min_id
+        ORDER BY ID ASC
+    """
+
+
 class WatermarkStore:
     """Tiny local SQLite watermark store (advances only after durable PG commit)."""
 
@@ -242,6 +258,57 @@ def sync_punches(
         WatermarkStore(state_db).set(agent_name, max_dt)
 
     return {"sourceCount": len(records), "insertedCount": inserted, "maxPunchDate": max_dt.isoformat() if max_dt else None}
+
+
+def sync_punches_since_id(
+    *,
+    pg_url: str,
+    min_id: int,
+    agent_name: str = "mitaco-lan-reader",
+) -> dict[str, Any]:
+    """Pull any MITA punch with ID > min_id (never misses late-arriving offline device uploads)."""
+    mita_eng = load_mita_engine()
+    with mita_eng.connect() as conn:
+        raw_rows = [
+            dict(r)
+            for r in conn.execute(
+                text(build_mita_select_since_id_sql()),
+                {"min_id": int(min_id)},
+            ).mappings()
+        ]
+    records = transform_rows(raw_rows)
+    if not records:
+        return {"sourceCount": 0, "insertedCount": 0, "maxId": int(min_id)}
+
+    pg_eng = create_engine(pg_url, future=True)
+    insert_sql = text(
+        """
+        INSERT INTO hr."corePunch" (
+            "punchHash", "sourceRowId", "deviceEmployeeCode",
+            "punchDate", "deviceName", "deviceNumber", "punchType", "punchSource"
+        )
+        VALUES (
+            :punchHash, :sourceRowId, :deviceEmployeeCode,
+            :punchDate, :deviceName, :deviceNumber, :punchType, :punchSource
+        )
+        ON CONFLICT ("punchHash") DO NOTHING
+        """
+    )
+    max_dt = max(r["punchDate"] for r in records)
+    max_id = max(r["sourceRowId"] for r in records)
+    with pg_eng.begin() as conn:
+        res = conn.execute(insert_sql, records)
+        inserted = max(int(res.rowcount or 0), 0)
+        conn.execute(
+            text(
+                """
+                INSERT INTO hr."coreAgentHeartbeat" ("agentName", "watermarkDate", "pushedCount", "status")
+                VALUES (:agentName, :watermarkDate, :pushedCount, 'OK')
+                """
+            ),
+            {"agentName": agent_name, "watermarkDate": max_dt, "pushedCount": inserted},
+        )
+    return {"sourceCount": len(records), "insertedCount": inserted, "maxId": max_id, "maxPunchDate": max_dt.isoformat()}
 
 
 def main(argv: list[str] | None = None) -> int:

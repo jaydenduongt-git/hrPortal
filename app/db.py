@@ -1906,8 +1906,19 @@ def fetch_dq_scorecard(engine: Engine) -> dict[str, Any]:
 
 
 def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
-    """Read-only topbar freshness & latest sync status from hr.\"vwMitaSyncStatus\"."""
-    sql = text('SELECT * FROM hr."vwMitaSyncStatus" LIMIT 1')
+    """Read-only topbar freshness & unsynced day count from hr.\"vw*\" views."""
+    sql = text(
+        """
+        SELECT
+            s.*,
+            COALESCE(g."unsyncedDayCount", 0) AS "unsyncedDayCount",
+            COALESCE(g."noMitaDataDayCount", 0) AS "noMitaDataDayCount",
+            COALESCE(g."sourceDeletedDayCount", 0) AS "sourceDeletedDayCount"
+        FROM hr."vwMitaSyncStatus" s
+        LEFT JOIN hr."vwMitaDayGapSummary" g ON TRUE
+        LIMIT 1
+        """
+    )
     with engine.connect() as conn:
         row = conn.execute(sql).mappings().first()
     if not row:
@@ -1917,6 +1928,9 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
             "isSyncActive": False,
             "lastAgentStatus": None,
             "fingerprintCount": 0,
+            "unsyncedDayCount": 0,
+            "noMitaDataDayCount": 0,
+            "sourceDeletedDayCount": 0,
         }
     return dict(row)
 
@@ -1927,11 +1941,22 @@ def fetch_mita_sync_panel(engine: Engine) -> dict[str, Any]:
     runs_sql = text('SELECT * FROM hr."vwMitaSyncRuns"')
     reqs_sql = text('SELECT * FROM hr."vwMitaSyncRequests"')
     fps_sql = text('SELECT * FROM hr."vwMitaSourceFingerprints"')
+    gap_summary_sql = text('SELECT * FROM hr."vwMitaDayGapSummary" LIMIT 1')
+    day_gaps_sql = text(
+        """
+        SELECT * FROM hr."vwMitaDayGap"
+        WHERE "statusCode" <> 'MATCHED'
+        ORDER BY "needsSync" DESC, "attendanceDate" DESC, "sourceTable" ASC
+        LIMIT 60
+        """
+    )
     with engine.connect() as conn:
         status_row = conn.execute(status_sql).mappings().first()
         runs = [dict(r) for r in conn.execute(runs_sql).mappings().all()]
         requests = [dict(r) for r in conn.execute(reqs_sql).mappings().all()]
         fingerprints = [dict(r) for r in conn.execute(fps_sql).mappings().all()]
+        gap_summary_row = conn.execute(gap_summary_sql).mappings().first()
+        day_gaps = [dict(r) for r in conn.execute(day_gaps_sql).mappings().all()]
     status_dict = (
         dict(status_row)
         if status_row
@@ -1943,8 +1968,28 @@ def fetch_mita_sync_panel(engine: Engine) -> dict[str, Any]:
             "fingerprintCount": 0,
         }
     )
+    gap_summary = (
+        dict(gap_summary_row)
+        if gap_summary_row
+        else {
+            "unsyncedDayCount": 0,
+            "missingDayCount": 0,
+            "partialDayCount": 0,
+            "changedDayCount": 0,
+            "sourceDeletedDayCount": 0,
+            "unknownDayCount": 0,
+            "noMitaDataDayCount": 0,
+            "protectedGapDayCount": 0,
+            "earliestGapDate": None,
+            "latestGapDate": None,
+            "lastReconciledDate": None,
+            "totalRowsChecked": 0,
+        }
+    )
     return {
         "status": status_dict,
+        "gapSummary": gap_summary,
+        "dayGaps": day_gaps,
         "runs": runs,
         "requests": requests,
         "fingerprints": fingerprints,
@@ -1957,6 +2002,8 @@ def request_mita_sync(
     actor_email: str,
     actor_role: str,
     reason: str = "MANUAL_UI",
+    scope_start: datetime.date | None = None,
+    scope_end: datetime.date | None = None,
 ) -> dict[str, Any]:
     """Queue a background LAN sync via SECURITY DEFINER RPC hr.\"fnRequestMitaSync\"."""
     sql = text(
@@ -1964,7 +2011,9 @@ def request_mita_sync(
         SELECT * FROM hr."fnRequestMitaSync"(
             CAST(:actor_email AS VARCHAR),
             CAST(:actor_role AS VARCHAR),
-            CAST(:reason AS TEXT)
+            CAST(:reason AS TEXT),
+            CAST(:scope_start AS DATE),
+            CAST(:scope_end AS DATE)
         )
         """
     )
@@ -1975,6 +2024,8 @@ def request_mita_sync(
                 "actor_email": actor_email.strip(),
                 "actor_role": actor_role.strip().upper(),
                 "reason": reason.strip() or "MANUAL_UI",
+                "scope_start": scope_start,
+                "scope_end": scope_end,
             },
         ).mappings().one()
         return dict(row)

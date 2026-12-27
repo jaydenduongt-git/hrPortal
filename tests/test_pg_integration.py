@@ -179,14 +179,17 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 """
                 SELECT
                     has_table_privilege('hr_portal_ro', 'hr."vwMitaSyncStatus"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwMitaDayGap"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwMitaDayGapSummary"', 'SELECT'),
                     has_table_privilege('hr_portal_ro', 'hr."coreMitaSyncRequest"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."coreMitaDayReconciliation"', 'SELECT'),
                     has_table_privilege('hr_portal_rw', 'hr."coreMitaSyncRequest"', 'INSERT'),
                     has_function_privilege('hr_portal_rw',
-                        'hr."fnRequestMitaSync"(varchar,varchar,text)',
+                        'hr."fnRequestMitaSync"(varchar,varchar,text,date,date)',
                         'EXECUTE')
                 """
             )
-            self.assertEqual(cur.fetchone(), (True, False, False, True))
+            self.assertEqual(cur.fetchone(), (True, True, True, False, False, False, True))
 
             # Clear any recent test rows inside this rolled-back transaction
             cur.execute('DELETE FROM hr."coreMitaSyncRequest"')
@@ -195,15 +198,24 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_sync_auth")
             with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
                 cur.execute(
-                    'SELECT * FROM hr."fnRequestMitaSync"(%s, %s, %s)',
+                    'SELECT * FROM hr."fnRequestMitaSync"(%s, %s, %s, NULL, NULL)',
                     ("auditor@ci.pmk", "AUDITOR", "TEST"),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_sync_auth")
 
-            # First call by HR creates PENDING
+            # Invalid partial scope blocked
+            cur.execute("SAVEPOINT sp_sync_scope")
+            with self.assertRaises(psycopg2.errors.InvalidParameterValue):
+                cur.execute(
+                    'SELECT * FROM hr."fnRequestMitaSync"(%s, %s, %s, %s, NULL)',
+                    ("hr@ci.pmk", "HR", "BAD_SCOPE", "2026-12-20"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_sync_scope")
+
+            # First call by HR with explicit date scope creates PENDING
             cur.execute(
-                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s)',
-                ("hr@ci.pmk", "HR", "CI_FIRST"),
+                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s, %s, %s)',
+                ("hr@ci.pmk", "HR", "CI_FIRST", "2026-12-20", "2026-12-22"),
             )
             req_id_1, status_1, coalesced_1 = cur.fetchone()
             self.assertEqual(status_1, "PENDING")
@@ -211,7 +223,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
 
             # Second call within 5 min coalesces to same requestId
             cur.execute(
-                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s)',
+                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s, NULL, NULL)',
                 ("ops@ci.pmk", "OPS_PAYROLL", "CI_SECOND"),
             )
             req_id_2, status_2, coalesced_2 = cur.fetchone()

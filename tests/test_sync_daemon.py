@@ -5,21 +5,42 @@ from __future__ import annotations
 import datetime
 import unittest
 
-from ingest.mitaco.reader import assert_readonly_mita_sql
+from ingest.mitaco.reader import assert_readonly_mita_sql, build_mita_select_since_id_sql
 from ingest.mitaco.syncDaemon import (
+    build_day_probe_queries,
     build_probe_queries,
+    classify_day_status,
     default_payroll_window,
+    default_reconcile_window,
     diff_fingerprints,
 )
 
 
 class SyncDaemonUnitTests(unittest.TestCase):
     def test_all_probe_queries_pass_readonly_guard(self) -> None:
-        queries = build_probe_queries()
-        self.assertGreaterEqual(len(queries), 4)
-        for tbl, sql in queries.items():
+        queries = [
+            *[(f"fp:{k}", v) for k, v in build_probe_queries().items()],
+            *[(f"day:{k}", v) for k, v in build_day_probe_queries().items()],
+            ("sinceId", build_mita_select_since_id_sql()),
+        ]
+        self.assertEqual(len(queries), 8)
+        for label, sql in queries:
             assert_readonly_mita_sql(sql)
-            self.assertNotIn(";", sql, f"Semicolon found in probe for {tbl}")
+            self.assertNotIn(";", sql, f"Semicolon found in probe for {label}")
+
+    def test_classify_day_status_all_cases(self) -> None:
+        self.assertEqual(classify_day_status(0, 0, 0, 0), "NO_MITA_DATA")
+        self.assertEqual(classify_day_status(10, 1000, 0, 0), "MISSING")
+        self.assertEqual(classify_day_status(0, 0, 5, 500), "SOURCE_DELETED")
+        self.assertEqual(classify_day_status(10, 1000, 8, 800), "PARTIAL")
+        self.assertEqual(classify_day_status(8, 800, 10, 1000), "SOURCE_DELETED")
+        self.assertEqual(classify_day_status(10, 1000, 10, 999), "CHANGED")
+        self.assertEqual(classify_day_status(10, 1000, 10, 1000), "MATCHED")
+
+    def test_default_reconcile_window_covers_45_days(self) -> None:
+        start, end = default_reconcile_window(datetime.date(2026, 12, 27), days=45)
+        self.assertEqual((end - start).days, 45)
+        self.assertEqual(end, datetime.date(2026, 12, 28))
 
     def test_default_payroll_window(self) -> None:
         start, end = default_payroll_window(datetime.date(2026, 12, 27))

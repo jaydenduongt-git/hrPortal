@@ -1832,10 +1832,17 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        settings = get_settings()
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/sync_panel.html",
-            context={"request": request, "user": user, "panel": fetch_mita_sync_panel(engine)},
+            context={
+                "request": request,
+                "user": user,
+                "panel": fetch_mita_sync_panel(engine),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
         )
 
     @application.post("/api/sync/request")
@@ -1847,14 +1854,29 @@ def create_app() -> FastAPI:
         form = await _read_form_dict(request)
         csrf_token = form.get("csrf_token", "")
         reason = form.get("reason", "MANUAL_UI")
+        scope_start_raw = form.get("scope_start", "").strip()
+        scope_end_raw = form.get("scope_end", "").strip()
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=csrf_token)
+        scope_start: datetime.date | None = None
+        scope_end: datetime.date | None = None
+        if scope_start_raw or scope_end_raw:
+            try:
+                scope_start = datetime.date.fromisoformat(scope_start_raw)
+                scope_end = datetime.date.fromisoformat(scope_end_raw)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Khoảng ngày không hợp lệ (YYYY-MM-DD).",
+                ) from exc
         try:
             res = request_mita_sync(
                 get_write_engine(),
                 actor_email=user.email,
                 actor_role=user.role_code,
                 reason=reason,
+                scope_start=scope_start,
+                scope_end=scope_end,
             )
         except DBAPIError as exc:
             raise _map_pg_error(exc) from exc

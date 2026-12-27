@@ -1,9 +1,13 @@
 {% set tier = sync.get('freshnessTier', 'RED') %}
 {% set age = sync.get('ageMinutes') %}
 {% set active = sync.get('isSyncActive', False) %}
+{% set gap_days = sync.get('unsyncedDayCount', 0) or 0 %}
 {% if active %}
   {% set badge_cls = 'sync-badge-amber' %}
   {% set label = '↻ Đang đồng bộ…' %}
+{% elif gap_days > 0 %}
+  {% set badge_cls = 'sync-badge-amber' %}
+  {% set label = '⚠ ' ~ gap_days ~ ' ngày lệch' %}
 {% elif tier == 'GREEN' %}
   {% set badge_cls = 'sync-badge-green' %}
   {% set label = '🟢 MITA ' ~ (age ~ 'p trước' if age is not none else 'Mới') %}
