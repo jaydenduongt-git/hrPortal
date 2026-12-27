@@ -2036,6 +2036,7 @@ def create_app() -> FastAPI:
                 engine,
                 week_start=week_date,
                 schedule_group=safe_group,
+                added_shifts=add,
             )
             fname = f"lich_ban_hang_ALL_{matrix['activeWeek']}.png"
         else:
@@ -2085,6 +2086,7 @@ def create_app() -> FastAPI:
                 engine,
                 week_start=week_date,
                 schedule_group=safe_group,
+                added_shifts=add,
             )
             if safe_group == "BAN_HANG"
             else fetch_schedule_matrix(

@@ -2117,6 +2117,7 @@ def fetch_schedule_matrix_unified(
     *,
     week_start: datetime.date | None = None,
     schedule_group: str = "BAN_HANG",
+    added_shifts: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Unified multi-branch weekly matrix (all CN1..CN4 in one grid) for Bán Hàng.
 
@@ -2244,10 +2245,58 @@ def fetch_schedule_matrix_unified(
             )
         cells.setdefault((bc, sc, r["attendanceDate"]), []).append(r)
 
+    # Gather all BAN_HANG catalog shifts across CN1..CN4 for '+ Thêm ca' (missing shifts only)
+    all_options: list[dict[str, Any]] = []
+    option_by_code: dict[str, dict[str, Any]] = {}
+    for bc in branches:
+        for opt in fetch_shift_template_options(engine, branch_code=bc, schedule_group=active_group):
+            all_options.append(opt)
+            option_by_code[opt["shiftCode"].upper()] = opt
+
+    # Honor valid ?add=<shiftCode> by inserting the shift into its own CN section
+    valid_added: list[str] = []
+    valid_added_upper: set[str] = set()
+    for raw_sc in added_shifts or ():
+        key_sc = str(raw_sc).strip().upper()
+        if not key_sc or key_sc not in option_by_code:
+            continue
+        opt = option_by_code[key_sc]
+        opt_bc = str(opt["branchCode"])
+        opt_sc = str(opt["shiftCode"])
+        if opt_sc not in valid_added:
+            valid_added.append(opt_sc)
+            valid_added_upper.add(opt_sc.upper())
+        seen_by_branch.setdefault(opt_bc, set())
+        shifts_by_branch.setdefault(opt_bc, [])
+        if opt_sc not in seen_by_branch[opt_bc]:
+            seen_by_branch[opt_bc].add(opt_sc)
+            shifts_by_branch[opt_bc].append(
+                {
+                    "branchCode": opt_bc,
+                    "shiftCode": opt_sc,
+                    "startLocal": opt["startLocal"],
+                    "endLocal": opt["endLocal"],
+                    "isAddedRow": True,
+                }
+            )
+
+    shown_keys_by_branch = {
+        bc: {"".join(fold_vi(s["shiftCode"]).split()) for s in shifts_by_branch.get(bc, [])}
+        for bc in branches
+    }
+    available_shift_options = [
+        opt
+        for opt in all_options
+        if "".join(fold_vi(opt["shiftCode"]).split()) not in shown_keys_by_branch.get(str(opt["branchCode"]), set())
+    ]
+
     sections: list[dict[str, Any]] = []
     for bc in branches:
         ver = ver_by_branch.get(bc)
         sec_shifts = sorted(shifts_by_branch.get(bc, []), key=_shift_sort_key)
+        for s in sec_shifts:
+            if s["shiftCode"].upper() in valid_added_upper:
+                s["isAddedRow"] = True
         sections.append(
             {
                 "branchCode": bc,
@@ -2320,8 +2369,8 @@ def fetch_schedule_matrix_unified(
         "shifts": [s for sec in sections for s in sec["shifts"]],
         "cells": cells,
         "totalShifts": len(rows),
-        "shiftOptions": [],
-        "addedShifts": [],
+        "shiftOptions": available_shift_options,
+        "addedShifts": valid_added,
     }
 
 

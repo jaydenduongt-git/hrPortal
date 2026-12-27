@@ -77,32 +77,28 @@
       {% if not writes_enabled %}
         <span class="badge badge-warn">Chỉ đọc</span>
       {% endif %}
-      {% if not is_unified %}
-        {% if can_edit_matrix and matrix.shiftOptions %}
-          <form method="get" action="/lich" class="lich-inline-add">
-            <input type="hidden" name="group" value="{{ grp }}">
-            <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
-            <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-            {% for sc in matrix.addedShifts %}
-              <input type="hidden" name="add" value="{{ sc }}">
+      {% if (can_edit_matrix or (is_unified and can_edit_role)) and matrix.shiftOptions %}
+        <form method="get" action="/lich" class="lich-inline-add">
+          <input type="hidden" name="group" value="{{ grp }}">
+          {% if not is_unified %}<input type="hidden" name="branch" value="{{ matrix.activeBranch }}">{% endif %}
+          <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+          {% for sc in matrix.addedShifts %}
+            <input type="hidden" name="add" value="{{ sc }}">
+          {% endfor %}
+          <select id="lich-add-shift-select"
+                  name="add"
+                  class="lich-inline-select"
+                  aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
+                  required>
+            <option value="">+ Thêm ca ({{ matrix.shiftOptions | length }} còn thiếu)</option>
+            {% for opt in matrix.shiftOptions %}
+              <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
             {% endfor %}
-            <select id="lich-add-shift-select"
-                    name="add"
-                    class="lich-inline-select"
-                    aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
-                    required>
-              <option value="">+ Thêm ca ({{ matrix.shiftOptions | length }} còn thiếu)</option>
-              {% for opt in matrix.shiftOptions %}
-                <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
-              {% endfor %}
-            </select>
-            <button type="submit" class="btn lich-ctl-btn">Thêm</button>
-          </form>
-        {% elif can_edit_matrix %}
-          <span class="lich-all-present">✓ Đã đủ ca {{ matrix.activeGroupLabel }}</span>
-        {% endif %}
-      {% else %}
-        <span class="lich-sort-hint">↑ Sắp xếp tăng dần theo Ca / Khung giờ trong từng chi nhánh</span>
+          </select>
+          <button type="submit" class="btn lich-ctl-btn">Thêm</button>
+        </form>
+      {% elif (can_edit_matrix or (is_unified and can_edit_role)) %}
+        <span class="lich-all-present">✓ Đã đủ ca {{ matrix.activeGroupLabel }}</span>
       {% endif %}
     </div>
 
