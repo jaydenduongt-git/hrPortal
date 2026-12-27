@@ -897,6 +897,137 @@ body.page-lich .lich-chip.is-cell-locked {
   opacity: 0.88;
 }
 
+/* All-Years ISO Week Calendar Picker (highlights weeks with schedule created) */
+.lich-cal-picker {
+  position: relative;
+}
+
+.lich-cal-trigger {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #0f172a;
+  color: #ffffff;
+  border: 1.5px solid #334155;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.lich-cal-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.lich-cal-trigger:hover {
+  background: #1e293b;
+  border-color: #0d9488;
+}
+
+.lich-cal-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 90;
+  width: min(560px, 94vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1.5px solid #475569;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.22);
+}
+
+.lich-cal-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.lich-cal-year {
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.lich-cal-year > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.lich-cal-yr-cnt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #166534;
+}
+
+.lich-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 4px;
+  padding: 6px 8px 8px;
+  background: #ffffff;
+  border-top: 1px solid var(--border);
+}
+
+.lich-wk-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 2px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.lich-wk-pill:hover {
+  border-color: #0f172a;
+  background: #e2e8f0;
+}
+
+.lich-wk-pill.has-sched {
+  background: #bbf7d0;
+  border: 1.5px solid #166534;
+  color: #052e16;
+  font-weight: 800;
+}
+
+.lich-wk-pill.is-active {
+  background: #0f172a;
+  border: 2px solid #0f172a;
+  color: #ffffff;
+}
+
+.lich-wk-dt {
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 .lich-add-btn {
   display: block;
   width: 100%;

@@ -187,9 +187,10 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     draw.text((pad + 50, y + 38), _nfc(f"LỊCH XOAY CA · {branch}"), fill="#ffffff", font=f_title)
     now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")
+    week_num = week_start.isocalendar()[1]
     draw.text(
         (pad + 50, y + 148),
-        _nfc(f"Tuần: {week_start.strftime('%d/%m/%Y')} – {week_end}  ·  Xuất lúc {now_vn} (GMT+7)"),
+        _nfc(f"Tuần {week_num}: {week_start.strftime('%d/%m/%Y')} – {week_end}  ·  Xuất lúc {now_vn} (GMT+7)"),
         fill="#e2e8f0",
         font=f_sub,
     )

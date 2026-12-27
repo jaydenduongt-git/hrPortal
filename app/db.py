@@ -2309,17 +2309,69 @@ def fetch_schedule_matrix(
             ),
             {"bc": active_branch, "d0": days[0], "d1": days[-1]},
         ).mappings().all()
+        week_counts_rows = conn.execute(
+            text(
+                """
+                SELECT "periodStart", "versionStatus", COUNT(*)::INTEGER AS cnt
+                FROM hr."vwScheduleMatrix"
+                WHERE "branchCode" = :bc
+                GROUP BY "periodStart", "versionStatus"
+                ORDER BY "periodStart" ASC
+                """
+            ),
+            {"bc": active_branch},
+        ).mappings().all()
     day_locks: dict[datetime.date, dict[str, Any]] = {
         r["attendanceDate"]: dict(r) for r in lock_rows if r["isLocked"]
     }
+    created_weeks: dict[datetime.date, dict[str, Any]] = {
+        r["periodStart"]: {"status": str(r["versionStatus"]), "count": int(r["cnt"])}
+        for r in week_counts_rows
+    }
+
+    # Build all-years ISO week calendar (2025..2028 + any year with data in PG)
+    cal_years_set = {2025, 2026, 2027, 2028, active_week.isocalendar()[0]}
+    for ws in created_weeks:
+        cal_years_set.add(ws.isocalendar()[0])
+    calendar_years: list[dict[str, Any]] = []
+    for yr in sorted(cal_years_set):
+        # ISO week count for yr (52 or 53)
+        last_iso_week = datetime.date(yr, 12, 28).isocalendar()[1]
+        wk_items: list[dict[str, Any]] = []
+        for wk in range(1, last_iso_week + 1):
+            mon = datetime.date.fromisocalendar(yr, wk, 1)
+            sun = mon + datetime.timedelta(days=6)
+            info = created_weeks.get(mon)
+            wk_items.append(
+                {
+                    "weekNum": wk,
+                    "monday": mon,
+                    "sunday": sun,
+                    "hasSchedule": info is not None,
+                    "shiftCount": int(info["count"]) if info else 0,
+                    "status": info["status"] if info else None,
+                    "isActive": mon == active_week,
+                }
+            )
+        calendar_years.append({"year": yr, "weeks": wk_items})
+
+    iso_yr, active_week_num, _ = active_week.isocalendar()
+    prev_wk = active_week - datetime.timedelta(days=7)
+    next_wk = active_week + datetime.timedelta(days=7)
 
     return {
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
         "weeks": weeks or [active_week],
         "activeBranch": active_branch,
         "activeWeek": active_week,
-        "prevWeek": active_week - datetime.timedelta(days=7),
-        "nextWeek": active_week + datetime.timedelta(days=7),
+        "activeWeekNum": active_week_num,
+        "activeIsoYear": iso_yr,
+        "prevWeek": prev_wk,
+        "nextWeek": next_wk,
+        "prevWeekNum": prev_wk.isocalendar()[1],
+        "nextWeekNum": next_wk.isocalendar()[1],
+        "calendarYears": calendar_years,
+        "createdWeekCount": len(created_weeks),
         "activeVersionId": active_version_id,
         "activeVersionStatus": active_version_status,
         "days": days,

@@ -22,9 +22,37 @@
   </div>
 
   <div class="lich-bar-actions">
-    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần trước">◀</a>
-    <span class="badge" title="Tuần đang xem">{{ matrix.activeWeek.strftime('%d/%m') }}</span>
-    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần sau">▶</a>
+    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần {{ matrix.prevWeekNum }} ({{ matrix.prevWeek.strftime('%d/%m') }})">◀</a>
+    <details class="lich-cal-picker">
+      <summary class="lich-cal-trigger" title="Mở lịch các năm — ô xanh lá là tuần đã tạo lịch">
+        📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}/{{ matrix.activeIsoYear }} ▾
+      </summary>
+      <div class="lich-cal-popover">
+        <div class="lich-cal-hdr">
+          <strong>Lịch các tuần ({{ matrix.activeBranch }})</strong>
+          <span class="muted">Xanh lá = Đã tạo lịch ({{ matrix.createdWeekCount }} tuần)</span>
+        </div>
+        {% for cy in matrix.calendarYears | reverse %}
+          <details class="lich-cal-year"{% if cy.year == matrix.activeIsoYear %} open{% endif %}>
+            <summary>
+              Năm {{ cy.year }}
+              <span class="lich-cal-yr-cnt">{{ cy.weeks | selectattr('hasSchedule') | list | length }} tuần có lịch</span>
+            </summary>
+            <div class="lich-cal-grid">
+              {% for w in cy.weeks %}
+                <a href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ w.monday.isoformat() }}"
+                   class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}"
+                   title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca ({{ w.status }}){% else %} · Chưa tạo lịch{% endif %}">
+                  <span>T{{ w.weekNum }}</span>
+                  <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}</span>
+                </a>
+              {% endfor %}
+            </div>
+          </details>
+        {% endfor %}
+      </div>
+    </details>
+    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần {{ matrix.nextWeekNum }} ({{ matrix.nextWeek.strftime('%d/%m') }})">▶</a>
     {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId %}
       <form method="post" action="/api/schedule/clone-week" class="lich-bar-actions">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
