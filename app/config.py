@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # Server-side local DevAuth identity (client headers are NEVER trusted).
     dev_user_email: str = "founder@local.pmk"
     dev_user_role: RoleCode = "FOUNDER"
+    dev_employee_code: str = ""
     dev_auth_enabled_user: bool = True
 
     def effective_csrf_secret(self) -> str:

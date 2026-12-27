@@ -73,9 +73,29 @@ class PortalUser:
     email: str
     role_code: RoleCode
     auth_source: str
+    employee_code: str = ""
 
     def can(self, permission: str) -> bool:
         return permission in ROLE_PERMISSIONS.get(self.role_code, frozenset())
+
+
+def enforce_self_scope(user: PortalUser, requested_employee_code: str = "") -> str:
+    """Fail-closed self-only scoping for EMPLOYEE role across reads and exports."""
+    if user.role_code != "EMPLOYEE":
+        return requested_employee_code
+    own = user.employee_code.strip().upper()
+    if not own:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản nhân viên chưa được gắn mã NV — chặn truy cập (fail-closed).",
+        )
+    req = requested_employee_code.strip().upper()
+    if req and req != own:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Nhân viên chỉ được phép xem dữ liệu của chính mình.",
+        )
+    return own
 
 
 def get_current_user(
@@ -101,6 +121,7 @@ def get_current_user(
             email=settings.dev_user_email,
             role_code=settings.dev_user_role,
             auth_source="DEV_LOCAL",
+            employee_code=settings.dev_employee_code.strip().upper(),
         )
 
     # IapAuth mode: fail closed until Week 5 IAP JWT signature verification is wired.

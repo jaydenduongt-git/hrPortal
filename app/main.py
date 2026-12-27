@@ -22,6 +22,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth import (
     PortalUser,
+    enforce_self_scope,
     make_csrf_token,
     require_permission,
     require_roles,
@@ -376,10 +377,11 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        effective_q = enforce_self_scope(user, q)
         pager = fetch_daily_attendance_page(
             engine,
             branches=branch,
-            search=q,
+            search=effective_q,
             start_date=start_date,
             end_date=end_date,
             years=year,
@@ -392,7 +394,7 @@ def create_app() -> FastAPI:
         )
         filters = {
             "branch": branch,
-            "q": q,
+            "q": effective_q,
             "start_date": start_date,
             "end_date": end_date,
             "year": year,
@@ -446,10 +448,11 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        effective_q = enforce_self_scope(user, q)
         pager = fetch_daily_attendance_page(
             engine,
             branches=branch,
-            search=q,
+            search=effective_q,
             start_date=start_date,
             end_date=end_date,
             years=year,
@@ -462,7 +465,7 @@ def create_app() -> FastAPI:
         )
         filters = {
             "branch": branch,
-            "q": q,
+            "q": effective_q,
             "start_date": start_date,
             "end_date": end_date,
             "year": year,
@@ -1248,11 +1251,12 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
+        effective_q = enforce_self_scope(user, q)
         rows_data: list[dict[str, Any]] = []
         page_num = 1
         while len(rows_data) < MAX_EXPORT_ROWS:
             batch = fetch_daily_attendance_page(
-                engine, branches=branch, search=q, start_date=start_date, end_date=end_date,
+                engine, branches=branch, search=effective_q, start_date=start_date, end_date=end_date,
                 years=year, months=month, include_demo=include_demo, page=page_num, page_size=200,
                 sort=sort, sort_dir=dir,
             )
@@ -1477,6 +1481,7 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_permission("punch:read")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        enforce_self_scope(user, employee_code)
         try:
             att_date = datetime.date.fromisoformat(attendance_date.strip())
         except ValueError as exc:

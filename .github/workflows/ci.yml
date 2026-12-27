@@ -19,8 +19,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  root-tests:
+    name: Root Portal & Schema Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install portal test dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements/portal.txt
+      - name: Run root unit & contract tests
+        run: python -m unittest discover -s tests -v
+
   lint-and-test:
-    name: Lint & Unit Tests
+    name: Lint & Unit Tests (hr-attendance)
     runs-on: ubuntu-latest
     defaults:
       run:
