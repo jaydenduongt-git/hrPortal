@@ -585,53 +585,107 @@ html, body {
   opacity: 0.92;
 }
 
-/* Desktop 100% width fit (ZERO horizontal scroll on 1280px–1440px) */
+/* Compact single-line header bar above /lich grid + auto-sized columns */
+.lich-compact-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.lich-tabs-inline {
+  margin-bottom: 0;
+}
+
+.lich-legend-inline {
+  gap: 10px;
+  font-size: 11px;
+}
+
+.lich-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lich-zalo-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.lich-dl-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.lich-dl-link:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+/* Desktop 100% width fit with auto-sized horizontal columns */
 body.page-lich .container {
   max-width: 100%;
-  padding-left: 10px;
-  padding-right: 10px;
+  padding: 6px 10px 14px;
 }
 
 @media (min-width: 1024px) {
+  body.page-lich .lich-matrix-card {
+    padding: 4px;
+  }
+
   body.page-lich .lich-matrix-wrap {
     overflow-x: visible;
   }
 
   body.page-lich .lich-matrix {
-    table-layout: fixed;
+    table-layout: auto;
     width: 100%;
     min-width: 0;
   }
 
+  body.page-lich .lich-matrix thead th,
+  body.page-lich .lich-matrix tbody td,
+  body.page-lich .lich-matrix tbody th {
+    padding: 3px 4px;
+  }
+
   body.page-lich .lich-matrix thead th.lich-sticky-col,
   body.page-lich .lich-matrix tbody th.lich-sticky-col {
-    width: 126px;
-    min-width: 126px;
-    max-width: 126px;
+    width: 1%;
+    white-space: nowrap;
+    min-width: 112px;
   }
 
   body.page-lich .lich-cell {
     min-width: 0;
-    padding: 4px;
     vertical-align: top;
   }
 
   body.page-lich .lich-chip {
-    padding: 3px 5px;
+    padding: 2px 5px;
     font-size: 11.5px;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
+    line-height: 1.25;
   }
 
-  body.page-lich .lich-chip-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  body.page-lich .lich-add-btn {
+    padding: 1px 4px;
+    font-size: 11px;
   }
 
-  body.page-lich .lich-picker-search {
-    min-width: 0;
-  }
-
+  body.page-lich .lich-picker-search,
   body.page-lich .lich-suffix-input {
     min-width: 0;
   }

@@ -1,44 +1,47 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="card" style="margin-bottom:12px;">
-  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-    <div>
-      <h1 style="margin:0;">Lịch xoay ca · Ma trận tương tác ({{ matrix.activeBranch }} · Tuần {{ matrix.activeWeek }})</h1>
-      <p class="muted" style="margin:4px 0 0;">
-        Bấm vào tên (<code>employeeNickName</code>) để đổi người, thêm ghi chú cuối tên (vd: <code>TC</code>), hoặc bấm <strong>+</strong> để thêm nhân viên vào ca. Hiện đủ <strong>{{ matrix.totalShifts }}</strong> ca.
-      </p>
-    </div>
+{% set png_url = '/lich/export.png?branch=' ~ matrix.activeBranch ~ '&week=' ~ matrix.activeWeek %}
+{% for sc in matrix.addedShifts %}{% set png_url = png_url ~ '&add=' ~ (sc | urlencode) %}{% endfor %}
+
+<div class="lich-compact-bar">
+  <nav class="lich-tabs lich-tabs-inline" aria-label="Chọn chi nhánh">
+    {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
+    {% for bc in matrix.branches %}
+      <a href="/lich?branch={{ bc }}&amp;week={{ matrix.activeWeek }}"
+         class="lich-tab{% if bc == matrix.activeBranch %} active{% endif %}">
+        {{ branch_labels.get(bc, bc) }}
+      </a>
+    {% endfor %}
+  </nav>
+
+  <div class="lich-legend lich-legend-inline" aria-label="Chú giải màu ô lịch">
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Ghi chú</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added-emp"></span> +NV</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Đổi</span>
+    <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Ca thêm</span>
+  </div>
+
+  <div class="lich-bar-actions">
     {% if not writes_enabled %}
-      <span class="badge badge-warn">Chỉ đọc (bật ALLOW_LOCAL_DEV_WRITES=1 để sửa ô)</span>
+      <span class="badge badge-warn">Chỉ đọc</span>
     {% endif %}
-    <a class="btn"
+    <button type="button"
+            class="btn btn-primary lich-zalo-btn"
+            data-zalo-copy="/lich/export.png?branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}{% for sc in matrix.addedShifts %}&amp;add={{ sc | urlencode }}{% endfor %}"
+            data-zalo-filename="lich_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">
+      📸 Copy ảnh Zalo
+    </button>
+    <a class="lich-dl-link"
        href="/lich/export.png?branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}{% for sc in matrix.addedShifts %}&amp;add={{ sc | urlencode }}{% endfor %}"
-       download="lich_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">📸 Tải ảnh Zalo</a>
+       download="lich_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png"
+       title="Tải file PNG về máy">⬇</a>
   </div>
-  {% if msg %}
-    <div class="banner banner-info" style="margin-top:10px;">{{ msg }}</div>
-  {% endif %}
-  <div class="lich-toolbar">
-    <div class="lich-legend" aria-label="Chú giải màu ô lịch">
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam = Ghi chú cuối</span>
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added-emp"></span> Xanh lá (+NV) = Mới thêm người</span>
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Nét đứt = Đổi người</span>
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Xanh dương = Ca thêm</span>
-    </div>
-  </div>
-</section>
+</div>
 
+{% if msg %}
+  <div class="banner banner-info">{{ msg }}</div>
+{% endif %}
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
-
-<nav class="lich-tabs" aria-label="Chọn chi nhánh">
-  {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
-  {% for bc in matrix.branches %}
-    <a href="/lich?branch={{ bc }}&amp;week={{ matrix.activeWeek }}"
-       class="lich-tab{% if bc == matrix.activeBranch %} active{% endif %}">
-      {{ branch_labels.get(bc, bc) }}
-    </a>
-  {% endfor %}
-</nav>
 
 {% set can_edit_matrix = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId is not none and matrix.activeVersionStatus == 'DRAFT') %}
 
