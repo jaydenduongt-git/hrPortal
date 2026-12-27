@@ -1,25 +1,38 @@
-<div id="cell-{{ cell.assignmentId }}" class="lich-cell-editor">
+<form id="cell-{{ cell.assignmentId }}"
+      class="lich-cell-editor"
+      hx-post="/api/lich/cell"
+      hx-target="#cell-{{ cell.assignmentId }}"
+      hx-swap="outerHTML"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <input type="hidden" name="assignment_id" value="{{ cell.assignmentId }}">
+  <input type="hidden" name="expected_employee_id" value="{{ cell.employeeId }}">
+  <input type="hidden" name="expected_cell_suffix" value="{{ cell.cellSuffix or '' }}">
   <select name="new_employee_code"
           class="lich-select"
-          hx-post="/api/lich/cell"
-          hx-trigger="change"
-          hx-target="#cell-{{ cell.assignmentId }}"
-          hx-swap="outerHTML"
-          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
-          hx-vals='{"assignment_id": "{{ cell.assignmentId }}", "expected_employee_id": "{{ cell.employeeId }}"}'
           aria-label="Chọn nhân viên thay thế"
           {% if not writes_enabled %}disabled{% endif %}>
     {% for emp in employees %}
       <option value="{{ emp.employeeCode }}"{% if emp.employeeCode == cell.employeeCode %} selected{% endif %}>
-        {{ emp.displayName }} ({{ emp.branchCode or '?' }})
+        {{ emp.employeeNickName }}{% if emp.nickNameCount and emp.nickNameCount > 1 %} · {{ emp.employeeCode }}{% endif %} ({{ emp.branchCode or '?' }})
       </option>
     {% endfor %}
     <option value="">— Bỏ / Trống ca —</option>
   </select>
-  <button type="button"
-          class="lich-cancel"
-          hx-get="/partials/lich/cell/{{ cell.assignmentId }}"
-          hx-target="#cell-{{ cell.assignmentId }}"
-          hx-swap="outerHTML"
-          title="Hủy">✕</button>
-</div>
+  <input type="text"
+         name="cell_suffix"
+         class="lich-suffix-input"
+         value="{{ cell.cellSuffix or '' }}"
+         maxlength="20"
+         placeholder="Ghi chú (vd: TC)"
+         aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-editor-actions">
+    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Lưu</button>
+    <button type="button"
+            class="lich-cancel"
+            hx-get="/partials/lich/cell/{{ cell.assignmentId }}"
+            hx-target="#cell-{{ cell.assignmentId }}"
+            hx-swap="outerHTML"
+            title="Hủy">✕</button>
+  </div>
+</form>

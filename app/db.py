@@ -2099,13 +2099,42 @@ def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> d
     }
 
 
+def fetch_shift_template_options(engine: Engine) -> list[dict[str, Any]]:
+    """Active shift templates from hr.\"vwShiftTemplateOptions\" (no direct core* access)."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT "templateId", "shiftCode", "startLocal", "endLocal", "durationMin", "ruleOwner"
+                FROM hr."vwShiftTemplateOptions"
+                ORDER BY "startLocal" ASC, "shiftCode" ASC
+                """
+            )
+        ).mappings().all()
+    return [
+        {
+            "templateId": r["templateId"],
+            "shiftCode": str(r["shiftCode"]),
+            "startLocal": str(r["startLocal"])[:5],
+            "endLocal": str(r["endLocal"])[:5],
+            "durationMin": int(r["durationMin"]),
+            "ruleOwner": str(r["ruleOwner"]),
+        }
+        for r in rows
+    ]
+
+
 def fetch_schedule_matrix(
     engine: Engine,
     *,
     branch_code: str = "CN1",
     week_start: datetime.date | None = None,
+    added_shifts: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Read-only Excel-like weekly matrix from hr.\"vwScheduleMatrix\" (zero LIMIT truncation)."""
+    shift_options = fetch_shift_template_options(engine)
+    option_by_code = {s["shiftCode"].upper(): s for s in shift_options}
+
     with engine.connect() as conn:
         branches = [
             str(r[0])
@@ -2140,7 +2169,12 @@ def fetch_schedule_matrix(
     shift_order: list[dict[str, Any]] = []
     shift_seen: set[str] = set()
     cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = {}
+    active_version_id: int | None = None
+    active_version_status: str = "DRAFT"
     for r in rows:
+        if active_version_id is None:
+            active_version_id = int(r["versionId"])
+            active_version_status = str(r["versionStatus"])
         sc = str(r["shiftCode"])
         if sc not in shift_seen:
             shift_seen.add(sc)
@@ -2154,15 +2188,41 @@ def fetch_schedule_matrix(
         key = (sc, r["attendanceDate"])
         cells.setdefault(key, []).append(r)
 
+    # Append user-requested ?add=<shiftCode> rows (validated against vwShiftTemplateOptions; no fake DB rows!)
+    valid_added: list[str] = []
+    for raw_sc in added_shifts or ():
+        key_sc = str(raw_sc).strip().upper()
+        if not key_sc or key_sc not in option_by_code:
+            continue
+        opt = option_by_code[key_sc]
+        if opt["shiftCode"] not in valid_added:
+            valid_added.append(opt["shiftCode"])
+        if opt["shiftCode"] not in shift_seen:
+            shift_seen.add(opt["shiftCode"])
+            shift_order.append(
+                {
+                    "shiftCode": opt["shiftCode"],
+                    "startLocal": opt["startLocal"],
+                    "endLocal": opt["endLocal"],
+                    "isAddedRow": True,
+                }
+            )
+
+    shift_order.sort(key=lambda s: (s["startLocal"], s["shiftCode"]))
+
     return {
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
         "weeks": weeks or [active_week],
         "activeBranch": active_branch,
         "activeWeek": active_week,
+        "activeVersionId": active_version_id,
+        "activeVersionStatus": active_version_status,
         "days": days,
         "shifts": shift_order,
         "cells": cells,
         "totalShifts": len(rows),
+        "shiftOptions": shift_options,
+        "addedShifts": valid_added,
     }
 
 
@@ -2180,10 +2240,9 @@ def fetch_employee_options(engine: Engine) -> list[dict[str, Any]]:
         rows = conn.execute(
             text(
                 """
-                SELECT "employeeId", "employeeCode", "displayName", "branchCode"
-                FROM hr."vwEmployeeDirectory"
-                WHERE "employeeCode" NOT LIKE 'DEMO%'
-                ORDER BY "displayName" ASC, "employeeCode" ASC
+                SELECT "employeeId", "employeeCode", "displayName", "employeeNickName", "branchCode", "nickNameCount"
+                FROM hr."vwScheduleEmployeeOptions"
+                ORDER BY "employeeNickName" ASC, "employeeCode" ASC
                 """
             )
         ).mappings().all()
@@ -2195,17 +2254,21 @@ def update_schedule_cell(
     *,
     assignment_id: int,
     expected_employee_id: int,
+    expected_cell_suffix: str | None,
     new_employee_code: str,
+    new_cell_suffix: str | None,
     actor_email: str,
     actor_role: str,
 ) -> dict[str, Any]:
-    """Atomically reassign or clear a DRAFT schedule cell via hr.\"fnUpdateScheduleCell\"."""
+    """Atomically reassign, update suffix, or clear a DRAFT schedule cell via hr.\"fnUpdateScheduleCell\"."""
     sql = text(
         """
         SELECT * FROM hr."fnUpdateScheduleCell"(
             CAST(:assignment_id AS BIGINT),
             CAST(:expected_employee_id AS BIGINT),
+            CAST(:expected_cell_suffix AS VARCHAR),
             CAST(:new_employee_code AS VARCHAR),
+            CAST(:new_cell_suffix AS VARCHAR),
             CAST(:actor_email AS VARCHAR),
             CAST(:actor_role AS VARCHAR)
         )
@@ -2217,7 +2280,50 @@ def update_schedule_cell(
             {
                 "assignment_id": int(assignment_id),
                 "expected_employee_id": int(expected_employee_id),
+                "expected_cell_suffix": expected_cell_suffix if expected_cell_suffix is not None else "",
                 "new_employee_code": new_employee_code.strip(),
+                "new_cell_suffix": new_cell_suffix if new_cell_suffix is not None else "",
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def add_schedule_cell(
+    write_engine: Engine,
+    *,
+    version_id: int,
+    shift_code: str,
+    attendance_date: datetime.date,
+    employee_code: str,
+    cell_suffix: str | None,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Atomically add an employee assignment into a DRAFT schedule cell via hr.\"fnAddScheduleCell\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnAddScheduleCell"(
+            CAST(:version_id AS BIGINT),
+            CAST(:shift_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:employee_code AS VARCHAR),
+            CAST(:cell_suffix AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "version_id": int(version_id),
+                "shift_code": shift_code.strip().upper(),
+                "attendance_date": attendance_date,
+                "employee_code": employee_code.strip(),
+                "cell_suffix": cell_suffix if cell_suffix is not None else "",
                 "actor_email": actor_email.strip(),
                 "actor_role": actor_role.strip().upper(),
             },

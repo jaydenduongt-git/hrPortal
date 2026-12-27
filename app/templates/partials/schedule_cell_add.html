@@ -1,0 +1,38 @@
+<form id="add-{{ version_id }}-{{ shift_code }}-{{ attendance_date }}"
+      class="lich-cell-editor lich-cell-add-form"
+      hx-post="/api/lich/cell/add"
+      hx-target="this"
+      hx-swap="outerHTML"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <input type="hidden" name="version_id" value="{{ version_id }}">
+  <input type="hidden" name="shift_code" value="{{ shift_code }}">
+  <input type="hidden" name="attendance_date" value="{{ attendance_date }}">
+  <select name="employee_code"
+          class="lich-select"
+          required
+          aria-label="Chọn nhân viên thêm vào ca"
+          {% if not writes_enabled %}disabled{% endif %}>
+    <option value="">— Chọn nhân viên —</option>
+    {% for emp in employees %}
+      <option value="{{ emp.employeeCode }}">
+        {{ emp.employeeNickName }}{% if emp.nickNameCount and emp.nickNameCount > 1 %} · {{ emp.employeeCode }}{% endif %} ({{ emp.branchCode or '?' }})
+      </option>
+    {% endfor %}
+  </select>
+  <input type="text"
+         name="cell_suffix"
+         class="lich-suffix-input"
+         maxlength="20"
+         placeholder="Ghi chú (vd: TC)"
+         aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-editor-actions">
+    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Thêm</button>
+    <button type="button"
+            class="lich-cancel"
+            hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}"
+            hx-target="closest form"
+            hx-swap="outerHTML"
+            title="Hủy">✕</button>
+  </div>
+</form>

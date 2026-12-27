@@ -186,6 +186,17 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
                 continue
             if existing_v:
                 vid = int(existing_v["versionId"])
+                audit_cnt = int(
+                    conn.execute(
+                        text('SELECT COUNT(*) FROM hr."coreShiftAssignmentAudit" WHERE "versionId" = :vid'),
+                        {"vid": vid},
+                    ).scalar_one()
+                )
+                if audit_cnt > 0:
+                    raise SystemExit(
+                        f"Refusing to overwrite DRAFT versionId={vid} ({b_code}): "
+                        f"found {audit_cnt} manual audit edit(s) in hr.\"coreShiftAssignmentAudit\"."
+                    )
                 conn.execute(text('DELETE FROM hr."coreShiftAssignment" WHERE "versionId" = :vid'), {"vid": vid})
             else:
                 vid = int(

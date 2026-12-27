@@ -203,21 +203,170 @@ html, body {
 }
 
 .lich-chip-override {
-  border-color: #d97706;
-  background: #fffbeb;
+  border-style: dashed;
+  border-color: #64748b;
+  background: #f8fafc;
 }
 
 .lich-chip-tag {
   font-size: 10px;
   font-weight: 700;
-  color: #b45309;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+/* Bright orange highlight strictly reserved for cells with extra suffix text (WCAG AA 7.6:1) */
+.lich-chip-has-suffix {
+  background: #ff8c00;
+  color: #111827;
+  border: 1.5px solid #9a3412;
+  font-weight: 600;
+}
+
+.lich-chip-has-suffix:hover {
+  background: #ff7a00;
+  border-color: #7c2d12;
+}
+
+.lich-chip-has-suffix .lich-chip-tag {
+  color: #111827;
+}
+
+.lich-chip-main {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lich-chip-suffix {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #9a3412;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid #9a3412;
+  line-height: 1.45;
+}
+
+td.lich-cell:has(.lich-chip-has-suffix) {
+  box-shadow: inset 0 0 0 2px #ff8c00;
+  background: #fff7ed;
+}
+
+.lich-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.lich-add-shift-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lich-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lich-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lich-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.lich-swatch-suffix {
+  background: #ff8c00;
+  border: 1.5px solid #9a3412;
+}
+
+.lich-swatch-override {
+  background: #f8fafc;
+  border: 1.5px dashed #64748b;
+}
+
+.lich-row-added th.lich-shift-hdr {
+  background: #eff6ff;
+}
+
+.lich-add-btn {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  padding: 2px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.lich-add-btn:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .lich-cell-editor {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 4px;
   margin-bottom: 4px;
+  padding: 4px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.lich-suffix-input {
+  width: 100%;
+  min-width: 110px;
+  padding: 3px 5px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+}
+
+.lich-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lich-save {
+  flex: 1;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: #fff;
+  border-radius: 5px;
+  cursor: pointer;
 }
 
 .lich-select {

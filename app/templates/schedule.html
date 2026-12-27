@@ -5,7 +5,7 @@
     <div>
       <h1 style="margin:0;">Lịch xoay ca · Ma trận tương tác ({{ matrix.activeBranch }} · Tuần {{ matrix.activeWeek }})</h1>
       <p class="muted" style="margin:4px 0 0;">
-        Bấm trực tiếp vào tên nhân viên trong ô để đổi người hoặc bỏ ca (cập nhật ngay 1 ô, không tải lại trang). Hiện đủ <strong>{{ matrix.totalShifts }}</strong> ca.
+        Bấm vào tên (<code>employeeNickName</code>) để đổi người, thêm ghi chú cuối tên (vd: <code>TC</code>), hoặc bấm <strong>+</strong> để thêm nhân viên vào ca. Hiện đủ <strong>{{ matrix.totalShifts }}</strong> ca.
       </p>
     </div>
     {% if not writes_enabled %}
@@ -15,6 +15,27 @@
   {% if msg %}
     <div class="banner banner-info" style="margin-top:10px;">{{ msg }}</div>
   {% endif %}
+  <div class="lich-toolbar">
+    <form method="get" action="/lich" class="lich-add-shift-form">
+      <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
+      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+      {% for sc in matrix.addedShifts %}
+        <input type="hidden" name="add" value="{{ sc }}">
+      {% endfor %}
+      <label for="lich-add-shift-select" class="muted" style="font-size:12px; font-weight:600;">+ Thêm ca / khung giờ:</label>
+      <select id="lich-add-shift-select" name="add" class="lich-select" style="width:auto; min-width:200px;">
+        <option value="">— Chọn ca từ danh sách —</option>
+        {% for opt in matrix.shiftOptions %}
+          <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn">+ Hiện hàng ca</button>
+    </form>
+    <div class="lich-legend" aria-label="Chú giải màu ô lịch">
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam sáng = Có ghi chú cuối tên (chỉ hiển thị)</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Viền nét đứt = Đã sửa thủ công</span>
+    </div>
+  </div>
 </section>
 
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
@@ -28,6 +49,8 @@
     </a>
   {% endfor %}
 </nav>
+
+{% set can_edit_matrix = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId is not none and matrix.activeVersionStatus == 'DRAFT') %}
 
 <section class="card lich-matrix-card">
   <div class="table-wrap lich-matrix-wrap">
@@ -46,7 +69,7 @@
       </thead>
       <tbody>
         {% for s in matrix.shifts %}
-        <tr>
+        <tr{% if s.isAddedRow %} class="lich-row-added"{% endif %}>
           <th class="lich-sticky-col lich-shift-hdr">
             <div><code>{{ s.shiftCode }}</code></div>
             <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
@@ -57,8 +80,16 @@
               {% for cell in items %}
                 {% include "partials/schedule_cell.html" %}
               {% else %}
-                <span class="lich-empty">—</span>
+                {% if not can_edit_matrix %}<span class="lich-empty">—</span>{% endif %}
               {% endfor %}
+              {% if can_edit_matrix %}
+                <button type="button"
+                        class="lich-add-btn"
+                        hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}"
+                        hx-target="this"
+                        hx-swap="outerHTML"
+                        title="Thêm nhân viên vào {{ s.shiftCode }} ngày {{ d.strftime('%d/%m') }}">+</button>
+              {% endif %}
             </td>
           {% endfor %}
         </tr>

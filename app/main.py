@@ -1975,6 +1975,7 @@ def create_app() -> FastAPI:
         request: Request,
         branch: str = Query(default="CN1"),
         week: str = Query(default=""),
+        add: list[str] = Query(default=[]),
         version_id: int | None = Query(default=None),
         msg: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
@@ -1997,12 +1998,132 @@ def create_app() -> FastAPI:
                 "active_nav": "lich",
                 "page_title": "Lịch xoay ca",
                 "msg": msg,
-                "matrix": fetch_schedule_matrix(engine, branch_code=safe_branch, week_start=week_date),
+                "matrix": fetch_schedule_matrix(
+                    engine,
+                    branch_code=safe_branch,
+                    week_start=week_date,
+                    added_shifts=add,
+                ),
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
+
+    @application.get("/partials/lich/cell/add", response_class=HTMLResponse)
+    def partial_schedule_cell_add(
+        request: Request,
+        version_id: int = Query(...),
+        shift_code: str = Query(...),
+        attendance_date: str = Query(...),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_cell_add.html",
+            context={
+                "request": request,
+                "version_id": version_id,
+                "shift_code": shift_code.strip().upper(),
+                "attendance_date": attendance_date.strip(),
+                "employees": fetch_employee_options(engine),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.get("/partials/lich/cell/add-btn", response_class=HTMLResponse)
+    def partial_schedule_cell_add_btn(
+        request: Request,
+        version_id: int = Query(...),
+        shift_code: str = Query(...),
+        attendance_date: str = Query(...),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+    ) -> HTMLResponse:
+        from urllib.parse import quote
+        sc = shift_code.strip().upper()
+        ad = attendance_date.strip()
+        sc_esc = html.escape(sc)
+        ad_esc = html.escape(ad)
+        sc_url = quote(sc, safe="")
+        ad_url = quote(ad, safe="")
+        return HTMLResponse(
+            content=(
+                f'<button type="button" class="lich-add-btn" '
+                f'hx-get="/partials/lich/cell/add?version_id={int(version_id)}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}" '
+                f'hx-target="this" hx-swap="outerHTML" '
+                f'title="Thêm nhân viên vào {sc_esc} ngày {ad_esc}">+</button>'
+            )
+        )
+
+    @application.post("/api/lich/cell/add", response_class=HTMLResponse)
+    async def api_add_schedule_cell(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        from urllib.parse import quote
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            vid = int(form.get("version_id", "0"))
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số thêm ca không hợp lệ.",
+            ) from exc
+        sc = form.get("shift_code", "").strip().upper()
+        emp_code = form.get("employee_code", "").strip()
+        suffix = form.get("cell_suffix", "")
+        sc_esc = html.escape(sc)
+        sc_url = quote(sc, safe="")
+        ad_url = quote(adate.isoformat(), safe="")
+        add_btn_html = (
+            f'<button type="button" class="lich-add-btn" '
+            f'hx-get="/partials/lich/cell/add?version_id={vid}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}" '
+            f'hx-target="this" hx-swap="outerHTML" '
+            f'title="Thêm nhân viên vào {sc_esc} ngày {adate.strftime("%d/%m")}">+</button>'
+        )
+        try:
+            res = add_schedule_cell(
+                get_write_engine(),
+                version_id=vid,
+                shift_code=sc,
+                attendance_date=adate,
+                employee_code=emp_code,
+                cell_suffix=suffix,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            safe_msg = html.escape(orig_msg)
+            return HTMLResponse(
+                content=(
+                    f'{add_btn_html}'
+                    f'<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">'
+                    f'Không thể thêm ca: {safe_msg}</div>'
+                )
+            )
+        new_cell = fetch_schedule_cell(engine, int(res["assignmentId"]))
+        warn_cnt = int(res.get("restWarnings") or 0)
+        nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
+        suf_txt = f" {res['cellSuffix']}" if res.get("cellSuffix") else ""
+        toast = f"✓ Đã thêm {nick}{suf_txt} ({res['employeeCode']}) vào {sc} ngày {adate.strftime('%d/%m')}"
+        if warn_cnt > 0:
+            toast += f" · ⚠ Cảnh báo nghỉ < 12h ({warn_cnt} cặp ngày)"
+        chip_html = TEMPLATES.env.get_template("partials/schedule_cell.html").render(
+            cell=new_cell,
+            writes_enabled=True,
+            toast_msg=toast,
+            toast_kind="err" if warn_cnt > 0 else "ok",
+        )
+        return HTMLResponse(content=f"{chip_html}{add_btn_html}")
 
     @application.get("/partials/lich/cell/{assignment_id}", response_class=HTMLResponse)
     def partial_schedule_cell(
@@ -2066,13 +2187,17 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Tham số ca không hợp lệ.",
             ) from exc
+        exp_suffix = form.get("expected_cell_suffix", "")
         new_code = form.get("new_employee_code", "")
+        new_suffix = form.get("cell_suffix", "")
         try:
             res = update_schedule_cell(
                 get_write_engine(),
                 assignment_id=aid,
                 expected_employee_id=exp_eid,
+                expected_cell_suffix=exp_suffix,
                 new_employee_code=new_code,
+                new_cell_suffix=new_suffix,
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
@@ -2098,11 +2223,18 @@ def create_app() -> FastAPI:
             )
         if res["actionCode"] == "CLEAR":
             return HTMLResponse(
-                content='<span class="lich-empty">— (Đã bỏ ca)</span><div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-ok">✓ Đã bỏ nhân viên khỏi ô ca (đã ghi audit).</div>'
+                content='<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-ok">✓ Đã bỏ nhân viên khỏi ô ca (đã ghi audit).</div>'
             )
         updated_cell = fetch_schedule_cell(engine, aid)
         warn_cnt = int(res.get("restWarnings") or 0)
-        toast = f"✓ Đã đổi sang {res['displayName']} ({res['employeeCode']})"
+        nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
+        suf_txt = f" {res['cellSuffix']}" if res.get("cellSuffix") else ""
+        if res["actionCode"] == "NOOP":
+            toast = "Không có thay đổi nào."
+        elif res["actionCode"] == "SUFFIX":
+            toast = f"✓ Đã cập nhật ghi chú: {nick}{suf_txt}"
+        else:
+            toast = f"✓ Đã đổi sang {nick}{suf_txt} ({res['employeeCode']})"
         if warn_cnt > 0:
             toast += f" · ⚠ Cảnh báo nghỉ < 12h ({warn_cnt} cặp ngày)"
         return TEMPLATES.TemplateResponse(

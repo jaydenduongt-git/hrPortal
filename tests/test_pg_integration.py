@@ -660,13 +660,21 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 """
                 SELECT
                     has_table_privilege('hr_portal_ro', 'hr."vwScheduleMatrix"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwShiftTemplateOptions"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwScheduleEmployeeOptions"', 'SELECT'),
                     has_table_privilege('hr_portal_ro', 'hr."coreShiftAssignmentAudit"', 'SELECT'),
                     has_function_privilege('hr_portal_rw',
-                        'hr."fnUpdateScheduleCell"(bigint,bigint,varchar,varchar,varchar)',
+                        'hr."fnUpdateScheduleCell"(bigint,bigint,varchar,varchar,varchar,varchar,varchar)',
+                        'EXECUTE'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnAddScheduleCell"(bigint,varchar,date,varchar,varchar,varchar,varchar)',
                         'EXECUTE')
                 """
             )
-            self.assertEqual(cur.fetchone(), (True, False, True))
+            self.assertEqual(cur.fetchone(), (True, True, True, False, True, True))
+
+            cur.execute('SELECT COUNT(*) FROM hr."coreEmployeeAlias"')
+            alias_count_before = cur.fetchone()[0]
 
             # Seed 2 branches, 2 synthetic employees, 1 shift template
             cur.execute('SELECT "branchId" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1')
@@ -679,8 +687,8 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             e1_id, e1_code = cur.fetchone()
             cur.execute(
                 """
-                INSERT INTO hr."coreEmployee" ("employeeCode", "deviceEmployeeCode", "displayName", "branchId", "rowHash")
-                VALUES ('CI_CELL_E2', '900998', 'Cell Test E2', %s, REPEAT('d', 64))
+                INSERT INTO hr."coreEmployee" ("employeeCode", "deviceEmployeeCode", "displayName", "nickName", "branchId", "rowHash")
+                VALUES ('CI_CELL_E2', '900998', 'Cell Test E2 Full', 'A Châu', %s, REPEAT('d', 64))
                 RETURNING "employeeId", "employeeCode"
                 """,
                 (b1_id,),
@@ -738,8 +746,8 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_xb")
             with self.assertRaises(psycopg2.errors.ExclusionViolation):
                 cur.execute(
-                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
-                    (a1_id, e1_id, e2_code, "hr@ci.pmk", "HR"),
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (a1_id, e1_id, "", e2_code, "", "hr@ci.pmk", "HR"),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_xb")
 
@@ -747,30 +755,103 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_stale")
             with self.assertRaises(psycopg2.errors.SerializationFailure):
                 cur.execute(
-                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
-                    (a1_id, 999999999, e2_code, "hr@ci.pmk", "HR"),
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (a1_id, 999999999, "", e2_code, "", "hr@ci.pmk", "HR"),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_stale")
 
-            # Clear E2 at B2 -> audit logged
+            # Suffix > 20 chars MUST be rejected!
+            cur.execute("SAVEPOINT sp_len")
+            with self.assertRaises(psycopg2.errors.StringDataRightTruncation):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (a2_id, e2_id, "", e2_code, "X" * 21, "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_len")
+
+            # Repeating own nickname in suffix MUST be rejected!
+            cur.execute("SAVEPOINT sp_rep")
+            with self.assertRaises(psycopg2.errors.InvalidParameterValue):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (a2_id, e2_id, "", e2_code, "A Châu TC", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_rep")
+
+            # Update suffix only on E2 -> SUFFIX audit, normalized spaces, employeeNickName preserved
             cur.execute(
-                'SELECT "actionCode" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
-                (a2_id, e2_id, "", "hr@ci.pmk", "HR"),
+                'SELECT "employeeNickName", "cellSuffix", "actionCode" '
+                'FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (a2_id, e2_id, "", e2_code, "  TC  ", "hr@ci.pmk", "HR"),
+            )
+            self.assertEqual(cur.fetchone(), ("A Châu", "TC", "SUFFIX"))
+
+            # Stale expectedCellSuffix MUST be blocked!
+            cur.execute("SAVEPOINT sp_stale_suf")
+            with self.assertRaises(psycopg2.errors.SerializationFailure):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (a2_id, e2_id, "", e2_code, "HV", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_stale_suf")
+
+            # Clear E2 at B2 -> audit logged with oldCellSuffix='TC'
+            cur.execute(
+                'SELECT "actionCode" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (a2_id, e2_id, "TC", "", "", "hr@ci.pmk", "HR"),
             )
             self.assertEqual(cur.fetchone()[0], "CLEAR")
-
-            # Now reassign B1 to E2 -> succeeds, origin=OVERRIDE, audit row created
             cur.execute(
-                'SELECT "employeeId", "origin", "actionCode" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
-                (a1_id, e1_id, e2_code, "hr@ci.pmk", "HR"),
+                'SELECT "oldCellSuffix" FROM hr."coreShiftAssignmentAudit" '
+                'WHERE "assignmentId" = %s AND "actionCode" = \'CLEAR\'',
+                (a2_id,),
             )
-            self.assertEqual(cur.fetchone(), (e2_id, "OVERRIDE", "REASSIGN"))
+            self.assertEqual(cur.fetchone()[0], "TC")
 
+            # Now reassign B1 to E2 with suffix 'TC' -> succeeds, origin=OVERRIDE, REASSIGN audit
             cur.execute(
-                'SELECT COUNT(*) FROM hr."coreShiftAssignmentAudit" WHERE "assignmentId" IN (%s, %s)',
-                (a1_id, a2_id),
+                'SELECT "employeeId", "employeeNickName", "cellSuffix", "origin", "actionCode" '
+                'FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (a1_id, e1_id, "", e2_code, "TC", "hr@ci.pmk", "HR"),
             )
-            self.assertEqual(cur.fetchone()[0], 2)
+            self.assertEqual(cur.fetchone(), (e2_id, "A Châu", "TC", "OVERRIDE", "REASSIGN"))
+
+            # Add E2 to next day 2026-12-29 via fnAddScheduleCell -> succeeds, ADD audit
+            cur.execute(
+                'SELECT "assignmentId", "employeeNickName", "cellSuffix", "actionCode" '
+                'FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (v1_id, "CI_CELL_S", "2026-12-29", e2_code, "TC", "hr@ci.pmk", "HR"),
+            )
+            added_aid, added_nick, added_suf, added_act = cur.fetchone()
+            self.assertEqual((added_nick, added_suf, added_act), ("A Châu", "TC", "ADD"))
+
+            # Outside horizon MUST be rejected!
+            cur.execute("SAVEPOINT sp_hor")
+            with self.assertRaises(psycopg2.errors.InvalidParameterValue):
+                cur.execute(
+                    'SELECT * FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                    (v1_id, "CI_CELL_S", "2027-02-01", e2_code, "", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_hor")
+
+            # Verify vwScheduleMatrix exposes hasCellSuffix & cellLabel
+            cur.execute(
+                'SELECT "employeeNickName", "cellSuffix", "hasCellSuffix", "cellLabel" '
+                'FROM hr."vwScheduleMatrix" WHERE "assignmentId" = %s',
+                (added_aid,),
+            )
+            self.assertEqual(cur.fetchone(), ("A Châu", "TC", True, "A Châu TC"))
+
+            # Verify audit count (SUFFIX + CLEAR on a2, REASSIGN on a1, ADD on added_aid = 4)
+            cur.execute(
+                'SELECT COUNT(*) FROM hr."coreShiftAssignmentAudit" WHERE "assignmentId" IN (%s, %s, %s)',
+                (a1_id, a2_id, added_aid),
+            )
+            self.assertEqual(cur.fetchone()[0], 4)
+
+            # Verify NO alias pollution occurred
+            cur.execute('SELECT COUNT(*) FROM hr."coreEmployeeAlias"')
+            self.assertEqual(cur.fetchone()[0], alias_count_before)
 
 
 if __name__ == "__main__":
