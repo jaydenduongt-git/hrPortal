@@ -249,51 +249,123 @@ def sync_employees_and_payroll(
                 "Reopen explicitly via Founder governance before syncing."
             )
 
-        # Replace non-DEMO payroll rows in [start_date, end_date)
+        # SCD2 Single-Table Guard: log sync run & replace payroll via close+insert versioning (never DELETE history!)
+        # Existing DELETE trigger trPayrollFinalNoDelete prevents silent history loss.
         conn.execute(
             text(
                 """
-                DELETE FROM hr."corePayrollFinal" p
-                USING hr."coreEmployee" e
-                WHERE p."employeeId" = e."employeeId"
+                INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "scopeStartDate", "scopeEndDate", "sourceRowCount", "statusCode")
+                VALUES ('dbo.tbl_AttendancePayrollFinal', :start_date, :end_date, :cnt, 'RUNNING')
+                """
+            ),
+            {"start_date": start_date, "end_date": end_date, "cnt": len(payroll_rows)},
+        )
+
+        # Load current SCD2 payroll rows in [start_date, end_date) for diff-based versioning
+        existing_pay_rows = conn.execute(
+            text(
+                """
+                SELECT p."payrollFinalId", p."employeeId", p."attendanceDate", p."shiftCode",
+                       p."versionNo", p."rowHash", p."validPeriod"
+                FROM hr."corePayrollFinal" p
+                JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = p."employeeId"
+                WHERE p."isCurrent" = TRUE
                   AND e."employeeCode" NOT LIKE 'DEMO%'
                   AND p."attendanceDate" >= :start_date
                   AND p."attendanceDate" < :end_date
                 """
             ),
             {"start_date": start_date, "end_date": end_date},
-        )
+        ).mappings().all()
+        existing_map = {
+            (int(r["employeeId"]), r["attendanceDate"], str(r["shiftCode"])): dict(r)
+            for r in existing_pay_rows
+        }
+        now_ts = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
 
+        close_pay_sql = text(
+            """
+            UPDATE hr."corePayrollFinal"
+            SET "validPeriod" = tstzrange(lower("validPeriod"), GREATEST(:now_ts, lower("validPeriod") + INTERVAL '1 microsecond'), '[)')
+            WHERE "payrollFinalId" = :pid
+            """
+        )
         insert_payroll_sql = text(
             """
             INSERT INTO hr."corePayrollFinal" (
                 "employeeId", "attendanceDate", "shiftCode",
                 "totalWorkingMin", "dayMin", "nightMin", "otMin",
-                "totalManDay", "punchStatusFlag", "calculatedDate"
+                "totalManDay", "punchStatusFlag", "calculatedDate",
+                "versionNo", "rowHash", "changeType", "validPeriod"
             )
             VALUES (
                 :employeeId, :attendanceDate, :shiftCode,
                 :totalWorkingMin, :dayMin, :nightMin, :otMin,
-                :totalManDay, :punchStatusFlag, NOW()
+                :totalManDay, :punchStatusFlag, NOW(),
+                :versionNo, :rowHash, :changeType,
+                tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)')
             )
             """
         )
-        pay_params = [
-            {
-                "employeeId": emp_ids[str(r["employeeCode"]).strip()],
-                "attendanceDate": r["attendanceDate"],
-                "shiftCode": str(r["shiftCode"]).strip(),
-                "totalWorkingMin": int(r["totalWorkingMin"]),
-                "dayMin": int(r["dayMin"]),
-                "nightMin": int(r["nightMin"]),
-                "otMin": int(r["otMin"]),
-                "totalManDay": Decimal(str(r["totalManDay"])),
-                "punchStatusFlag": r.get("punchStatusFlag"),
-            }
-            for r in payroll_rows
-        ]
-        if pay_params:
-            conn.execute(insert_payroll_sql, pay_params)
+        import hashlib as _hashlib
+
+        for r in payroll_rows:
+            eid = emp_ids[str(r["employeeCode"]).strip()]
+            adate = r["attendanceDate"]
+            scode = str(r["shiftCode"]).strip()
+            t_min = int(r["totalWorkingMin"])
+            d_min = int(r["dayMin"])
+            n_min = int(r["nightMin"])
+            o_min = int(r["otMin"])
+            m_day = Decimal(str(r["totalManDay"]))
+            p_flag = r.get("punchStatusFlag")
+            raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}"
+            rhash = _hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+            prev = existing_map.pop((eid, adate, scode), None)
+            if prev is None:
+                conn.execute(
+                    insert_payroll_sql,
+                    {
+                        "employeeId": eid,
+                        "attendanceDate": adate,
+                        "shiftCode": scode,
+                        "totalWorkingMin": t_min,
+                        "dayMin": d_min,
+                        "nightMin": n_min,
+                        "otMin": o_min,
+                        "totalManDay": m_day,
+                        "punchStatusFlag": p_flag,
+                        "versionNo": 1,
+                        "rowHash": rhash,
+                        "changeType": "INSERT",
+                        "now_ts": now_ts,
+                        "prev_low": now_ts - datetime.timedelta(seconds=1),
+                    },
+                )
+            elif str(prev["rowHash"] or "").strip() != rhash:
+                conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": prev["payrollFinalId"]})
+                conn.execute(
+                    insert_payroll_sql,
+                    {
+                        "employeeId": eid,
+                        "attendanceDate": adate,
+                        "shiftCode": scode,
+                        "totalWorkingMin": t_min,
+                        "dayMin": d_min,
+                        "nightMin": n_min,
+                        "otMin": o_min,
+                        "totalManDay": m_day,
+                        "punchStatusFlag": p_flag,
+                        "versionNo": int(prev["versionNo"]) + 1,
+                        "rowHash": rhash,
+                        "changeType": "UPDATE",
+                        "now_ts": now_ts,
+                        "prev_low": prev["validPeriod"].lower,
+                    },
+                )
+        # Soft-close any row missing in source (never DELETE history!)
+        for leftover in existing_map.values():
+            conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": leftover["payrollFinalId"]})
 
         # In-transaction exact parity verification — rolls back automatically on any mismatch!
         pg_emp_count = int(

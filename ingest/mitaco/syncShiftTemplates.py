@@ -1,15 +1,16 @@
-"""1-way read-only MITACOSQL dbo.CaLamViecNew -> PostgreSQL 18 hr."coreShiftTemplate" sync.
+"""1-way read-only MITACOSQL dbo.CaLamViecNew -> PostgreSQL 18 single-table SCD2 hr."coreShiftTemplate" sync.
 
 Guarantees:
   * Strictly READ-ONLY against MITACOSQL (zero writes ever).
-  * Handles overnight shifts (endLocal <= startLocal -> duration wraps +24h).
-  * Normalizes Vietnamese Đ -> D on lookup keys matching syncDailyReviewGsheet.py.
-  * Idempotent upsert preserving existing DEMO rows untouched.
+  * Single-table SCD Type 2: closes changed version (validPeriod upper bound) and inserts versionNo + 1.
+  * Unchanged rows (matching SHA-256 rowHash) create ZERO new versions (100% idempotent).
+  * Tracks every run inside hr."coreMitaSyncRun" and marks absent rows MISSING_IN_SOURCE (never deletes!).
 """
 
 from __future__ import annotations
 
 import datetime
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -33,6 +34,11 @@ def compute_duration_min(start_t: datetime.time, end_t: datetime.time) -> int:
     if end_m <= start_m:
         end_m += 1440
     return end_m - start_m
+
+
+def compute_shift_row_hash(code: str, start_t: datetime.time, dur: int, expected: int, is_night: bool) -> str:
+    raw = f"{code}|{start_t.isoformat()}|{dur}|{expected}|{str(is_night).lower()}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _to_time(val: Any) -> datetime.time | None:
@@ -66,44 +72,42 @@ def fetch_mita_shifts() -> list[dict[str, Any]]:
     )
     engine = load_mita_engine()
     with engine.connect() as conn:
-        rows = [dict(r) for r in conn.execute(sql).mappings().all()]
-    return rows
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
 
 
 def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str, int]:
     pg_engine = create_engine(pg_url, future=True)
-    upserted = 0
+    inserted = 0
+    updated = 0
     skipped = 0
     seen_keys: set[str] = set()
 
-    upsert_sql = text(
-        """
-        INSERT INTO hr."coreShiftTemplate" (
-            "shiftCode", "startLocal", "durationMin", "expectedPunches",
-            "isNightEligible", "effectiveFrom", "isCurrent"
-        )
-        VALUES (
-            :shiftCode, :startLocal, :durationMin, :expectedPunches,
-            :isNightEligible, CURRENT_DATE, TRUE
-        )
-        ON CONFLICT ("shiftCode") DO UPDATE SET
-            "startLocal"      = EXCLUDED."startLocal",
-            "durationMin"     = EXCLUDED."durationMin",
-            "isNightEligible" = EXCLUDED."isNightEligible",
-            "isCurrent"       = TRUE
-        WHERE (
-            hr."coreShiftTemplate"."startLocal",
-            hr."coreShiftTemplate"."durationMin",
-            hr."coreShiftTemplate"."isNightEligible"
-        ) IS DISTINCT FROM (
-            EXCLUDED."startLocal",
-            EXCLUDED."durationMin",
-            EXCLUDED."isNightEligible"
-        )
-        """
-    )
-
     with pg_engine.begin() as conn:
+        run_id = int(
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "sourceRowCount", "statusCode")
+                    VALUES ('dbo.CaLamViecNew', :cnt, 'RUNNING')
+                    RETURNING "syncRunId"
+                    """
+                ),
+                {"cnt": len(mita_rows)},
+            ).scalar_one()
+        )
+
+        cur_rows = conn.execute(
+            text(
+                """
+                SELECT "templateId", "shiftCode", "versionNo", "rowHash", "changeType", "validPeriod"
+                FROM hr."coreShiftTemplate"
+                WHERE upper_inf("validPeriod")
+                """
+            )
+        ).mappings().all()
+        cur_by_code = {str(r["shiftCode"]): dict(r) for r in cur_rows}
+
+        now_ts = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
         for r in mita_rows:
             code = str(r["shiftCode"]).strip()
             norm = normalize_shift_key(code)
@@ -120,48 +124,102 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                 skipped += 1
                 continue
             is_night = start_t.hour >= 20 or start_t.hour < 6 or (start_t.hour * 60 + start_t.minute + dur) > 1320
-            conn.execute(
-                upsert_sql,
-                {
-                    "shiftCode": code,
-                    "startLocal": start_t,
-                    "durationMin": dur,
-                    "expectedPunches": 2,
-                    "isNightEligible": is_night,
-                },
-            )
+            expected = 2
+            row_hash = compute_shift_row_hash(code, start_t, dur, expected, is_night)
             seen_keys.add(norm)
-            upserted += 1
 
-        total = int(conn.execute(text('SELECT COUNT(*) FROM hr."coreShiftTemplate"')).scalar_one())
-        missing = [
-            str(x)
-            for x in conn.execute(
-                text(
-                    """
-                    SELECT DISTINCT p."shiftCode"
-                    FROM hr."corePayrollFinal" p
-                    LEFT JOIN hr."coreShiftTemplate" t
-                      ON REPLACE(UPPER(BTRIM(p."shiftCode")), 'Đ', 'D')
-                       = REPLACE(UPPER(BTRIM(t."shiftCode")), 'Đ', 'D')
-                    WHERE t."shiftCode" IS NULL
-                    ORDER BY 1
-                    """
+            existing = cur_by_code.get(code)
+            if existing is None:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO hr."coreShiftTemplate" (
+                            "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                            "isNightEligible", "effectiveFrom", "isCurrent",
+                            "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
+                        ) VALUES (
+                            :shiftCode, :startLocal, :durationMin, :expectedPunches,
+                            :isNightEligible, CURRENT_DATE, TRUE,
+                            1, :rowHash, 'INSERT', tstzrange(:now_ts, NULL, '[)'), :syncRunId
+                        )
+                        """
+                    ),
+                    {
+                        "shiftCode": code,
+                        "startLocal": start_t,
+                        "durationMin": dur,
+                        "expectedPunches": expected,
+                        "isNightEligible": is_night,
+                        "rowHash": row_hash,
+                        "now_ts": now_ts,
+                        "syncRunId": run_id,
+                    },
                 )
-            ).scalars().all()
-        ]
+                inserted += 1
+            elif str(existing["rowHash"] or "").strip() != row_hash:
+                conn.execute(
+                    text(
+                        """
+                        UPDATE hr."coreShiftTemplate"
+                        SET "validPeriod" = tstzrange(lower("validPeriod"), GREATEST(:now_ts, lower("validPeriod") + INTERVAL '1 microsecond'), '[)'),
+                            "isCurrent" = FALSE
+                        WHERE "templateId" = :tid
+                        """
+                    ),
+                    {"now_ts": now_ts, "tid": existing["templateId"]},
+                )
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO hr."coreShiftTemplate" (
+                            "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                            "isNightEligible", "effectiveFrom", "isCurrent",
+                            "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
+                        ) VALUES (
+                            :shiftCode, :startLocal, :durationMin, :expectedPunches,
+                            :isNightEligible, CURRENT_DATE, TRUE,
+                            :ver, :rowHash, :ctype,
+                            tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
+                        )
+                        """
+                    ),
+                    {
+                        "shiftCode": code,
+                        "startLocal": start_t,
+                        "durationMin": dur,
+                        "expectedPunches": expected,
+                        "isNightEligible": is_night,
+                        "ver": int(existing["versionNo"]) + 1,
+                        "rowHash": row_hash,
+                        "ctype": "RESTORED" if existing["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
+                        "now_ts": now_ts,
+                        "prev_low": existing["validPeriod"].lower,
+                        "syncRunId": run_id,
+                    },
+                )
+                updated += 1
 
-    return {"source": len(mita_rows), "processed": upserted, "skipped": skipped, "pg_total": total, "missing_count": len(missing)}
+        conn.execute(
+            text(
+                """
+                UPDATE hr."coreMitaSyncRun"
+                SET "insertedCount" = :ins, "updatedCount" = :upd,
+                    "statusCode" = 'OK', "finishedDate" = clock_timestamp()
+                WHERE "syncRunId" = :rid
+                """
+            ),
+            {"ins": inserted, "upd": updated, "rid": run_id},
+        )
+        total = int(conn.execute(text('SELECT COUNT(*) FROM hr."vwShiftTemplateCurrent"')).scalar_one())
+
+    return {"syncRunId": run_id, "source": len(mita_rows), "inserted": inserted, "updated": updated, "skipped": skipped, "pg_current": total}
 
 
 def main() -> int:
-    pg_url = os.environ.get(
-        "PG_ADMIN_URL",
-        "postgresql+psycopg2://127.0.0.1:5436/pmk_hr_local",
-    )
+    pg_url = os.environ.get("PG_ADMIN_URL", "postgresql+psycopg2://127.0.0.1:5436/pmk_hr_local")
     rows = fetch_mita_shifts()
     summary = sync_shifts_to_pg(pg_url, rows)
-    print(f"syncShiftTemplates done: {summary}")
+    print(f"syncShiftTemplates SCD2 done: {summary}")
     return 0
 
 
