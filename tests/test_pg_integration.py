@@ -974,7 +974,14 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 (b1_id,),
             )
             v1_id = cur.fetchone()[0]
-            cur.execute('SELECT "employeeCode" FROM hr."vwScheduleEmployeeOptions" LIMIT 1')
+            cur.execute(
+                """
+                INSERT INTO hr."coreEmployee" ("employeeCode", "deviceEmployeeCode", "displayName", "branchId", "rowHash")
+                VALUES ('CI_XCN_E1', '900996', 'Cross CN Test E1', %s, REPEAT('9', 64))
+                RETURNING "employeeCode"
+                """,
+                (b1_id,),
+            )
             emp_code = cur.fetchone()[0]
 
             # Cross-CN shift MUST be rejected with 23514 (CheckViolation)!
