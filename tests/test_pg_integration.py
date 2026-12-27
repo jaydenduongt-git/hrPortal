@@ -423,6 +423,82 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], 4)
 
+    def test_employee_alias_resolution_and_learning(self) -> None:
+        with self.conn.cursor() as cur:
+            # Verify privileges & Vietnamese diacritic preservation (Thu != Thư)
+            cur.execute(
+                """
+                SELECT
+                    hr."fnAliasKey"('  A   Châu   TC '),
+                    hr."fnAliasKey"('Thu') <> hr."fnAliasKey"('Thư'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwEmployeeAliases"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."coreEmployeeAlias"', 'SELECT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnLearnEmployeeAlias"(varchar,varchar,integer,date,varchar,varchar)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), ("A CHÂU TC", True, True, False, True))
+
+            cur.execute('SELECT "employeeId", "employeeCode" FROM hr."vwEmployeeCurrent" LIMIT 1')
+            emp_id, emp_code = cur.fetchone()
+
+            # Insert an OPEN review queue row for synthetic alias 'TEST ALIAS TC'
+            cur.execute(
+                """
+                INSERT INTO hr."coreAliasReviewQueue" ("sourceRef", "aliasRaw", "reasonCode")
+                VALUES ('ci-test', 'TEST ALIAS TC', 'UNKNOWN')
+                RETURNING "queueId"
+                """
+            )
+            qid = cur.fetchone()[0]
+
+            # Before learning -> UNKNOWN (zero fuzzy auto-merge)
+            cur.execute('SELECT "matchStatus" FROM hr."fnResolveEmployee"(%s, NULL, %s, NULL)', ("TEST ALIAS TC", "2026-12-20"))
+            self.assertEqual(cur.fetchone()[0], "UNKNOWN")
+
+            # Unauthorized role blocked
+            cur.execute("SAVEPOINT sp_alias_auth")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnLearnEmployeeAlias"(%s, %s, NULL, %s, %s, %s)',
+                    (emp_code, "TEST ALIAS TC", "2026-01-01", "ops@ci.pmk", "OPS_PAYROLL"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_alias_auth")
+
+            # HR learns explicit alias -> auto-resolves queued row
+            cur.execute(
+                'SELECT "aliasId", "employeeId", "resolvedCount" '
+                'FROM hr."fnLearnEmployeeAlias"(%s, %s, NULL, %s, %s, %s)',
+                (emp_code, "TEST ALIAS TC", "2026-01-01", "hr@ci.pmk", "HR"),
+            )
+            alias_id, learned_emp_id, resolved_cnt = cur.fetchone()
+            self.assertEqual(learned_emp_id, emp_id)
+            self.assertEqual(resolved_cnt, 1)
+
+            # Now resolves EXACTLY to employee & displays 9999-12-31
+            cur.execute(
+                'SELECT "employeeId", "matchStatus", "matchSource" '
+                'FROM hr."fnResolveEmployee"(%s, NULL, %s, NULL)',
+                ("  test   alias tc ", "2026-12-20"),
+            )
+            self.assertEqual(cur.fetchone(), (emp_id, "MATCHED", "GLOBAL_ALIAS"))
+
+            cur.execute('SELECT "effectiveTo"::TEXT FROM hr."vwEmployeeAliases" WHERE "aliasId" = %s', (alias_id,))
+            self.assertEqual(cur.fetchone()[0], "9999-12-31")
+
+            cur.execute('SELECT "statusCode" FROM hr."coreAliasReviewQueue" WHERE "queueId" = %s', (qid,))
+            self.assertEqual(cur.fetchone()[0], "RESOLVED")
+
+            # Temporal uniqueness blocks duplicate active alias in same global scope
+            cur.execute("SAVEPOINT sp_alias_dup")
+            with self.assertRaises(psycopg2.errors.ExclusionViolation):
+                cur.execute(
+                    'SELECT * FROM hr."fnLearnEmployeeAlias"(%s, %s, NULL, %s, %s, %s)',
+                    (emp_code, "TEST ALIAS TC", "2026-06-01", "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_alias_dup")
+
 
 if __name__ == "__main__":
     unittest.main()
