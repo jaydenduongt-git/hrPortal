@@ -58,22 +58,53 @@
     return -1;
   }
 
+  function resetSelection(form) {
+    if (!form) return;
+    var opts = getOptions(form);
+    opts.forEach(function (lbl) {
+      lbl.classList.remove("is-selected");
+      var radio = lbl.querySelector('input[type="radio"]');
+      if (radio) radio.checked = false;
+    });
+    var resultsWrap = form.querySelector(".lich-picker-results");
+    if (resultsWrap) resultsWrap.scrollTop = 0;
+  }
+
+  // Immediately reset stale selection whenever the user types or clears a new search
+  document.addEventListener("input", function (evt) {
+    var input = evt.target;
+    if (!input || !input.classList || !input.classList.contains("lich-picker-search")) {
+      return;
+    }
+    resetSelection(input.closest(".lich-cell-editor"));
+  });
+
+  document.addEventListener("search", function (evt) {
+    var input = evt.target;
+    if (!input || !input.classList || !input.classList.contains("lich-picker-search")) {
+      return;
+    }
+    resetSelection(input.closest(".lich-cell-editor"));
+  });
+
   // Auto-focus search input whenever HTMX opens a + add or edit cell form
   document.addEventListener("htmx:afterSwap", function (evt) {
     var target = evt.detail && evt.detail.target;
     if (!target) return;
     if (target.classList && target.classList.contains("lich-cell-editor")) {
+      resetSelection(target);
       focusPicker(target);
       return;
     }
     if (target.id && target.id.endsWith("-results")) {
-      // Auto-highlight #1 match when user has typed a search query
+      // Reset stale highlight/checked state and scroll top on every fresh result set
       var form = target.closest(".lich-cell-editor");
       if (!form) return;
+      resetSelection(form);
       var input = form.querySelector(".lich-picker-search");
       if (input && input.value.trim().length > 0) {
         var opts = getOptions(form);
-        if (opts.length > 0 && currentIndex(opts) === -1) {
+        if (opts.length > 0) {
           selectOption(form, opts, 0, false);
         }
       }
