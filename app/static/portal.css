@@ -1003,6 +1003,60 @@ body.page-lich .lich-add-btn {
   white-space: nowrap;
 }
 
+/* Cascading nested submenu groups (Chấm công -> Tổng quan / Báo cáo / Kiểm soát) */
+.nav-subgroup {
+  position: relative;
+}
+
+.nav-subgroup > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 10px;
+  border-radius: 7px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.nav-subgroup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-subgroup > summary:hover,
+.nav-subgroup[open] > summary,
+.nav-subgroup > summary.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.nav-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 4px 12px;
+}
+
+@media (min-width: 768px) {
+  .nav-submenu {
+    position: absolute;
+    top: -6px;
+    left: calc(100% + 6px);
+    z-index: 80;
+    min-width: 210px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+  }
+}
+
 .nav-menu a:hover,
 .nav-menu a.active {
   background: var(--brand-soft);
