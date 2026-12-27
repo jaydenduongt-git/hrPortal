@@ -16,18 +16,57 @@ WITH DayWorst AS (
         ) AS "hasAttentionFlag",
         BOOL_OR(
             p."totalWorkingMin" <= 0 OR p."totalWorkingMin" > 960
-        ) AS "hasAbnormalMinutes"
+        ) AS "hasAbnormalMinutes",
+        SUM(p."totalWorkingMin")::INTEGER AS "dayTotalMin",
+        SUM(p."dayMin")::INTEGER AS "dayDayMin",
+        SUM(p."nightMin")::INTEGER AS "dayNightMin",
+        SUM(p."otMin")::INTEGER AS "dayOtMin",
+        MAX(p."totalWorkingMin")::INTEGER AS "dayMaxShiftMin"
     FROM hr."corePayrollFinal" p
     GROUP BY p."employeeId", p."attendanceDate"
+),
+DayRawPunches AS (
+    SELECT
+        e."employeeId",
+        (c."punchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE AS "attendanceDate",
+        COUNT(*)::INTEGER AS "rawPunchCount"
+    FROM hr."corePunch" c
+    JOIN hr."coreEmployee" e ON e."deviceEmployeeCode" = c."deviceEmployeeCode"
+    WHERE c."punchSource" = 'MITA'
+    GROUP BY e."employeeId", (c."punchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE
 ),
 DayFraud AS (
     -- Only MED/HIGH (riskScore >= 30) escalate otherwise BRD-passing shifts out of GOOD.
     -- All LOW signals (e.g. lone CO_PUNCH_PAIR score 20 from coworkers queuing) stay intact in /fraud & vwFraudSignals.
+    -- Exclude pure FIXED10H_THIN for AUTO_10H drivers (PMK00018, PMK00062) per BRD; real fraud signals still escalate.
     SELECT DISTINCT
         f."employeeCode",
         f."attendanceDate"
     FROM hr."vwFraudSignals" f
     WHERE f."riskTier" IN ('MED', 'HIGH')
+      AND NOT (
+          f."employeeCode" IN ('PMK00018', 'PMK00062')
+          AND f."signalCodes" IN ('FIXED10H_THIN', 'FIXED10H_THIN,BR002_EXCESS_OR_MISSING')
+      )
+),
+DayAuto10h AS (
+    -- BRD AUTO_10H rule (BRD_VA_HUONG_DAN_REVIEW_HR.md:44 & usp_RefreshAttendancePayroll.sql:195,943):
+    -- PMK00018 & PMK00062 receive fixed 600m (480 day + 120 OT + 0 night) for every day with >= 1 raw MITA punch.
+    SELECT
+        e."employeeId",
+        dw."attendanceDate"
+    FROM DayWorst dw
+    JOIN hr."coreEmployee" e ON e."employeeId" = dw."employeeId"
+    JOIN DayRawPunches dr
+      ON dr."employeeId" = dw."employeeId"
+     AND dr."attendanceDate" = dw."attendanceDate"
+    WHERE e."employeeCode" IN ('PMK00018', 'PMK00062')
+      AND dr."rawPunchCount" >= 1
+      AND dw."dayTotalMin" = 600
+      AND dw."dayDayMin" = 480
+      AND dw."dayOtMin" = 120
+      AND dw."dayNightMin" = 0
+      AND dw."dayMaxShiftMin" = 600
 ),
 PendingAdj AS (
     SELECT DISTINCT
@@ -51,17 +90,22 @@ SELECT
         ELSE 'PAYROLL'
     END AS "dataKind",
     CASE
+        WHEN df."employeeCode" IS NOT NULL AND dw."hasAttentionFlag" AND a10."employeeId" IS NULL THEN 'ATTENTION'
+        WHEN df."employeeCode" IS NOT NULL THEN 'ESCALATION'
+        WHEN a10."employeeId" IS NOT NULL THEN 'GOOD'
         WHEN dw."hasAttentionFlag" THEN 'ATTENTION'
-        WHEN dw."hasAbnormalMinutes" OR (df."employeeCode" IS NOT NULL) THEN 'ESCALATION'
+        WHEN dw."hasAbnormalMinutes" THEN 'ESCALATION'
         ELSE 'GOOD'
     END AS "reviewTier",
     CASE
+        WHEN df."employeeCode" IS NOT NULL AND dw."hasAttentionFlag" AND a10."employeeId" IS NULL THEN COALESCE(NULLIF(BTRIM(p."punchStatusFlag"), ''), 'MIXED_DAY_EXCEPTION')::VARCHAR(50)
+        WHEN df."employeeCode" IS NOT NULL THEN 'FRAUD_OR_POLICY_SIGNAL'
+        WHEN a10."employeeId" IS NOT NULL THEN 'BRD_AUTO_10H'
         WHEN p."punchStatusFlag" IS NULL OR BTRIM(p."punchStatusFlag") = '' THEN 'MISSING_FLAG'
         WHEN p."punchStatusFlag" NOT IN ('Paired Punches', '4 Punches') THEN p."punchStatusFlag"
         WHEN dw."hasAttentionFlag" THEN 'MIXED_DAY_EXCEPTION'
         WHEN p."totalWorkingMin" <= 0 THEN 'ZERO_MINUTES'
         WHEN p."totalWorkingMin" > 960 THEN 'OVER_16H'
-        WHEN df."employeeCode" IS NOT NULL THEN 'FRAUD_OR_POLICY_SIGNAL'
         ELSE 'CLEAN'
     END AS "reviewReason",
     (pa."employeeId" IS NOT NULL) AS "hasPendingAdjustment",
@@ -73,6 +117,9 @@ LEFT JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
 JOIN DayWorst dw
   ON dw."employeeId" = p."employeeId"
  AND dw."attendanceDate" = p."attendanceDate"
+LEFT JOIN DayAuto10h a10
+  ON a10."employeeId" = p."employeeId"
+ AND a10."attendanceDate" = p."attendanceDate"
 LEFT JOIN DayFraud df
   ON df."employeeCode" = e."employeeCode"
  AND df."attendanceDate" = p."attendanceDate"
@@ -229,39 +276,29 @@ BEGIN
 
     PERFORM pg_advisory_xact_lock(hashtextextended(v_emp_id::TEXT || '|' || p_attendance_date::TEXT, 0));
 
-    -- Canonical day tier (fail-closed: unknown/missing payroll rows default to ATTENTION)
+    -- Read canonical day tier directly from hr."vwPunchReviewQueue" (single source of truth; zero duplicated logic!)
     SELECT
-        STRING_AGG(pf."shiftCode", ','),
-        BOOL_OR(pf."punchStatusFlag" = 'No Punch'),
-        CASE
-            WHEN BOOL_OR(
-                pf."punchStatusFlag" IS NULL
-                OR BTRIM(pf."punchStatusFlag") = ''
-                OR pf."punchStatusFlag" NOT IN ('Paired Punches', '4 Punches')
-            ) THEN 'ATTENTION'
-            WHEN BOOL_OR(pf."totalWorkingMin" <= 0 OR pf."totalWorkingMin" > 960) THEN 'ESCALATION'
-            ELSE 'GOOD'
-        END
-    INTO v_shift_codes, v_has_no_punch, v_day_tier
-    FROM hr."corePayrollFinal" pf
-    WHERE pf."employeeId" = v_emp_id
-      AND pf."attendanceDate" = p_attendance_date;
+        q."reviewTier",
+        BOOL_OR(q."punchStatusFlag" = 'No Punch'),
+        STRING_AGG(q."shiftCode", ',')
+    INTO v_day_tier, v_has_no_punch, v_shift_codes
+    FROM hr."vwPunchReviewQueue" q
+    WHERE q."employeeCode" = p_employee_code
+      AND q."attendanceDate" = p_attendance_date
+    GROUP BY q."reviewTier"
+    ORDER BY CASE q."reviewTier" WHEN 'ESCALATION' THEN 0 WHEN 'ATTENTION' THEN 1 ELSE 2 END
+    LIMIT 1;
 
     IF v_day_tier IS NULL THEN
         v_day_tier := 'ATTENTION';
     END IF;
 
     SELECT
-        COALESCE(BOOL_OR(f."riskClass" IN ('FRAUD_REVIEW', 'POLICY_REVIEW')), FALSE),
-        COALESCE(BOOL_OR(f."riskTier" IN ('MED', 'HIGH')), FALSE)
-    INTO v_has_any_fraud_sig, v_has_med_high_sig
+        COALESCE(BOOL_OR(f."riskClass" IN ('FRAUD_REVIEW', 'POLICY_REVIEW')), FALSE)
+    INTO v_has_any_fraud_sig
     FROM hr."vwFraudSignals" f
     WHERE f."employeeCode" = p_employee_code
       AND f."attendanceDate" = p_attendance_date;
-
-    IF v_day_tier = 'GOOD' AND v_has_med_high_sig THEN
-        v_day_tier := 'ESCALATION';
-    END IF;
 
     -- Server-side GOOD-row guard (never rely on hiding the HTML button!)
     IF v_day_tier = 'GOOD' THEN
