@@ -72,6 +72,7 @@ from app.db import (
     clone_schedule_week,
     fetch_schedule_cell_diagnostics,
     fetch_shift_template_options,
+    is_schedule_day_locked,
     learn_employee_alias,
     search_schedule_employee_aliases,
     set_preferred_display_alias,
@@ -2452,6 +2453,24 @@ def create_app() -> FastAPI:
         if not cell:
             return HTMLResponse(content='<span class="lich-empty">—</span>')
         settings = get_settings()
+        # Check daily lock state from vwScheduleDayLocks — never open editor on a locked day!
+        if is_schedule_day_locked(
+            engine,
+            branch_code=str(cell["branchCode"]),
+            attendance_date=cell["attendanceDate"],
+        ):
+            return TEMPLATES.TemplateResponse(
+                request=request,
+                name="partials/schedule_cell.html",
+                context={
+                    "request": request,
+                    "cell": cell,
+                    "is_locked": True,
+                    "writes_enabled": False,
+                    "toast_msg": f"🔒 Ngày {cell['attendanceDate'].strftime('%d/%m/%Y')} đã được HR khóa — không thể chỉnh sửa.",
+                    "toast_kind": "err",
+                },
+            )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/schedule_cell_edit.html",

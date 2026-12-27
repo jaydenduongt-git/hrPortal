@@ -2625,6 +2625,26 @@ def add_schedule_cell(
         return dict(row)
 
 
+def is_schedule_day_locked(
+    engine: Engine,
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+) -> bool:
+    """Read-only check whether (branch_code, attendance_date) is currently HR-locked."""
+    with engine.connect() as conn:
+        return bool(
+            conn.execute(
+                text(
+                    'SELECT "isLocked" FROM hr."vwScheduleDayLocks" '
+                    'WHERE "branchCode" = :bc AND "attendanceDate" = :ad LIMIT 1'
+                ),
+                {"bc": branch_code.strip().upper(), "ad": attendance_date},
+            ).scalar()
+            or False
+        )
+
+
 def toggle_schedule_day_lock(
     write_engine: Engine,
     *,

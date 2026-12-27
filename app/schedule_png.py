@@ -207,10 +207,10 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5
         is_locked = d in day_locks
-        hdr_fill = "#450a0a" if is_locked else ("#1e293b" if is_wknd else "#0f172a")
+        hdr_fill = "#312e81" if is_locked else ("#1e293b" if is_wknd else "#0f172a")
         draw.rectangle((x, y, x + day_col_w, y + thead_h), fill=hdr_fill, outline="#334155", width=3)
         if is_locked:
-            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#ef4444")
+            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#818cf8")
         elif is_wknd:
             draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#f59e0b")
         lbl = f"{_DOW_VI[i]} [KHÓA]" if is_locked else _DOW_VI[i]

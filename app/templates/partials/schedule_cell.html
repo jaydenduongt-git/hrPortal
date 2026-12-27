@@ -1,13 +1,12 @@
 {% set has_suffix = (cell.cellSuffix is not none and cell.cellSuffix != '') %}
 {% set was_added = (cell.wasAdded if cell.wasAdded is defined else false) %}
 {% set was_reassigned = (cell.wasReassigned if cell.wasReassigned is defined else (cell.origin == 'OVERRIDE' and not was_added)) %}
+{% set cell_locked = (is_locked if is_locked is defined else false) %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
-        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}"
-        hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit"
-        hx-target="this"
-        hx-swap="outerHTML"
-        title="{{ cell.employeeCode }}{% if cell.displayName %} · {{ cell.displayName }}{% endif %}{% if was_added %} · Mới thêm (+NV){% elif was_reassigned %} · Đã đổi người{% endif %}{% if has_suffix %} · Ghi chú: {{ cell.cellSuffix }}{% endif %}{% if not writes_enabled %} (Chế độ chỉ đọc){% endif %}">
+        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}"
+        {% if cell_locked %}disabled{% else %}hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
+        title="{{ cell.employeeCode }}{% if cell.displayName %} · {{ cell.displayName }}{% endif %}{% if cell_locked %} · 🔒 Ngày đã khóa (không thể sửa){% else %}{% if was_added %} · Mới thêm (+NV){% elif was_reassigned %} · Đã đổi người{% endif %}{% if has_suffix %} · Ghi chú: {{ cell.cellSuffix }}{% endif %}{% if not writes_enabled %} (Chế độ chỉ đọc){% endif %}{% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>
     {% if has_suffix %}<span class="lich-chip-suffix">{{ cell.cellSuffix }}</span>{% endif %}

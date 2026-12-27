@@ -866,30 +866,35 @@ body.page-lich .lich-add-btn {
 }
 
 .lich-lock-btn.is-locked {
-  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
-  border-color: #fecaca;
+  background: linear-gradient(135deg, #4338ca 0%, #3730a3 100%);
+  border-color: #c7d2fe;
   color: #ffffff;
-  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.35), 0 2px 8px rgba(220, 38, 38, 0.45);
+  box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.45), 0 2px 8px rgba(67, 56, 202, 0.5);
 }
 
 .lich-lock-btn.is-locked:hover {
-  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
   border-color: #ffffff;
 }
 
 body.page-lich .lich-matrix thead th.is-day-locked-hdr {
-  background: #450a0a;
-  box-shadow: inset 0 -3px 0 #ef4444;
+  background: #312e81;
+  box-shadow: inset 0 -3px 0 #818cf8;
 }
 
 body.page-lich .lich-matrix tbody td.lich-cell.is-day-locked {
   background: repeating-linear-gradient(
     -45deg,
-    #fef2f2,
-    #fef2f2 8px,
-    #fee2e2 8px,
-    #fee2e2 16px
+    #eef2ff,
+    #eef2ff 8px,
+    #e0e7ff 8px,
+    #e0e7ff 16px
   );
+}
+
+body.page-lich .lich-chip.is-cell-locked {
+  cursor: not-allowed;
+  opacity: 0.88;
 }
 
 .lich-add-btn {
