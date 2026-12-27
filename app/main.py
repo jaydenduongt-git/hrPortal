@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import html
 import io
 import logging
 import uuid
@@ -51,6 +52,7 @@ from app.db import (
     fetch_dq_scorecard,
     fetch_employee_autocomplete,
     fetch_employee_detail_rollup,
+    fetch_employee_options,
     fetch_employee_summary_page,
     fetch_explorer_tree,
     fetch_fraud_30d,
@@ -61,13 +63,16 @@ from app.db import (
     fetch_mita_sync_status,
     fetch_periods,
     fetch_punch_day_detail,
+    fetch_schedule_cell,
     fetch_schedule_dashboard,
+    fetch_schedule_matrix,
     generate_rotation_draft,
     get_write_engine,
     learn_employee_alias,
     propose_punch_adjustment,
     request_mita_sync,
     revoke_punch_adjustment,
+    update_schedule_cell,
     fetch_risk_flag_counts,
     fetch_risk_queue_page,
     fetch_risk_tier_counts,
@@ -1968,12 +1973,21 @@ def create_app() -> FastAPI:
     @application.get("/lich", response_class=HTMLResponse)
     def schedule_page(
         request: Request,
+        branch: str = Query(default="CN1"),
+        week: str = Query(default=""),
         version_id: int | None = Query(default=None),
         msg: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
+        week_date: datetime.date | None = None
+        if week.strip():
+            try:
+                week_date = datetime.date.fromisoformat(week.strip())
+            except ValueError:
+                week_date = None
+        safe_branch = branch.strip().upper() or "CN1"
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -1981,11 +1995,125 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "lich",
-                "page_title": "Lịch xoay ca 12 tuần",
+                "page_title": "Lịch xoay ca",
                 "msg": msg,
+                "matrix": fetch_schedule_matrix(engine, branch_code=safe_branch, week_start=week_date),
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.get("/partials/lich/cell/{assignment_id}", response_class=HTMLResponse)
+    def partial_schedule_cell(
+        request: Request,
+        assignment_id: int,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        cell = fetch_schedule_cell(engine, assignment_id)
+        if not cell:
+            return HTMLResponse(content='<span class="lich-empty">—</span>')
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_cell.html",
+            context={
+                "request": request,
+                "cell": cell,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+            },
+        )
+
+    @application.get("/partials/lich/cell/{assignment_id}/edit", response_class=HTMLResponse)
+    def partial_schedule_cell_edit(
+        request: Request,
+        assignment_id: int,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        cell = fetch_schedule_cell(engine, assignment_id)
+        if not cell:
+            return HTMLResponse(content='<span class="lich-empty">—</span>')
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_cell_edit.html",
+            context={
+                "request": request,
+                "cell": cell,
+                "employees": fetch_employee_options(engine),
+                "writes_enabled": bool(settings.allow_local_dev_writes) and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL"),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/lich/cell", response_class=HTMLResponse)
+    async def api_update_schedule_cell(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            aid = int(form.get("assignment_id", "0"))
+            exp_eid = int(form.get("expected_employee_id", "0"))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số ca không hợp lệ.",
+            ) from exc
+        new_code = form.get("new_employee_code", "")
+        try:
+            res = update_schedule_cell(
+                get_write_engine(),
+                assignment_id=aid,
+                expected_employee_id=exp_eid,
+                new_employee_code=new_code,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            # Return HTTP 200 with original cell + OOB error toast so HTMX 2 swaps cleanly!
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            old_cell = fetch_schedule_cell(engine, aid)
+            if not old_cell:
+                safe_msg = html.escape(orig_msg)
+                return HTMLResponse(
+                    content=f'<span class="lich-empty">—</span><div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">{safe_msg}</div>'
+                )
+            return TEMPLATES.TemplateResponse(
+                request=request,
+                name="partials/schedule_cell.html",
+                context={
+                    "request": request,
+                    "cell": old_cell,
+                    "writes_enabled": True,
+                    "toast_msg": f"Không thể cập nhật: {orig_msg}",
+                    "toast_kind": "err",
+                },
+            )
+        if res["actionCode"] == "CLEAR":
+            return HTMLResponse(
+                content='<span class="lich-empty">— (Đã bỏ ca)</span><div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-ok">✓ Đã bỏ nhân viên khỏi ô ca (đã ghi audit).</div>'
+            )
+        updated_cell = fetch_schedule_cell(engine, aid)
+        warn_cnt = int(res.get("restWarnings") or 0)
+        toast = f"✓ Đã đổi sang {res['displayName']} ({res['employeeCode']})"
+        if warn_cnt > 0:
+            toast += f" · ⚠ Cảnh báo nghỉ < 12h ({warn_cnt} cặp ngày)"
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_cell.html",
+            context={
+                "request": request,
+                "cell": updated_cell,
+                "writes_enabled": True,
+                "toast_msg": toast,
+                "toast_kind": "err" if warn_cnt > 0 else "ok",
             },
         )
 

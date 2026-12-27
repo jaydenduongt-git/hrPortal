@@ -654,6 +654,124 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT "restMinutes" FROM hr."fnCheckScheduleRestGap"(%s)', (ver_id,))
             self.assertEqual(cur.fetchone()[0], 660)
 
+    def test_interactive_schedule_cell_edit_and_cross_branch_lock(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwScheduleMatrix"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."coreShiftAssignmentAudit"', 'SELECT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnUpdateScheduleCell"(bigint,bigint,varchar,varchar,varchar)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, False, True))
+
+            # Seed 2 branches, 2 synthetic employees, 1 shift template
+            cur.execute('SELECT "branchId" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1')
+            b1_id = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."coreBranch" ("branchCode", "branchName") VALUES (\'CIB2\', \'Branch 2\') RETURNING "branchId"'
+            )
+            b2_id = cur.fetchone()[0]
+            cur.execute('SELECT "employeeId", "employeeCode" FROM hr."vwEmployeeCurrent" ORDER BY "employeeId" LIMIT 1')
+            e1_id, e1_code = cur.fetchone()
+            cur.execute(
+                """
+                INSERT INTO hr."coreEmployee" ("employeeCode", "deviceEmployeeCode", "displayName", "branchId", "rowHash")
+                VALUES ('CI_CELL_E2', '900998', 'Cell Test E2', %s, REPEAT('d', 64))
+                RETURNING "employeeId", "employeeCode"
+                """,
+                (b1_id,),
+            )
+            e2_id, e2_code = cur.fetchone()
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod", "ruleOwner"
+                ) VALUES (
+                    'CI_CELL_S', '08:00', 480, 2, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE',
+                    1, REPEAT('e', 64), 'BASELINE', tstzrange(NOW(), NULL, '[)'), 'PG_NATIVE'
+                ) RETURNING "templateId"
+                """
+            )
+            tid = cur.fetchone()[0]
+
+            # Create 2 DRAFT versions (branch 1 & branch 2) for same week 2026-12-28
+            cur.execute(
+                'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
+                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                (b1_id,),
+            )
+            v1_id = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
+                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                (b2_id,),
+            )
+            v2_id = cur.fetchone()[0]
+
+            # Assign E1 at B1 and E2 at B2 at overlapping time 08:00-16:00
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin", "workBranchId")
+                VALUES (%s, %s, %s, DATE '2026-12-28', tstzrange(TIMESTAMPTZ '2026-12-28 08:00:00+07', TIMESTAMPTZ '2026-12-28 16:00:00+07', '[)'), 'ROTATION', %s)
+                RETURNING "assignmentId"
+                """,
+                (v1_id, e1_id, tid, b1_id),
+            )
+            a1_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin", "workBranchId")
+                VALUES (%s, %s, %s, DATE '2026-12-28', tstzrange(TIMESTAMPTZ '2026-12-28 08:00:00+07', TIMESTAMPTZ '2026-12-28 16:00:00+07', '[)'), 'ROTATION', %s)
+                RETURNING "assignmentId"
+                """,
+                (v2_id, e2_id, tid, b2_id),
+            )
+            a2_id = cur.fetchone()[0]
+
+            # Cross-branch overlap MUST be blocked!
+            cur.execute("SAVEPOINT sp_xb")
+            with self.assertRaises(psycopg2.errors.ExclusionViolation):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
+                    (a1_id, e1_id, e2_code, "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_xb")
+
+            # Stale expectedEmployeeId MUST be blocked (optimistic lock)!
+            cur.execute("SAVEPOINT sp_stale")
+            with self.assertRaises(psycopg2.errors.SerializationFailure):
+                cur.execute(
+                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
+                    (a1_id, 999999999, e2_code, "hr@ci.pmk", "HR"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_stale")
+
+            # Clear E2 at B2 -> audit logged
+            cur.execute(
+                'SELECT "actionCode" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
+                (a2_id, e2_id, "", "hr@ci.pmk", "HR"),
+            )
+            self.assertEqual(cur.fetchone()[0], "CLEAR")
+
+            # Now reassign B1 to E2 -> succeeds, origin=OVERRIDE, audit row created
+            cur.execute(
+                'SELECT "employeeId", "origin", "actionCode" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s)',
+                (a1_id, e1_id, e2_code, "hr@ci.pmk", "HR"),
+            )
+            self.assertEqual(cur.fetchone(), (e2_id, "OVERRIDE", "REASSIGN"))
+
+            cur.execute(
+                'SELECT COUNT(*) FROM hr."coreShiftAssignmentAudit" WHERE "assignmentId" IN (%s, %s)',
+                (a1_id, a2_id),
+            )
+            self.assertEqual(cur.fetchone()[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

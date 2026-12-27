@@ -106,6 +106,168 @@ html, body {
   color: #991b1b;
 }
 
+.lich-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.lich-tab {
+  text-decoration: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lich-tab.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.lich-matrix-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lich-matrix-wrap {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.lich-matrix {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 820px;
+}
+
+.lich-matrix th,
+.lich-matrix td {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  padding: 6px;
+}
+
+.lich-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  text-align: center;
+}
+
+.lich-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--surface);
+  min-width: 145px;
+  text-align: left;
+}
+
+.lich-matrix thead th.lich-sticky-col {
+  z-index: 6;
+}
+
+.lich-cell {
+  min-width: 120px;
+}
+
+.lich-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 7px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #f8fafc;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lich-chip:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.lich-chip-override {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.lich-chip-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.lich-cell-editor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.lich-select {
+  width: 100%;
+  min-width: 110px;
+  padding: 3px 4px;
+  font-size: 12px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.lich-cancel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+
+.lich-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lich-toast {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lich-toast-hidden {
+  display: none;
+}
+
+.lich-toast-ok {
+  background: #e7f6ec;
+  color: #136c33;
+  border: 1px solid #a7f3d0;
+}
+
+.lich-toast-err {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
 .nav {
   background: var(--surface);
   border-bottom: 1px solid var(--border);

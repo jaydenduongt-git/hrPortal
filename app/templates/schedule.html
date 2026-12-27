@@ -1,19 +1,79 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="card" style="margin-bottom:16px;">
-  <h1 style="margin:0;">Lịch xoay ca 12 tuần (PostgreSQL 18 · Anchor Monday)</h1>
-  <p class="muted" style="margin:4px 0 0;">
-    Tính theo số Thứ Hai từ <code>anchorMonday</code> (không lỗi Tuần 53 → Tuần 1). Cho phép cặp ca nối tiếp BR-01 &amp; ca gãy; chặn chồng giờ thật.
-  </p>
+<section class="card" style="margin-bottom:12px;">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+    <div>
+      <h1 style="margin:0;">Lịch xoay ca · Ma trận tương tác ({{ matrix.activeBranch }} · Tuần {{ matrix.activeWeek }})</h1>
+      <p class="muted" style="margin:4px 0 0;">
+        Bấm trực tiếp vào tên nhân viên trong ô để đổi người hoặc bỏ ca (cập nhật ngay 1 ô, không tải lại trang). Hiện đủ <strong>{{ matrix.totalShifts }}</strong> ca.
+      </p>
+    </div>
+    {% if not writes_enabled %}
+      <span class="badge badge-warn">Chỉ đọc (bật ALLOW_LOCAL_DEV_WRITES=1 để sửa ô)</span>
+    {% endif %}
+  </div>
   {% if msg %}
-    <div class="banner banner-info" style="margin-top:12px;">{{ msg }}</div>
+    <div class="banner banner-info" style="margin-top:10px;">{{ msg }}</div>
   {% endif %}
 </section>
 
-<section class="kpi-grid" style="margin-bottom:16px;">
+<div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
+
+<nav class="lich-tabs" aria-label="Chọn chi nhánh">
+  {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
+  {% for bc in matrix.branches %}
+    <a href="/lich?branch={{ bc }}&amp;week={{ matrix.activeWeek }}"
+       class="lich-tab{% if bc == matrix.activeBranch %} active{% endif %}">
+      {{ branch_labels.get(bc, bc) }}
+    </a>
+  {% endfor %}
+</nav>
+
+<section class="card lich-matrix-card">
+  <div class="table-wrap lich-matrix-wrap">
+    <table class="lich-matrix">
+      <thead>
+        <tr>
+          <th class="lich-sticky-col">Ca / Khung giờ</th>
+          {% set dow_names = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] %}
+          {% for d in matrix.days %}
+            <th class="lich-day-col">
+              <div>{{ dow_names[loop.index0] }}</div>
+              <div class="muted">{{ d.strftime('%d/%m') }}</div>
+            </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in matrix.shifts %}
+        <tr>
+          <th class="lich-sticky-col lich-shift-hdr">
+            <div><code>{{ s.shiftCode }}</code></div>
+            <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
+          </th>
+          {% for d in matrix.days %}
+            <td class="lich-cell">
+              {% set items = matrix.cells.get((s.shiftCode, d), []) %}
+              {% for cell in items %}
+                {% include "partials/schedule_cell.html" %}
+              {% else %}
+                <span class="lich-empty">—</span>
+              {% endfor %}
+            </td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="muted">Chưa có ca nào cho chi nhánh/tuần này.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="kpi-grid" style="margin-top:16px;">
   <div class="card">
-    <div class="muted">Ca đã xếp</div>
-    <div class="kpi-val">{{ data.assignments | length }}</div>
+    <div class="muted">Ca đang hiển thị ({{ matrix.activeBranch }})</div>
+    <div class="kpi-val">{{ matrix.totalShifts }}</div>
   </div>
   <div class="card">
     <div class="muted">Ngày thiếu định mức</div>
@@ -26,8 +86,8 @@
 </section>
 
 {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-<section class="card" style="margin-bottom:16px;">
-  <h2>Tạo bản nháp lịch xoay ca (<code>DRAFT</code>)</h2>
+<section class="card" style="margin-top:16px;">
+  <h2>Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</h2>
   <form method="post" action="/api/schedule/generate" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Mã mẫu xoay<br><input type="text" name="pattern_code" placeholder="BVB_XLDH_6" required></label>
@@ -38,102 +98,4 @@
   </form>
 </section>
 {% endif %}
-
-<section class="card" style="margin-bottom:16px;">
-  <h2>Cảnh báo thiếu định mức (<code>hr."vwStaffingGap"</code>)</h2>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Ngày</th>
-          <th>Chi nhánh</th>
-          <th>Bộ phận</th>
-          <th class="num">Đã xếp</th>
-          <th class="num">Tối thiểu</th>
-          <th class="num">Thiếu</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for g in data.gaps %}
-        <tr>
-          <td>{{ g.attendanceDate }}</td>
-          <td>{{ g.branchCode }}</td>
-          <td>{{ g.deptCode }}</td>
-          <td class="num">{{ g.scheduledCount }}</td>
-          <td class="num">{{ g.minHeadcount }}</td>
-          <td class="num"><strong>{{ g.deficitCount }}</strong></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6" class="muted">Chưa có cảnh báo thiếu định mức (hãy tạo mẫu xoay &amp; định mức).</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section class="card" style="margin-bottom:16px;">
-  <h2>Cân bằng 12 tuần (<code>hr."vwFairness12w"</code> · mục tiêu 78 làm / 6 nghỉ)</h2>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Mã NV</th>
-          <th>Họ tên</th>
-          <th class="num">Ngày làm</th>
-          <th class="num">Ngày nghỉ</th>
-          <th class="num">Ca cuối tuần</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for f in data.fairness %}
-        <tr>
-          <td><code>{{ f.employeeCode }}</code></td>
-          <td>{{ f.displayName }}</td>
-          <td class="num">{{ f.workDays }}</td>
-          <td class="num">{{ f.offDays }}</td>
-          <td class="num">{{ f.weekendShifts }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="muted">Chưa có lịch xoay ca nào.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section class="card">
-  <h2>Lịch chi tiết đã giải quyết (<code>hr."vwScheduleResolved"</code>)</h2>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Ngày</th>
-          <th>Chi nhánh</th>
-          <th>Bộ phận / Slot</th>
-          <th>Mã NV</th>
-          <th>Họ tên</th>
-          <th>Ca</th>
-          <th>Khung giờ</th>
-          <th>Nguồn</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for a in data.assignments %}
-        <tr>
-          <td><strong>{{ a.attendanceDate }}</strong></td>
-          <td>{{ a.workBranchCode }}</td>
-          <td>{{ a.deptCode or '—' }} {{ '#' ~ a.slotNo if a.slotNo else '' }}</td>
-          <td><code>{{ a.employeeCode }}</code></td>
-          <td>{{ a.displayName }}</td>
-          <td><code>{{ a.shiftCode }}</code></td>
-          <td>{{ a.shiftStartLocal }}–{{ a.shiftEndLocal }}</td>
-          <td><code>{{ a.origin }}</code></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="8" class="muted">Chưa có ca nào được sinh từ mẫu xoay.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
 {% endblock %}

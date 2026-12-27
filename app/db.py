@@ -2099,6 +2099,132 @@ def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> d
     }
 
 
+def fetch_schedule_matrix(
+    engine: Engine,
+    *,
+    branch_code: str = "CN1",
+    week_start: datetime.date | None = None,
+) -> dict[str, Any]:
+    """Read-only Excel-like weekly matrix from hr.\"vwScheduleMatrix\" (zero LIMIT truncation)."""
+    with engine.connect() as conn:
+        branches = [
+            str(r[0])
+            for r in conn.execute(
+                text('SELECT DISTINCT "branchCode" FROM hr."vwScheduleMatrix" ORDER BY 1')
+            ).fetchall()
+        ]
+        weeks = [
+            r[0]
+            for r in conn.execute(
+                text('SELECT DISTINCT "periodStart" FROM hr."vwScheduleMatrix" ORDER BY 1 DESC')
+            ).fetchall()
+        ]
+        active_branch = branch_code if branch_code in branches else (branches[0] if branches else "CN1")
+        active_week = week_start if (week_start and week_start in weeks) else (weeks[0] if weeks else datetime.date(2026, 12, 28))
+
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT * FROM hr."vwScheduleMatrix"
+                    WHERE "branchCode" = :bc AND "periodStart" = :ws
+                    ORDER BY "shiftStartLocal" ASC, "shiftCode" ASC, "attendanceDate" ASC, "employeeCode" ASC
+                    """
+                ),
+                {"bc": active_branch, "ws": active_week},
+            ).mappings().all()
+        ]
+
+    days = [active_week + datetime.timedelta(days=i) for i in range(7)]
+    shift_order: list[dict[str, Any]] = []
+    shift_seen: set[str] = set()
+    cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = {}
+    for r in rows:
+        sc = str(r["shiftCode"])
+        if sc not in shift_seen:
+            shift_seen.add(sc)
+            shift_order.append(
+                {
+                    "shiftCode": sc,
+                    "startLocal": str(r["shiftStartLocal"])[:5],
+                    "endLocal": str(r["shiftEndLocal"])[:5],
+                }
+            )
+        key = (sc, r["attendanceDate"])
+        cells.setdefault(key, []).append(r)
+
+    return {
+        "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
+        "weeks": weeks or [active_week],
+        "activeBranch": active_branch,
+        "activeWeek": active_week,
+        "days": days,
+        "shifts": shift_order,
+        "cells": cells,
+        "totalShifts": len(rows),
+    }
+
+
+def fetch_schedule_cell(engine: Engine, assignment_id: int) -> dict[str, Any] | None:
+    with engine.connect() as conn:
+        row = conn.execute(
+            text('SELECT * FROM hr."vwScheduleMatrix" WHERE "assignmentId" = :aid LIMIT 1'),
+            {"aid": int(assignment_id)},
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def fetch_employee_options(engine: Engine) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT "employeeId", "employeeCode", "displayName", "branchCode"
+                FROM hr."vwEmployeeDirectory"
+                WHERE "employeeCode" NOT LIKE 'DEMO%'
+                ORDER BY "displayName" ASC, "employeeCode" ASC
+                """
+            )
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def update_schedule_cell(
+    write_engine: Engine,
+    *,
+    assignment_id: int,
+    expected_employee_id: int,
+    new_employee_code: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Atomically reassign or clear a DRAFT schedule cell via hr.\"fnUpdateScheduleCell\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnUpdateScheduleCell"(
+            CAST(:assignment_id AS BIGINT),
+            CAST(:expected_employee_id AS BIGINT),
+            CAST(:new_employee_code AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "assignment_id": int(assignment_id),
+                "expected_employee_id": int(expected_employee_id),
+                "new_employee_code": new_employee_code.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def generate_rotation_draft(
     write_engine: Engine,
     *,

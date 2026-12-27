@@ -1,0 +1,14 @@
+{% set is_override = (cell.origin == 'OVERRIDE') %}
+<button type="button"
+        id="cell-{{ cell.assignmentId }}"
+        class="lich-chip{% if is_override %} lich-chip-override{% endif %}"
+        hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit"
+        hx-target="this"
+        hx-swap="outerHTML"
+        title="{{ cell.employeeCode }} · {{ cell.origin }}{% if not writes_enabled %} (Chế độ chỉ đọc){% endif %}">
+  <span class="lich-chip-name">{{ cell.displayName }}</span>
+  {% if is_override %}<span class="lich-chip-tag">Sửa</span>{% endif %}
+</button>
+{% if toast_msg %}
+<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-{{ toast_kind or 'ok' }}">{{ toast_msg }}</div>
+{% endif %}
