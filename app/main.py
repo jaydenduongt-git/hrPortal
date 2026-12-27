@@ -378,10 +378,11 @@ def create_app() -> FastAPI:
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         effective_q = enforce_self_scope(user, q)
+        exact_code = user.employee_code.strip().upper() if user.role_code == "EMPLOYEE" else ""
         pager = fetch_daily_attendance_page(
             engine,
             branches=branch,
-            search=effective_q,
+            search="" if exact_code else effective_q,
             start_date=start_date,
             end_date=end_date,
             years=year,
@@ -391,6 +392,7 @@ def create_app() -> FastAPI:
             page_size=DEFAULT_PAGE_SIZE,
             sort=sort,
             sort_dir=dir,
+            exact_employee_code=exact_code,
         )
         filters = {
             "branch": branch,
@@ -449,10 +451,11 @@ def create_app() -> FastAPI:
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         effective_q = enforce_self_scope(user, q)
+        exact_code = user.employee_code.strip().upper() if user.role_code == "EMPLOYEE" else ""
         pager = fetch_daily_attendance_page(
             engine,
             branches=branch,
-            search=effective_q,
+            search="" if exact_code else effective_q,
             start_date=start_date,
             end_date=end_date,
             years=year,
@@ -462,6 +465,7 @@ def create_app() -> FastAPI:
             page_size=DEFAULT_PAGE_SIZE,
             sort=sort,
             sort_dir=dir,
+            exact_employee_code=exact_code,
         )
         filters = {
             "branch": branch,
@@ -507,9 +511,11 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        effective_q = enforce_self_scope(user, q)
+        exact_code = user.employee_code.strip().upper() if user.role_code == "EMPLOYEE" else ""
         pager = fetch_daily_attendance_page(
             engine,
-            search=q,
+            search="" if exact_code else effective_q,
             start_date=start_date,
             end_date=end_date,
             years=year,
@@ -517,9 +523,10 @@ def create_app() -> FastAPI:
             include_demo=include_demo,
             page=page,
             page_size=50,
+            exact_employee_code=exact_code,
         )
         filters = {
-            "q": q,
+            "q": effective_q,
             "start_date": start_date,
             "end_date": end_date,
             "year": year,
@@ -1252,13 +1259,14 @@ def create_app() -> FastAPI:
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
         effective_q = enforce_self_scope(user, q)
+        exact_code = user.employee_code.strip().upper() if user.role_code == "EMPLOYEE" else ""
         rows_data: list[dict[str, Any]] = []
         page_num = 1
         while len(rows_data) < MAX_EXPORT_ROWS:
             batch = fetch_daily_attendance_page(
-                engine, branches=branch, search=effective_q, start_date=start_date, end_date=end_date,
+                engine, branches=branch, search="" if exact_code else effective_q, start_date=start_date, end_date=end_date,
                 years=year, months=month, include_demo=include_demo, page=page_num, page_size=200,
-                sort=sort, sort_dir=dir,
+                sort=sort, sort_dir=dir, exact_employee_code=exact_code,
             )
             rows_data.extend(batch["rows"])
             if not batch["has_next"]:
@@ -1481,16 +1489,16 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_permission("punch:read")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        enforce_self_scope(user, employee_code)
+        canonical_emp = enforce_self_scope(user, employee_code)
         try:
             att_date = datetime.date.fromisoformat(attendance_date.strip())
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ngày không hợp lệ.") from exc
-        detail = fetch_punch_day_detail(engine, employee_code, att_date)
+        detail = fetch_punch_day_detail(engine, canonical_emp, att_date)
         if not detail["employee"]:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
         settings = get_settings()
-        history = fetch_adjustment_history(engine, employee_code=employee_code, limit=50)
+        history = fetch_adjustment_history(engine, employee_code=canonical_emp, limit=50)
         day_history = [h for h in history if h["attendanceDate"] == att_date]
         flags = {str(s.get("punchStatusFlag") or "") for s in detail["shifts"]}
         is_excess = "Excess Punches" in flags or "> 2 Shifts" in flags
@@ -1502,7 +1510,7 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "risk",
-                "page_title": f"Chấm công {employee_code.upper()} — {att_date.isoformat()}",
+                "page_title": f"Chấm công {canonical_emp.upper()} — {att_date.isoformat()}",
                 "detail": detail,
                 "day_history": day_history,
                 "is_excess": is_excess,

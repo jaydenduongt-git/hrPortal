@@ -304,13 +304,13 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             self.assertEqual(resp.status_code, 403, f"Expected 403 for OPS_PAYROLL on {path}")
 
         # EMPLOYEE without linked employee_code fails closed (403)
-        for path in ("/workhours", "/partials/workhours", "/export/workhours", "/punches/PMK00184/2026-12-22"):
+        for path in ("/workhours", "/partials/workhours", "/export/workhours", "/rule-trace", "/punches/PMK00184/2026-12-22"):
             self.assertEqual(client.get(path).status_code, 403, f"Expected fail-closed 403 for unlinked EMPLOYEE on {path}")
 
         # EMPLOYEE with employee_code=PMK00184 cannot read/export another employee (403)
         scoped = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="EMPLOYEE", dev_employee_code="PMK00184")
         scoped_client = self._build_client(scoped)
-        for path in ("/workhours?q=PMK00003", "/partials/workhours?q=PMK00003", "/export/workhours?q=PMK00003", "/punches/PMK00003/2026-12-22"):
+        for path in ("/workhours?q=PMK00003", "/partials/workhours?q=PMK00003", "/export/workhours?q=PMK00003", "/rule-trace?q=PMK00003", "/punches/PMK00003/2026-12-22"):
             self.assertEqual(scoped_client.get(path).status_code, 403, f"Expected cross-employee 403 for {path}")
 
     def test_unauthenticated_and_iap_fail_closed(self) -> None:

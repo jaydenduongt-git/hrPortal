@@ -1,8 +1,8 @@
 # Claude Code — PMK Foods `hrPortal` Operating Rules
 
-This repository uses [`AGENTS.md`](AGENTS.md) as the local contract and **`/Users/thinhduong/dev/ai-projects/shared/skills/`** (symlinked at `.claude/skills/`) as the **single path of truth for skills across all 3 models** (Gemini, Claude Code, Codex).
+This repository uses [`AGENTS.md`](AGENTS.md) as the local contract and the workspace's canonical `shared/skills/` (symlinked at `.claude/skills/`) as the **single path of truth for skills across all 3 models** (Gemini, Claude Code, Codex).
 
-1. **Read Required Skills First (Mandatory):** Before reviewing or editing, explicitly read the relevant `SKILL.md` (and `references/lessons.md` when relevant) under `.claude/skills/` (`/Users/thinhduong/dev/ai-projects/shared/skills/`):
+1. **Read Required Skills First (Mandatory):** Before reviewing or editing, explicitly read the relevant `SKILL.md` (and `references/lessons.md` when relevant) under `.claude/skills/`:
    - Migrations / DDL / RBAC / triggers: `.claude/skills/safe-database-change/SKILL.md`
    - SQL queries / views / indexing: `.claude/skills/sql-engineering/SKILL.md`
    - Python / FastAPI / ingest scripts: `.claude/skills/python-engineering/SKILL.md`

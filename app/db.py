@@ -291,6 +291,7 @@ def fetch_daily_attendance_page(
     page_size: int = DEFAULT_PAGE_SIZE,
     sort: str = "date",
     sort_dir: str = "desc",
+    exact_employee_code: str = "",
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
     r_sort, r_dir, order_sql = _resolve_order_by(
@@ -298,13 +299,17 @@ def fetch_daily_attendance_page(
     )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
+    cleaned_exact = exact_employee_code.strip().upper()[:50]
 
     clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
     params: dict[str, Any] = {"include_demo": bool(include_demo)}
     if clean_branches:
         clauses.append('"branchCode" = ANY(:branches)')
         params["branches"] = clean_branches
-    if cleaned_search:
+    if cleaned_exact:
+        clauses.append('"employeeCode" = :exact_employee_code')
+        params["exact_employee_code"] = cleaned_exact
+    elif cleaned_search:
         clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
         params["pattern"] = f"%{cleaned_search}%"
     clauses.extend(
