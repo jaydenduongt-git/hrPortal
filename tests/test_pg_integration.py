@@ -499,6 +499,161 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_alias_dup")
 
+    def test_slot_rotation_scheduler_and_week53_rollover(self) -> None:
+        with self.conn.cursor() as cur:
+            # Verify views & RBAC
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwScheduleResolved"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwStaffingGap"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwFairness12w"', 'SELECT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnGenerateRotationDraft"(varchar,date,date,integer,varchar,varchar)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True, True))
+
+            # Add brand-new branch CN5 with ZERO code changes!
+            cur.execute(
+                'INSERT INTO hr."coreBranch" ("branchCode", "branchName") '
+                "VALUES ('CN5', 'Chi nhánh 5 (CI)') RETURNING \"branchId\""
+            )
+            cn5_id = cur.fetchone()[0]
+
+            # groupSize = 13 blocked by CHECK
+            cur.execute("SAVEPOINT sp_grp13")
+            with self.assertRaises(psycopg2.errors.CheckViolation):
+                cur.execute(
+                    'INSERT INTO hr."coreRotationSlot" ("branchId", "deptCode", "slotNo", "groupSize") '
+                    "VALUES (%s, 'XLDH_NEW', 1, 13)",
+                    (cn5_id,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_grp13")
+
+            cur.execute('SELECT "employeeId" FROM hr."vwEmployeeCurrent" LIMIT 1')
+            emp_id = cur.fetchone()[0]
+
+            # Create two shift templates: 11:00-18:00 (420m) and 18:00-22:00 (240m) -> BR-01 touching!
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod", "ruleOwner"
+                ) VALUES (
+                    'CI_T1', '11:00', 420, 2, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE',
+                    1, REPEAT('1', 64), 'BASELINE', tstzrange(NOW(), NULL, '[)'), 'PG_NATIVE'
+                ) RETURNING "templateId"
+                """
+            )
+            t1_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftTemplate" (
+                    "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                    "effectiveFrom", "effectivePeriod", "effectiveStatus",
+                    "versionNo", "rowHash", "changeType", "validPeriod", "ruleOwner"
+                ) VALUES (
+                    'CI_T2', '18:00', 240, 2, DATE '2026-01-01', daterange(DATE '2026-01-01', NULL, '[)'), 'ACTIVE',
+                    1, REPEAT('2', 64), 'BASELINE', tstzrange(NOW(), NULL, '[)'), 'PG_NATIVE'
+                ) RETURNING "templateId"
+                """
+            )
+            t2_id = cur.fetchone()[0]
+
+            # Slot + holder
+            cur.execute(
+                'INSERT INTO hr."coreRotationSlot" ("branchId", "deptCode", "slotNo", "groupSize") '
+                "VALUES (%s, 'XLDH_NEW', 1, 2) RETURNING \"slotId\"",
+                (cn5_id,),
+            )
+            slot_id = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."coreSlotHolder" ("slotId", "employeeId", "effectivePeriod") '
+                "VALUES (%s, %s, daterange(DATE '2026-01-01', NULL, '[)'))",
+                (slot_id, emp_id),
+            )
+
+            # 2-week pattern across ISO Week 53 (2026-12-28) -> ISO Week 1 (2027-01-04)
+            # Week 1 Monday: CI_T1; Week 2 Monday: CI_T2
+            cur.execute(
+                """
+                INSERT INTO hr."coreRotationPattern" (
+                    "patternCode", "branchId", "deptCode", "groupSize", "cycleWeeks",
+                    "cycleWeek", "isoDow", "slotNo", "templateId"
+                ) VALUES
+                    ('CI_W53', %s, 'XLDH_NEW', 2, 2, 1, 1, 1, %s),
+                    ('CI_W53', %s, 'XLDH_NEW', 2, 2, 2, 1, 1, %s)
+                """,
+                (cn5_id, t1_id, cn5_id, t2_id),
+            )
+
+            # Generate 14-day draft anchored on Monday 2026-12-28 (ISO W53!)
+            cur.execute(
+                'SELECT "versionId", "assignedCount", "cycleWeeks" '
+                'FROM hr."fnGenerateRotationDraft"(%s, %s, %s, 14, %s, %s)',
+                ("CI_W53", "2026-12-28", "2026-12-28", "hr@ci.pmk", "HR"),
+            )
+            ver_id, assigned_cnt, cycle_wks = cur.fetchone()
+            self.assertEqual((assigned_cnt, cycle_wks), (2, 2))
+
+            # Verify Week 53 (2026-12-28) got CI_T1 and Week 1 (2027-01-04) got CI_T2!
+            cur.execute(
+                'SELECT "attendanceDate"::TEXT, "shiftCode" FROM hr."vwScheduleResolved" '
+                'WHERE "versionId" = %s ORDER BY 1',
+                (ver_id,),
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [("2026-12-28", "CI_T1"), ("2027-01-04", "CI_T2")],
+            )
+
+            # BR-01 touching shift (18:00-22:00 right after 11:00-18:00) MUST succeed!
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin")
+                VALUES (
+                    %s, %s, %s, DATE '2026-12-28',
+                    tstzrange(TIMESTAMPTZ '2026-12-28 18:00:00+07', TIMESTAMPTZ '2026-12-28 22:00:00+07', '[)'),
+                    'EXTRA'
+                )
+                """,
+                (ver_id, emp_id, t2_id),
+            )
+
+            # Real overlap (17:00-21:00 overlapping 11:00-18:00) MUST be blocked!
+            cur.execute("SAVEPOINT sp_overlap")
+            with self.assertRaises(psycopg2.errors.ExclusionViolation):
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin")
+                    VALUES (
+                        %s, %s, %s, DATE '2026-12-28',
+                        tstzrange(TIMESTAMPTZ '2026-12-28 17:00:00+07', TIMESTAMPTZ '2026-12-28 21:00:00+07', '[)'),
+                        'EXTRA'
+                    )
+                    """,
+                    (ver_id, emp_id, t2_id),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_overlap")
+
+            # Inter-day 11h rest gap (next day starts 09:00 after 22:00 end) MUST be flagged!
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin")
+                VALUES (
+                    %s, %s, %s, DATE '2026-12-29',
+                    tstzrange(TIMESTAMPTZ '2026-12-29 09:00:00+07', TIMESTAMPTZ '2026-12-29 17:00:00+07', '[)'),
+                    'EXTRA'
+                )
+                """,
+                (ver_id, emp_id, t1_id),
+            )
+            cur.execute('SELECT "restMinutes" FROM hr."fnCheckScheduleRestGap"(%s)', (ver_id,))
+            self.assertEqual(cur.fetchone()[0], 660)
+
 
 if __name__ == "__main__":
     unittest.main()
