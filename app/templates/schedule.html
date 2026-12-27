@@ -116,21 +116,6 @@
   </div>
 </section>
 
-<section class="kpi-grid" style="margin-top:16px;">
-  <div class="card">
-    <div class="muted">Ca đang hiển thị ({{ matrix.activeBranch }})</div>
-    <div class="kpi-val">{{ matrix.totalShifts }}</div>
-  </div>
-  <div class="card">
-    <div class="muted">Ngày thiếu định mức</div>
-    <div class="kpi-val">{{ '⚠ ' ~ data.deficitDays if data.deficitDays > 0 else '✓ 0' }}</div>
-  </div>
-  <div class="card">
-    <div class="muted">Nhân sự trong bảng cân bằng</div>
-    <div class="kpi-val">{{ data.fairness | length }}</div>
-  </div>
-</section>
-
 {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
 <section class="card" style="margin-top:16px;">
   <h2>Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</h2>
