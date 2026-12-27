@@ -1094,6 +1094,36 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT * FROM hr."vwRotationPatternOptions" LIMIT 5')
             cur.fetchall()
 
+    def test_schedule_group_kho_ban_separation(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwScheduleVersions"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwBranchShiftOptions"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwScheduleMatrix"', 'SELECT')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True))
+            cur.execute(
+                """
+                SELECT COUNT(*)
+                FROM hr."vwBranchShiftOptions"
+                WHERE "scheduleGroup" NOT IN ('KHO_HANG', 'BAN_HANG')
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute(
+                """
+                SELECT COUNT(*)
+                FROM hr."vwScheduleMatrix"
+                WHERE "scheduleGroup" NOT IN ('KHO_HANG', 'BAN_HANG')
+                """
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute('SELECT "versionId", "branchCode", "periodStart" FROM hr."vwScheduleVersions" LIMIT 5')
+            cur.fetchall()
+
 
 if __name__ == "__main__":
     unittest.main()

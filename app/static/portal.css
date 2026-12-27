@@ -1995,3 +1995,31 @@ tr:last-child td {
   color: var(--muted);
   font-size: 11px;
 }
+
+/* Kho Hàng / Bán Hàng schedule group switcher */
+.lich-group-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: #e2e8f0;
+  border-radius: 8px;
+  margin-right: 6px;
+}
+.lich-group-tab {
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 6px;
+  color: #334155;
+  background: transparent;
+  border: 1px solid transparent;
+}
+.lich-group-tab.active.active-kho {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #115e59;
+}
+.lich-group-tab.active.active-ban {
+  background: #b45309;
+  color: #ffffff;
+  border-color: #92400e;
+}

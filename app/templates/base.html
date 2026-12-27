@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=13">
+  <link rel="stylesheet" href="/static/portal.css?v=14">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -33,7 +33,8 @@
     <details class="nav-group">
       <summary class="{{ 'active' if active_nav in ('lich', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
       <div class="nav-menu">
-        <a href="/lich" class="{{ 'active' if active_nav == 'lich' else '' }}">Lịch xoay ca</a>
+        <a href="/lich?group=KHO_HANG" class="{{ 'active' if active_nav == 'lich' else '' }}">Kho Hàng</a>
+        <a href="/lich?group=BAN_HANG" class="{{ 'active' if active_nav == 'lich' else '' }}">Bán Hàng</a>
         <a href="/aliases" class="{{ 'active' if active_nav == 'aliases' else '' }}">Alias NV (Biệt danh)</a>
       </div>
     </details>

@@ -197,7 +197,29 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
                         f"Refusing to overwrite DRAFT versionId={vid} ({b_code}): "
                         f"found {audit_cnt} manual audit edit(s) in hr.\"coreShiftAssignmentAudit\"."
                     )
-                conn.execute(text('DELETE FROM hr."coreShiftAssignment" WHERE "versionId" = :vid'), {"vid": vid})
+                # Safety guard: delete ONLY KHO_HANG assignments so re-running never wipes BAN_HANG.
+                conn.execute(
+                    text(
+                        """
+                        DELETE FROM hr."coreShiftAssignment" a
+                        WHERE a."versionId" = :vid
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM hr."coreShiftTemplate" t
+                              LEFT JOIN hr."coreBranchShift" bs
+                                ON bs."branchId" = COALESCE(a."workBranchId", :bid)
+                               AND bs."shiftKey" = hr."fnShiftKey"(t."shiftCode"::text)
+                               AND upper_inf(bs."validPeriod")
+                              WHERE t."templateId" = a."templateId"
+                                AND COALESCE(
+                                    bs."scheduleGroup",
+                                    CASE WHEN hr."fnShiftKey"(t."shiftCode"::text) ~ '_(XLDH|TN)_' THEN 'BAN_HANG' ELSE 'KHO_HANG' END
+                                ) = 'BAN_HANG'
+                          )
+                        """
+                    ),
+                    {"vid": vid, "bid": b_id},
+                )
             else:
                 vid = int(
                     conn.execute(

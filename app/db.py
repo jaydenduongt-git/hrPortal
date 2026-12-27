@@ -2134,24 +2134,44 @@ def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> d
 def fetch_shift_template_options(
     engine: Engine,
     branch_code: str | None = None,
+    schedule_group: str | None = None,
 ) -> list[dict[str, Any]]:
     """Branch-scoped shift options from hr.\"vwBranchShiftOptions\" (strict CN-only when populated)."""
     bc = (branch_code or "").strip().upper()
+    sg = (schedule_group or "").strip().upper()
+    if sg not in ("KHO_HANG", "BAN_HANG"):
+        sg = ""
     with engine.connect() as conn:
         if bc:
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT "templateId", "shiftCode", "startLocal", "endLocal",
-                           "durationMin", "ruleOwner", "deptName", "positionCode",
-                           "shiftLabel", "meaningNote", "branchCode"
-                    FROM hr."vwBranchShiftOptions"
-                    WHERE "branchCode" = :bc
-                    ORDER BY "startLocal" ASC, "shiftCode" ASC
-                    """
-                ),
-                {"bc": bc},
-            ).mappings().all()
+            if sg:
+                rows = conn.execute(
+                    text(
+                        """
+                        SELECT "templateId", "shiftCode", "startLocal", "endLocal",
+                               "durationMin", "ruleOwner", "deptName", "positionCode",
+                               "shiftLabel", "meaningNote", "branchCode", "scheduleGroup"
+                        FROM hr."vwBranchShiftOptions"
+                        WHERE "branchCode" = :bc
+                          AND "scheduleGroup" = :sg
+                        ORDER BY "startLocal" ASC, "shiftCode" ASC
+                        """
+                    ),
+                    {"bc": bc, "sg": sg},
+                ).mappings().all()
+            else:
+                rows = conn.execute(
+                    text(
+                        """
+                        SELECT "templateId", "shiftCode", "startLocal", "endLocal",
+                               "durationMin", "ruleOwner", "deptName", "positionCode",
+                               "shiftLabel", "meaningNote", "branchCode", "scheduleGroup"
+                        FROM hr."vwBranchShiftOptions"
+                        WHERE "branchCode" = :bc
+                        ORDER BY "startLocal" ASC, "shiftCode" ASC
+                        """
+                    ),
+                    {"bc": bc},
+                ).mappings().all()
             if rows:
                 return [
                     {
@@ -2166,6 +2186,7 @@ def fetch_shift_template_options(
                         "shiftLabel": r.get("shiftLabel"),
                         "meaningNote": r.get("meaningNote"),
                         "branchCode": str(r["branchCode"]),
+                        "scheduleGroup": str(r.get("scheduleGroup") or "KHO_HANG"),
                     }
                     for r in rows
                 ]
@@ -2227,23 +2248,39 @@ def fetch_schedule_matrix(
     branch_code: str = "CN1",
     week_start: datetime.date | None = None,
     added_shifts: Sequence[str] | None = None,
+    schedule_group: str = "KHO_HANG",
 ) -> dict[str, Any]:
     """Read-only Excel-like weekly matrix from hr.\"vwScheduleMatrix\" (zero LIMIT truncation)."""
+    active_group = "BAN_HANG" if str(schedule_group or "").strip().upper() == "BAN_HANG" else "KHO_HANG"
+    active_group_label = "Bán Hàng" if active_group == "BAN_HANG" else "Kho Hàng"
     with engine.connect() as conn:
         branches = [
             str(r[0])
             for r in conn.execute(
-                text('SELECT DISTINCT "branchCode" FROM hr."vwScheduleMatrix" ORDER BY 1')
+                text('SELECT DISTINCT "branchCode" FROM hr."vwScheduleVersions" ORDER BY 1')
             ).fetchall()
         ]
         weeks = [
             r[0]
             for r in conn.execute(
-                text('SELECT DISTINCT "periodStart" FROM hr."vwScheduleMatrix" ORDER BY 1 DESC')
+                text('SELECT DISTINCT "periodStart" FROM hr."vwScheduleVersions" ORDER BY 1 DESC')
             ).fetchall()
         ]
         active_branch = branch_code if branch_code in branches else (branches[0] if branches else "CN1")
         active_week = week_start if (week_start and week_start in weeks) else (weeks[0] if weeks else datetime.date(2026, 12, 28))
+
+        ver_row = conn.execute(
+            text(
+                """
+                SELECT "versionId", "versionStatus"
+                FROM hr."vwScheduleVersions"
+                WHERE "branchCode" = :bc AND "periodStart" = :ws
+                ORDER BY "versionId" DESC
+                LIMIT 1
+                """
+            ),
+            {"bc": active_branch, "ws": active_week},
+        ).mappings().first()
 
         rows = [
             dict(r)
@@ -2251,24 +2288,30 @@ def fetch_schedule_matrix(
                 text(
                     """
                     SELECT * FROM hr."vwScheduleMatrix"
-                    WHERE "branchCode" = :bc AND "periodStart" = :ws
+                    WHERE "branchCode" = :bc
+                      AND "periodStart" = :ws
+                      AND "scheduleGroup" = :sg
                     ORDER BY "shiftStartLocal" ASC, "shiftCode" ASC, "attendanceDate" ASC, "employeeCode" ASC
                     """
                 ),
-                {"bc": active_branch, "ws": active_week},
+                {"bc": active_branch, "ws": active_week, "sg": active_group},
             ).mappings().all()
         ]
 
-    # Load CN-only shift options AFTER active_branch is resolved (strictly no cross-CN!)
-    shift_options = fetch_shift_template_options(engine, branch_code=active_branch)
+    # Load CN-only, group-scoped shift options AFTER active_branch is resolved
+    shift_options = fetch_shift_template_options(
+        engine,
+        branch_code=active_branch,
+        schedule_group=active_group,
+    )
     option_by_code = {s["shiftCode"].upper(): s for s in shift_options}
 
     days = [active_week + datetime.timedelta(days=i) for i in range(7)]
     shift_order: list[dict[str, Any]] = []
     shift_seen: set[str] = set()
     cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = {}
-    active_version_id: int | None = None
-    active_version_status: str = "DRAFT"
+    active_version_id: int | None = int(ver_row["versionId"]) if ver_row else None
+    active_version_status: str = str(ver_row["versionStatus"]) if ver_row else "DRAFT"
     for r in rows:
         if active_version_id is None:
             active_version_id = int(r["versionId"])
@@ -2337,11 +2380,12 @@ def fetch_schedule_matrix(
                 SELECT "periodStart", "versionStatus", COUNT(*)::INTEGER AS cnt
                 FROM hr."vwScheduleMatrix"
                 WHERE "branchCode" = :bc
+                  AND "scheduleGroup" = :sg
                 GROUP BY "periodStart", "versionStatus"
                 ORDER BY "periodStart" ASC
                 """
             ),
-            {"bc": active_branch},
+            {"bc": active_branch, "sg": active_group},
         ).mappings().all()
     day_locks: dict[datetime.date, dict[str, Any]] = {
         r["attendanceDate"]: dict(r) for r in lock_rows if r["isLocked"]
@@ -2384,6 +2428,8 @@ def fetch_schedule_matrix(
     return {
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
         "weeks": weeks or [active_week],
+        "activeGroup": active_group,
+        "activeGroupLabel": active_group_label,
         "activeBranch": active_branch,
         "activeWeek": active_week,
         "activeWeekNum": active_week_num,

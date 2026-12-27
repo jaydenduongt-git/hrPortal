@@ -183,8 +183,9 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
 
     y = pad
     # Title bar
+    group_label = _nfc(matrix.get("activeGroupLabel") or "Kho Hàng").upper()
     draw.rounded_rectangle((pad, y, width - pad, y + header_h - 22), radius=26, fill="#0f172a")
-    draw.text((pad + 50, y + 38), _nfc(f"LỊCH XOAY CA · {branch}"), fill="#ffffff", font=f_title)
+    draw.text((pad + 50, y + 38), _nfc(f"LỊCH XOAY CA · {group_label} · {branch}"), fill="#ffffff", font=f_title)
     now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")
     week_num = week_start.isocalendar()[1]

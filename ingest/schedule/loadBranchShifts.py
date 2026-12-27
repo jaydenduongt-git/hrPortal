@@ -67,12 +67,14 @@ def load_branch_shifts(xlsx_path: Path, pg_url: str, tab_name: str = "Ca Lam Vie
         paid_hours = _parse_decimal(ws.cell(r, 11).value)
         if not branch_code or not shift_code:
             continue
-        payload = f"{branch_code}|{shift_code}|{dept}|{pos}|{shift_label}|{meaning}|{start_local}|{end_local}|{punches}|{break_min}|{paid_hours}"
+        sched_group = "BAN_HANG" if any(tok in shift_code.upper() for tok in ("_XLDH_", "_TN_")) else "KHO_HANG"
+        payload = f"{branch_code}|{shift_code}|{sched_group}|{dept}|{pos}|{shift_label}|{meaning}|{start_local}|{end_local}|{punches}|{break_min}|{paid_hours}"
         row_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         rows.append(
             {
                 "branchCode": branch_code,
                 "shiftCode": shift_code,
+                "scheduleGroup": sched_group,
                 "deptName": dept,
                 "positionCode": pos,
                 "shiftLabel": shift_label,
@@ -125,11 +127,11 @@ def load_branch_shifts(xlsx_path: Path, pg_url: str, tab_name: str = "Ca Lam Vie
                 text(
                     """
                     INSERT INTO hr."coreBranchShift" (
-                        "branchId", "shiftCode", "deptName", "positionCode",
+                        "branchId", "shiftCode", "scheduleGroup", "deptName", "positionCode",
                         "shiftLabel", "meaningNote", "startLocal", "endLocal",
                         "expectedPunches", "breakMin", "paidHours", "rowHash"
                     ) VALUES (
-                        :bid, :shiftCode, :deptName, :positionCode,
+                        :bid, :shiftCode, :scheduleGroup, :deptName, :positionCode,
                         :shiftLabel, :meaningNote, :startLocal, :endLocal,
                         :expectedPunches, :breakMin, :paidHours, :rowHash
                     )

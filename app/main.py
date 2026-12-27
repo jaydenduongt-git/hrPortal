@@ -2014,6 +2014,7 @@ def create_app() -> FastAPI:
     def export_schedule_png_route(
         branch: str = Query(default="CN1"),
         week: str = Query(default=""),
+        group: str = Query(default="KHO_HANG"),
         add: list[str] = Query(default=[]),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
@@ -2026,14 +2027,16 @@ def create_app() -> FastAPI:
             except ValueError:
                 week_date = None
         safe_branch = "".join(ch for ch in branch.strip().upper() if ch.isalnum())[:12] or "CN1"
+        safe_group = "BAN_HANG" if group.strip().upper() == "BAN_HANG" else "KHO_HANG"
         matrix = fetch_schedule_matrix(
             engine,
             branch_code=safe_branch,
             week_start=week_date,
             added_shifts=add,
+            schedule_group=safe_group,
         )
         png_bytes = render_schedule_png(matrix)
-        fname = f"lich_{matrix['activeBranch']}_{matrix['activeWeek']}.png"
+        fname = f"lich_{safe_group.lower()}_{matrix['activeBranch']}_{matrix['activeWeek']}.png"
         return Response(
             content=png_bytes,
             media_type="image/png",
@@ -2049,6 +2052,7 @@ def create_app() -> FastAPI:
         request: Request,
         branch: str = Query(default="CN1"),
         week: str = Query(default=""),
+        group: str = Query(default="KHO_HANG"),
         add: list[str] = Query(default=[]),
         version_id: int | None = Query(default=None),
         msg: str = Query(default=""),
@@ -2063,6 +2067,8 @@ def create_app() -> FastAPI:
             except ValueError:
                 week_date = None
         safe_branch = branch.strip().upper() or "CN1"
+        safe_group = "BAN_HANG" if group.strip().upper() == "BAN_HANG" else "KHO_HANG"
+        grp_title = "Bán Hàng" if safe_group == "BAN_HANG" else "Kho Hàng"
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2070,13 +2076,14 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "lich",
-                "page_title": "Lịch xoay ca",
+                "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "matrix": fetch_schedule_matrix(
                     engine,
                     branch_code=safe_branch,
                     week_start=week_date,
                     added_shifts=add,
+                    schedule_group=safe_group,
                 ),
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "rotation_patterns": fetch_rotation_pattern_options(engine),
@@ -2605,6 +2612,7 @@ def create_app() -> FastAPI:
                 detail="Ngày không hợp lệ.",
             ) from exc
         bc = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
         week = form.get("week", "").strip()
         lock = form.get("lock", "1") == "1"
         try:
@@ -2621,7 +2629,7 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
-        params = {"branch": bc, "msg": msg}
+        params = {"group": grp, "branch": bc, "msg": msg}
         if week:
             params["week"] = week
         return RedirectResponse(
@@ -2647,6 +2655,7 @@ def create_app() -> FastAPI:
                 detail="Tham số sao chép tuần không hợp lệ.",
             ) from exc
         branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
         copy_suffixes = form.get("copy_suffixes", "") == "1"
         try:
             res = clone_schedule_week(
@@ -2658,7 +2667,7 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
             msg = (
-                f"✓ Đã sao chép {res['clonedCount']} ca sang tuần {target_monday.isoformat()} "
+                f"✓ Đã sao chép {res['clonedCount']} ca (Kho + Bán) sang tuần {target_monday.isoformat()} "
                 f"(bỏ qua: {res['skippedCount']}, cảnh báo nghỉ <12h: {res['restWarnings']})."
             )
             dest_week = target_monday.isoformat()
@@ -2667,7 +2676,7 @@ def create_app() -> FastAPI:
             msg = f"Không thể sao chép tuần: {orig_msg}"
             dest_week = form.get("source_week", target_monday.isoformat()).strip()
         return RedirectResponse(
-            url=f"/lich?{urlencode({'branch': branch_code, 'week': dest_week, 'msg': msg})}",
+            url=f"/lich?{urlencode({'group': grp, 'branch': branch_code, 'week': dest_week, 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
