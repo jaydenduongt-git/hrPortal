@@ -338,6 +338,16 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], "07:00:00")
 
+            # vwShiftEffectiveHistory displays inclusive 9999-12-31 sentinel for open ACTIVE row
+            cur.execute(
+                """
+                SELECT "effectiveTo"::TEXT FROM hr."vwShiftEffectiveHistory"
+                WHERE "templateId" = %s
+                """,
+                (v2_id,),
+            )
+            self.assertEqual(cur.fetchone()[0], "9999-12-31")
+
 
 if __name__ == "__main__":
     unittest.main()

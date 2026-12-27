@@ -196,6 +196,7 @@ BEGIN
 END $$;
 
 -- 6. Read-only view listing shift effective-date history & pending confirmations
+--    Stores unbounded effectivePeriod internally; displays inclusive 9999-12-31 for BI/Excel/UI.
 CREATE OR REPLACE VIEW hr."vwShiftEffectiveHistory" AS
 SELECT
     "templateId",
@@ -205,7 +206,10 @@ SELECT
     "expectedPunches",
     "isNightEligible",
     "effectiveFrom",
-    "effectiveTo",
+    CASE
+        WHEN "effectiveStatus" = 'ACTIVE' THEN COALESCE(upper("effectivePeriod") - 1, DATE '9999-12-31')
+        ELSE "effectiveTo"
+    END AS "effectiveTo",
     "effectivePeriod",
     "effectiveStatus",
     "versionNo",

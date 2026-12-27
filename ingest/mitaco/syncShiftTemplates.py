@@ -113,6 +113,16 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
         cur_by_code = {str(r["shiftCode"]): dict(r) for r in cur_rows}
 
         now_ts = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+        today_vn = conn.execute(text("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::DATE")).scalar_one()
+        locked_months = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    'SELECT "periodMonth" FROM hr."corePayrollPeriod" '
+                    "WHERE \"periodStatus\" IN ('LOCKED', 'VERIFIED')"
+                )
+            ).fetchall()
+        }
         for r in mita_rows:
             code = str(r["shiftCode"]).strip()
             norm = normalize_shift_key(code)
@@ -164,6 +174,54 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                 )
                 inserted += 1
             elif str(existing["rowHash"] or "").strip() != row_hash:
+                # Auto-activate on VN today when safe (open month, no payroll rows >= today, strictly after prev start).
+                # Otherwise queue PENDING_EFFECTIVE_DATE so HR/Founder confirms the exact business effective date.
+                has_impacted_payroll = bool(
+                    conn.execute(
+                        text(
+                            """
+                            SELECT EXISTS (
+                                SELECT 1 FROM hr."corePayrollFinal" p
+                                WHERE p."isCurrent" = TRUE
+                                  AND REPLACE(UPPER(BTRIM(p."shiftCode")), 'Đ', 'D') = :norm
+                                  AND p."attendanceDate" >= :today_vn
+                            )
+                            """
+                        ),
+                        {"norm": norm, "today_vn": today_vn},
+                    ).scalar_one()
+                )
+                prev_active = conn.execute(
+                    text(
+                        """
+                        SELECT "templateId", lower("effectivePeriod") AS eff_start
+                        FROM hr."coreShiftTemplate"
+                        WHERE "shiftCode" = :code AND "effectiveStatus" = 'ACTIVE' AND "effectivePeriod" IS NOT NULL
+                        ORDER BY "versionNo" DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"code": code},
+                ).mappings().first()
+                can_auto_activate = (
+                    not has_impacted_payroll
+                    and today_vn.replace(day=1) not in locked_months
+                    and (prev_active is None or today_vn > prev_active["eff_start"])
+                )
+
+                if can_auto_activate and prev_active is not None:
+                    conn.execute(
+                        text(
+                            """
+                            UPDATE hr."coreShiftTemplate"
+                            SET "effectiveTo" = :today_vn,
+                                "effectivePeriod" = daterange(lower("effectivePeriod"), :today_vn, '[)')
+                            WHERE "templateId" = :prev_tid
+                            """
+                        ),
+                        {"today_vn": today_vn, "prev_tid": prev_active["templateId"]},
+                    )
+
                 conn.execute(
                     text(
                         """
@@ -184,7 +242,10 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                             "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
                         ) VALUES (
                             :shiftCode, :startLocal, :durationMin, :expectedPunches,
-                            :isNightEligible, CURRENT_DATE, NULL, 'PENDING_EFFECTIVE_DATE', TRUE,
+                            :isNightEligible, :today_vn,
+                            CASE WHEN :auto_act THEN daterange(:today_vn, NULL, '[)') ELSE NULL END,
+                            CASE WHEN :auto_act THEN 'ACTIVE' ELSE 'PENDING_EFFECTIVE_DATE' END,
+                            TRUE,
                             :ver, :rowHash, :ctype,
                             tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
                         )
@@ -196,6 +257,8 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                         "durationMin": dur,
                         "expectedPunches": expected,
                         "isNightEligible": is_night,
+                        "today_vn": today_vn,
+                        "auto_act": can_auto_activate,
                         "ver": int(existing["versionNo"]) + 1,
                         "rowHash": row_hash,
                         "ctype": "RESTORED" if existing["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
