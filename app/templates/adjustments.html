@@ -1,42 +1,153 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-header">
-  <h1>Yêu cầu điều chỉnh</h1>
-  <span class="subtitle">Nguồn: <code>hr."vwAdjustmentInbox"</code></span>
+  <div>
+    <h1>Yêu cầu điều chỉnh chấm công (SCD2)</h1>
+    <p class="muted">
+      Mọi thao tác thêm / ẩn / sửa giờ đều lưu lịch sử SCD2 bất biến (ai đề xuất, ai duyệt, đạt/vi phạm BRD).
+      Các trường hợp <strong>không đạt BRD</strong> bắt buộc chuyển lên <strong>FOUNDER duyệt</strong>. Cấm tự duyệt.
+    </p>
+  </div>
+  <div class="pager-actions">
+    <a class="btn" href="/risk">← Chọn ca từ Cảnh báo</a>
+  </div>
 </div>
 
-<div class="banner">
-  <strong>Chưa có nguồn dữ liệu</strong> — Sổ cái điều chỉnh HR (Giai đoạn 2) chưa được tạo trên PostgreSQL. Màn hình này hiển thị chỉ đọc ở Tuần 3, chưa cho phép ghi/duyệt.
+{% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
+{% if not writes_enabled %}
+  <div class="alert alert-warn">
+    <strong>Chế độ chỉ đọc (an toàn):</strong> Đặt <code>ALLOW_LOCAL_DEV_WRITES=1</code> trên máy local để thử nghiệm duyệt, hoặc chờ Google IAP (Tuần 5).
+  </div>
+{% endif %}
+
+<form method="get" action="/adjustments" class="filter-bar">
+  <label>Mã NV
+    <input type="text" name="q" value="{{ q }}" placeholder="VD: PMK00165">
+  </label>
+  <label>Trạng thái
+    <select name="status">
+      <option value="">Tất cả</option>
+      <option value="PROPOSED" {% if status_filter == 'PROPOSED' %}selected{% endif %}>Chờ duyệt (PROPOSED)</option>
+      <option value="APPROVED" {% if status_filter == 'APPROVED' %}selected{% endif %}>Đã duyệt (APPROVED)</option>
+      <option value="REJECTED" {% if status_filter == 'REJECTED' %}selected{% endif %}>Từ chối (REJECTED)</option>
+      <option value="REVOKED" {% if status_filter == 'REVOKED' %}selected{% endif %}>Đã thu hồi (REVOKED)</option>
+    </select>
+  </label>
+  <label class="checkbox-label">
+    <input type="checkbox" name="founder_only" value="true" {% if founder_only %}checked{% endif %}>
+    Chỉ hiện ca <strong>chờ FOUNDER (vi phạm BRD)</strong>
+  </label>
+  <button class="btn" type="submit">Lọc</button>
+</form>
+
+<div class="card">
+  <h2>Hộp thư hiện hành ({{ rows | length }} yêu cầu)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Ngày</th>
+          <th>Mã NV</th>
+          <th>CN</th>
+          <th>Hành động</th>
+          <th>Giờ gốc → Giờ mới</th>
+          <th>Kiểm tra BRD</th>
+          <th>Trạng thái</th>
+          <th>Người đề xuất / Duyệt</th>
+          <th>Quyết định</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td><a class="cell-link" href="/punches/{{ r.employeeCode }}/{{ r.attendanceDate }}">{{ r.attendanceDate }}</a></td>
+          <td>{{ r.employeeCode }}<div class="muted">{{ r.displayName }}</div></td>
+          <td>{{ r.branchCode }}</td>
+          <td><code>{{ r.requestType }}</code><div class="muted">rev {{ r.revision }}</div></td>
+          <td>
+            {{ r.rawLocalDate.strftime('%H:%M:%S') if r.rawLocalDate else '—' }}
+            →
+            <strong>{{ r.newLocalDate.strftime('%H:%M:%S') if r.newLocalDate else '(Ẩn)' }}</strong>
+          </td>
+          <td>
+            {% if r.brdPass %}
+              <span class="badge badge-ok">ĐẠT BRD</span>
+            {% else %}
+              <span class="badge badge-danger">VI PHẠM BRD</span>
+              <div class="muted"><code>{{ r.brdViolationCodes }}</code></div>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {% if r.statusCode == 'APPROVED' %}badge-ok{% elif r.statusCode == 'PROPOSED' %}badge-demo{% else %}badge-danger{% endif %}">
+              {{ r.statusCode }}
+            </span>
+            {% if r.requiresFounderApproval and r.statusCode == 'PROPOSED' %}
+              <div><span class="badge badge-danger">Chờ FOUNDER</span></div>
+            {% endif %}
+          </td>
+          <td>
+            <div>Đề xuất: {{ r.proposedBy }} ({{ r.proposedRole }})</div>
+            {% if r.decidedBy %}<div class="muted">Duyệt: {{ r.decidedBy }} ({{ r.decidedRole }})</div>{% endif %}
+          </td>
+          <td>
+            {% if r.statusCode == 'PROPOSED' and writes_enabled and user.can('punch:adjust:approve') and r.proposedBy | lower != user.email | lower %}
+              {% if not r.requiresFounderApproval or user.can('punch:adjust:founderApprove') %}
+                <form method="post" action="/api/punches/decide" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="adjustment_key" value="{{ r.adjustmentKey }}">
+                  <input type="hidden" name="expected_revision" value="{{ r.revision }}">
+                  <input type="text" name="decision_note" placeholder="Ghi chú..." size="10">
+                  <button class="btn btn-primary" type="submit" name="decision" value="APPROVED">Duyệt</button>
+                  <button class="btn btn-danger" type="submit" name="decision" value="REJECTED">Từ chối</button>
+                </form>
+              {% else %}
+                <span class="muted">Cần FOUNDER duyệt</span>
+              {% endif %}
+            {% elif r.statusCode in ('PROPOSED', 'APPROVED') and writes_enabled and (r.proposedBy | lower == user.email | lower or user.role_code in ('OPS_PAYROLL', 'FOUNDER')) %}
+              <form method="post" action="/api/punches/revoke" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="adjustment_key" value="{{ r.adjustmentKey }}">
+                <input type="hidden" name="expected_revision" value="{{ r.revision }}">
+                <button class="btn" type="submit">Thu hồi</button>
+              </form>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty-state">Chưa có yêu cầu điều chỉnh phù hợp.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
-<div class="table-wrap">
-  <table>
-    <thead>
-      <tr>
-        <th>Mã YC</th>
-        <th>Ngày công</th>
-        <th>Mã NV</th>
-        <th>Loại</th>
-        <th>Trạng thái</th>
-        <th>Ngày tạo</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      <tr>
-        <td>{{ r.requestId }}</td>
-        <td>{{ r.attendanceDate }}</td>
-        <td>{{ r.employeeCode }}</td>
-        <td>{{ r.requestType }}</td>
-        <td>{{ r.statusCode }}</td>
-        <td>{{ r.requestedDate }}</td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="6" class="empty-state">Chưa có nguồn dữ liệu.</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="card">
+  <h2>Toàn bộ lịch sử SCD2 gần nhất ({{ history | length }} dòng)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Ngày</th><th>Mã NV</th><th>Rev</th><th>Hành động</th><th>Trạng thái</th><th>BRD</th><th>Người đề xuất</th><th>Người quyết định</th><th>Thời điểm</th></tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td>{{ h.attendanceDate }}</td>
+          <td>{{ h.employeeCode }}</td>
+          <td class="num">v{{ h.revision }}{% if h.isCurrent %} ★{% endif %}</td>
+          <td><code>{{ h.actionCode }}</code></td>
+          <td>{{ h.statusCode }}</td>
+          <td>{% if h.brdPass %}ĐẠT{% else %}<code>{{ h.brdViolationCodes }}</code>{% endif %}</td>
+          <td>{{ h.proposedBy }}</td>
+          <td>{{ h.decidedBy or '—' }}</td>
+          <td>{{ (h.decidedDate or h.proposedDate).strftime('%Y-%m-%d %H:%M') }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty-state">Chưa có bản ghi lịch sử nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

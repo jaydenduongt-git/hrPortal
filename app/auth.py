@@ -1,15 +1,71 @@
-"""Authentication and per-route RBAC guards (fail-closed)."""
+"""Authentication, functional RBAC permission guards, and CSRF protection (fail-closed)."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request, status
 
 from app.config import RoleCode, Settings, get_settings
 
-VALID_ROLES: frozenset[str] = frozenset({"FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE"})
+VALID_ROLES: frozenset[str] = frozenset({"FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR", "EMPLOYEE"})
+
+# Functional RBAC matrix mirrored with hr."coreRolePermission" (migration 004).
+ROLE_PERMISSIONS: dict[RoleCode, frozenset[str]] = {
+    "EMPLOYEE": frozenset({"punch:read", "workhours:read"}),
+    "AUDITOR": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:history",
+            "fraud:read",
+            "directory:read",
+        }
+    ),
+    "HR": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:propose",
+            "punch:adjust:history",
+            "fraud:read",
+            "directory:read",
+            "export:csv",
+        }
+    ),
+    "OPS_PAYROLL": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:approve",
+            "punch:adjust:history",
+            "payroll:verify",
+            "directory:read",
+            "export:csv",
+        }
+    ),
+    "FOUNDER": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:propose",
+            "punch:adjust:approve",
+            "punch:adjust:founderApprove",
+            "punch:adjust:history",
+            "payroll:verify",
+            "payroll:lock",
+            "fraud:read",
+            "directory:read",
+            "export:csv",
+            "pii:read",
+            "role:admin",
+        }
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -17,6 +73,9 @@ class PortalUser:
     email: str
     role_code: RoleCode
     auth_source: str
+
+    def can(self, permission: str) -> bool:
+        return permission in ROLE_PERMISSIONS.get(self.role_code, frozenset())
 
 
 def get_current_user(
@@ -53,7 +112,7 @@ def get_current_user(
         )
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Xác thực chữ ký IAP JWT chưa được kích hoạt trong bản nội bộ Tuần 3.",
+        detail="Xác thực chữ ký IAP JWT chưa được kích hoạt trong bản nội bộ Tuần 4.",
     )
 
 
@@ -69,3 +128,57 @@ def require_roles(*allowed_roles: RoleCode) -> Callable[[PortalUser], PortalUser
         return user
 
     return _checker
+
+
+def require_permission(permission: str) -> Callable[[PortalUser], PortalUser]:
+    """Fail-closed functional RBAC guard checking ROLE_PERMISSIONS."""
+
+    def _checker(user: PortalUser = Depends(get_current_user)) -> PortalUser:
+        if not user.can(permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Bạn không có quyền thực hiện chức năng ({permission}).",
+            )
+        return user
+
+    return _checker
+
+
+def require_writes_enabled(settings: Settings = Depends(get_settings)) -> None:
+    """Fail closed (HTTP 503) for all mutating routes unless explicitly enabled."""
+    if settings.auth_mode == "dev" and not settings.allow_local_dev_writes:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Chế độ ghi đang khóa mặc định trên DevAuth (an toàn). "
+                "Đặt ALLOW_LOCAL_DEV_WRITES=1 trên máy local để thử nghiệm, "
+                "hoặc chờ xác thực Google IAP ở Tuần 5."
+            ),
+        )
+
+
+def make_csrf_token(user: PortalUser, settings: Settings) -> str:
+    msg = f"{user.email}|{user.role_code}".encode("utf-8")
+    key = settings.effective_csrf_secret().encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def verify_csrf(request: Request, user: PortalUser, settings: Settings, form_token: str = "") -> None:
+    """Verify HMAC CSRF token + Origin/Referer host on mutating POST requests."""
+    expected = make_csrf_token(user, settings)
+    provided = (request.headers.get("X-CSRF-Token") or form_token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Mã bảo mật CSRF không hợp lệ hoặc bị thiếu.",
+        )
+
+    origin = request.headers.get("Origin", "").strip()
+    if origin:
+        origin_host = urlparse(origin).netloc.lower()
+        req_host = request.headers.get("Host", "").lower()
+        if req_host and origin_host != req_host:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Origin không hợp lệ (chống CSRF).",
+            )

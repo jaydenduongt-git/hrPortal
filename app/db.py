@@ -469,23 +469,66 @@ def fetch_risk_queue_page(
     return res
 
 
-def fetch_adjustments(engine: Engine, limit: int = 100) -> list[dict[str, Any]]:
+def fetch_adjustments(
+    engine: Engine,
+    status_filter: str = "",
+    founder_only: bool = False,
+    employee_code: str = "",
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+    if status_filter in {"PROPOSED", "APPROVED", "REJECTED", "REVOKED"}:
+        clauses.append('"statusCode" = :status_filter')
+        params["status_filter"] = status_filter
+    if founder_only:
+        clauses.append('"requiresFounderApproval" = TRUE')
+    if employee_code.strip():
+        clauses.append('"employeeCode" = :employee_code')
+        params["employee_code"] = employee_code.strip().upper()
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    _, safe_limit = _normalize_pagination(1, limit)
+    params["limit"] = safe_limit
     sql = text(
-        """
+        f"""
         SELECT
             "requestId",
+            "adjustmentKey",
+            "revision",
             "attendanceDate",
+            "periodMonth",
             "employeeCode",
+            "displayName",
+            "branchCode",
             "requestType",
+            "targetPunchId",
+            ("rawPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "rawLocalDate",
+            ("newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
+            "reasonCode",
+            "evidenceRef",
+            "note",
             "statusCode",
-            "requestedDate"
+            "brdPass",
+            "brdViolationCodes",
+            "requiresFounderApproval",
+            "proposedBy",
+            "proposedRole",
+            ("requestedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "requestedDate",
+            "decidedBy",
+            "decidedRole",
+            ("decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
+            "decisionNote"
         FROM hr."vwAdjustmentInbox"
+        {where_sql}
+        ORDER BY
+            CASE WHEN "statusCode" = 'PROPOSED' THEN 0 ELSE 1 END ASC,
+            "requiresFounderApproval" DESC,
+            "requestedDate" DESC
         LIMIT :limit
         """
     )
-    _, safe_limit = _normalize_pagination(1, limit)
     with engine.connect() as conn:
-        return [dict(r) for r in conn.execute(sql, {"limit": safe_limit}).mappings().all()]
+        return [dict(r) for r in conn.execute(sql, params).mappings().all()]
 
 
 def fetch_directory_page(
@@ -1408,3 +1451,283 @@ def fetch_explorer_tree(
     grand["totalHours"] = grand["totalMin"] / 60.0
     grand["otHours"] = grand["otMin"] / 60.0
     return {"branches": branches_out, "grandTotal": grand, "openPaths": sorted(open_set)}
+
+
+@lru_cache(maxsize=1)
+def get_write_engine() -> Engine:
+    """Separate least-privilege pool for hr_portal_rw (EXECUTE-only on SECURITY DEFINER RPCs)."""
+    settings = get_settings()
+    return create_engine(
+        settings.database_write_url,
+        pool_size=2,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 5},
+    )
+
+
+def fetch_adjustment_history(
+    engine: Engine,
+    adjustment_key: str = "",
+    employee_code: str = "",
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+    if adjustment_key.strip():
+        clauses.append('"adjustmentKey" = CAST(:adjustment_key AS UUID)')
+        params["adjustment_key"] = adjustment_key.strip()
+    if employee_code.strip():
+        clauses.append('"employeeCode" = :employee_code')
+        params["employee_code"] = employee_code.strip().upper()
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    _, safe_limit = _normalize_pagination(1, limit)
+    params["limit"] = safe_limit
+    sql = text(
+        f"""
+        SELECT
+            "adjustmentId",
+            "adjustmentKey",
+            "revision",
+            "attendanceDate",
+            "employeeCode",
+            "displayName",
+            "actionCode",
+            "targetPunchId",
+            ("newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
+            "reasonCode",
+            "evidenceRef",
+            "statusCode",
+            "brdPass",
+            "brdViolationCodes",
+            "requiresFounderApproval",
+            "proposedBy",
+            "proposedRole",
+            ("proposedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "proposedDate",
+            "decidedBy",
+            "decidedRole",
+            ("decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
+            "decisionNote",
+            "isCurrent"
+        FROM hr."vwAdjustmentHistory"
+        {where_sql}
+        ORDER BY "validFromDate" DESC, "adjustmentId" DESC
+        LIMIT :limit
+        """
+    )
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params).mappings().all()]
+
+
+def fetch_punch_day_detail(
+    engine: Engine,
+    employee_code: str,
+    attendance_date: datetime.date,
+) -> dict[str, Any]:
+    emp_code = employee_code.strip().upper()
+    period_month = attendance_date.replace(day=1)
+
+    emp_sql = text(
+        """
+        SELECT "employeeCode", "displayName", "branchCode", "deptName", "title"
+        FROM hr."vwEmployeeDirectory"
+        WHERE "employeeCode" = :emp_code
+        LIMIT 1
+        """
+    )
+    shifts_sql = text(
+        """
+        SELECT "shiftCode", "totalWorkingMin", "dayMin", "nightMin", "otMin", "totalManDay", "punchStatusFlag"
+        FROM hr."vwDailyAttendance"
+        WHERE "employeeCode" = :emp_code
+          AND "attendanceDate" = :att_date
+        ORDER BY "shiftCode" ASC
+        """
+    )
+    punches_sql = text(
+        """
+        SELECT
+            "punchId",
+            "attendanceDate",
+            ("rawPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "rawLocalDate",
+            ("effectivePunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "effectiveLocalDate",
+            ("proposedPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "proposedLocalDate",
+            "isSuppressed",
+            "punchOrigin",
+            "deviceName",
+            "adjustmentId",
+            "adjustmentKey",
+            "revision",
+            "pendingOrAppliedAction",
+            "adjustmentStatus",
+            "reasonCode",
+            "evidenceRef",
+            "brdPass",
+            "brdViolationCodes",
+            "requiresFounderApproval",
+            "proposedBy",
+            "decidedBy"
+        FROM hr."vwEffectivePunch"
+        WHERE "employeeCode" = :emp_code
+          AND "attendanceDate" = :att_date
+        ORDER BY COALESCE("rawPunchDate", "effectivePunchDate") ASC, COALESCE("punchId", 0) ASC
+        """
+    )
+    period_sql = text(
+        """
+        SELECT "periodMonth", "periodStatus", "lockVersion"
+        FROM hr."vwPayrollPeriodStatus"
+        WHERE "periodMonth" = :period_month
+        LIMIT 1
+        """
+    )
+    fraud_sql = text(
+        """
+        SELECT "riskTier", "riskClass", "riskScore", "signalCodes"
+        FROM hr."vwFraudSignals"
+        WHERE "employeeCode" = :emp_code
+          AND "attendanceDate" = :att_date
+        ORDER BY "riskScore" DESC
+        """
+    )
+    with engine.connect() as conn:
+        emp = conn.execute(emp_sql, {"emp_code": emp_code}).mappings().first()
+        shifts = [dict(r) for r in conn.execute(shifts_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
+        punches = [dict(r) for r in conn.execute(punches_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
+        period = conn.execute(period_sql, {"period_month": period_month}).mappings().first()
+        fraud = [dict(r) for r in conn.execute(fraud_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
+
+    return {
+        "employee": dict(emp) if emp else None,
+        "attendanceDate": attendance_date,
+        "shifts": shifts,
+        "punches": punches,
+        "period": dict(period) if period else {"periodMonth": period_month, "periodStatus": "UNKNOWN", "lockVersion": 0},
+        "fraud": fraud,
+    }
+
+
+def propose_punch_adjustment(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+    action_code: str,
+    target_punch_id: int | None,
+    new_punch_date_iso: str | None,
+    reason_code: str,
+    evidence_ref: str,
+    note: str,
+    actor_email: str,
+    actor_role: str,
+    idempotency_key: str,
+    batch_id: str | None = None,
+) -> dict[str, Any]:
+    sql = text(
+        """
+        SELECT * FROM hr."fnProposePunchAdjustment"(
+            CAST(:employee_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:action_code AS VARCHAR),
+            CAST(:target_punch_id AS BIGINT),
+            CAST(:new_punch_date AS TIMESTAMPTZ),
+            CAST(:reason_code AS VARCHAR),
+            CAST(:evidence_ref AS TEXT),
+            CAST(:note AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR),
+            CAST(:idempotency_key AS VARCHAR),
+            CAST(:batch_id AS UUID)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "employee_code": employee_code.strip().upper(),
+                "attendance_date": attendance_date,
+                "action_code": action_code.strip().upper(),
+                "target_punch_id": target_punch_id,
+                "new_punch_date": new_punch_date_iso,
+                "reason_code": reason_code.strip(),
+                "evidence_ref": evidence_ref.strip(),
+                "note": note.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+                "idempotency_key": idempotency_key.strip() or None,
+                "batch_id": batch_id,
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def decide_punch_adjustment(
+    write_engine: Engine,
+    *,
+    adjustment_key: str,
+    expected_revision: int,
+    decision: str,
+    decision_note: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    sql = text(
+        """
+        SELECT * FROM hr."fnDecidePunchAdjustment"(
+            CAST(:adjustment_key AS UUID),
+            CAST(:expected_revision AS INTEGER),
+            CAST(:decision AS VARCHAR),
+            CAST(:decision_note AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "adjustment_key": adjustment_key.strip(),
+                "expected_revision": expected_revision,
+                "decision": decision.strip().upper(),
+                "decision_note": decision_note.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def revoke_punch_adjustment(
+    write_engine: Engine,
+    *,
+    adjustment_key: str,
+    expected_revision: int,
+    decision_note: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    sql = text(
+        """
+        SELECT * FROM hr."fnRevokePunchAdjustment"(
+            CAST(:adjustment_key AS UUID),
+            CAST(:expected_revision AS INTEGER),
+            CAST(:decision_note AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "adjustment_key": adjustment_key.strip(),
+                "expected_revision": expected_revision,
+                "decision_note": decision_note.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)

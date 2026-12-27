@@ -3,21 +3,31 @@
 from __future__ import annotations
 
 import csv
+import datetime
 import io
 import logging
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from fastapi import Depends, FastAPI, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 
-from app.auth import PortalUser, require_roles
+from app.auth import (
+    PortalUser,
+    make_csrf_token,
+    require_permission,
+    require_roles,
+    require_writes_enabled,
+    verify_csrf,
+)
 from app.config import get_settings
 from app.db import (
     ALL_BRANCHES,
@@ -29,6 +39,8 @@ from app.db import (
     RISK_SORT,
     SUMMARY_SORT,
     WORKHOURS_SORT,
+    decide_punch_adjustment,
+    fetch_adjustment_history,
     fetch_adjustments,
     fetch_branch_summary,
     fetch_cockpit,
@@ -43,6 +55,10 @@ from app.db import (
     fetch_fraud_tier_counts,
     fetch_heartbeats,
     fetch_periods,
+    fetch_punch_day_detail,
+    get_write_engine,
+    propose_punch_adjustment,
+    revoke_punch_adjustment,
     fetch_risk_flag_counts,
     fetch_risk_queue_page,
     fetch_tong_cong_matrix,
@@ -674,10 +690,21 @@ def create_app() -> FastAPI:
     @application.get("/adjustments", response_class=HTMLResponse)
     def adjustments(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        status_filter: str = Query(default="", alias="status"),
+        founder_only: bool = Query(default=False),
+        q: str = Query(default=""),
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_permission("punch:adjust:history")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_adjustments(engine)
+        settings = get_settings()
+        rows = fetch_adjustments(
+            engine,
+            status_filter=status_filter.strip().upper(),
+            founder_only=founder_only,
+            employee_code=q.strip(),
+        )
+        history = fetch_adjustment_history(engine, employee_code=q.strip(), limit=100)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="adjustments.html",
@@ -685,8 +712,15 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "adjustments",
-                "page_title": "Yêu cầu điều chỉnh",
+                "page_title": "Yêu cầu điều chỉnh (SCD2)",
                 "rows": rows,
+                "history": history,
+                "status_filter": status_filter.strip().upper(),
+                "founder_only": founder_only,
+                "q": q.strip(),
+                "msg": msg.strip(),
+                "csrf_token": make_csrf_token(user, settings),
+                "writes_enabled": settings.auth_mode == "iap" or settings.allow_local_dev_writes,
             },
         )
 
@@ -1376,7 +1410,7 @@ def create_app() -> FastAPI:
     @application.get("/rules", response_class=HTMLResponse)
     def business_rules(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR", "EMPLOYEE")),
     ) -> HTMLResponse:
         return TEMPLATES.TemplateResponse(
             request=request,
@@ -1387,6 +1421,211 @@ def create_app() -> FastAPI:
                 "active_nav": "rules",
                 "page_title": "Quy tắc nghiệp vụ",
             },
+        )
+
+    def _parse_vn_local_iso(date_str: str, time_str: str) -> str:
+        """Build an explicit Asia/Ho_Chi_Minh (+07:00) ISO timestamp on the server."""
+        raw_d = date_str.strip()
+        raw_t = time_str.strip()
+        try:
+            d = datetime.date.fromisoformat(raw_d)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ngày không hợp lệ.") from exc
+        parts = raw_t.split(":")
+        if len(parts) not in (2, 3):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Giờ không hợp lệ (HH:MM).")
+        try:
+            hh, mm = int(parts[0]), int(parts[1])
+            ss = int(parts[2]) if len(parts) == 3 else 0
+            t = datetime.time(hh, mm, ss)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Giờ không hợp lệ (HH:MM).") from exc
+        return f"{d.isoformat()}T{t.isoformat()}+07:00"
+
+    def _map_pg_error(exc: DBAPIError) -> HTTPException:
+        msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+        if "42501" in str(exc.orig) or "permission" in msg.lower() or "forbidden" in msg.lower() or "self-approval" in msg.lower() or "founder approval" in msg.lower():
+            return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        if "40001" in str(exc.orig) or "55000" in str(exc.orig) or "stale revision" in msg.lower() or "already" in msg.lower() or "cannot be modified" in msg.lower() or "blocked" in msg.lower() or "duplicate key" in msg.lower():
+            return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=msg)
+
+    @application.get("/punches/{employee_code}/{attendance_date}", response_class=HTMLResponse)
+    def punch_day_detail(
+        request: Request,
+        employee_code: str,
+        attendance_date: str,
+        msg: str = Query(default=""),
+        err: str = Query(default=""),
+        user: PortalUser = Depends(require_permission("punch:read")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        try:
+            att_date = datetime.date.fromisoformat(attendance_date.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ngày không hợp lệ.") from exc
+        detail = fetch_punch_day_detail(engine, employee_code, att_date)
+        if not detail["employee"]:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
+        settings = get_settings()
+        history = fetch_adjustment_history(engine, employee_code=employee_code, limit=50)
+        day_history = [h for h in history if h["attendanceDate"] == att_date]
+        flags = {str(s.get("punchStatusFlag") or "") for s in detail["shifts"]}
+        is_excess = "Excess Punches" in flags or "> 2 Shifts" in flags
+        is_missed = any("Missed Clock" in f or f == "No Punch" for f in flags)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="punch_detail.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "risk",
+                "page_title": f"Chấm công {employee_code.upper()} — {att_date.isoformat()}",
+                "detail": detail,
+                "day_history": day_history,
+                "is_excess": is_excess,
+                "is_missed": is_missed,
+                "msg": msg.strip(),
+                "err": err.strip(),
+                "csrf_token": make_csrf_token(user, settings),
+                "writes_enabled": settings.auth_mode == "iap" or settings.allow_local_dev_writes,
+                "period_open": detail["period"]["periodStatus"] in {"OPEN", "REOPENED"},
+            },
+        )
+
+    async def _read_form_dict(request: Request) -> dict[str, str]:
+        ctype = (request.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            raw = await request.json()
+            return {str(k): "" if v is None else str(v) for k, v in dict(raw).items()}
+        body = (await request.body()).decode("utf-8", errors="replace")
+        parsed = parse_qs(body, keep_blank_values=True)
+        return {k: vals[0] if vals else "" for k, vals in parsed.items()}
+
+    @application.post("/api/punches/propose")
+    async def api_propose_punch(
+        request: Request,
+        user: PortalUser = Depends(require_permission("punch:adjust:propose")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        employee_code = form.get("employee_code", "")
+        attendance_date = form.get("attendance_date", "")
+        action_code = form.get("action_code", "")
+        target_punch_id = form.get("target_punch_id", "")
+        new_date = form.get("new_date", "")
+        new_time = form.get("new_time", "")
+        reason_code = form.get("reason_code", "")
+        evidence_ref = form.get("evidence_ref", "")
+        note = form.get("note", "")
+        idempotency_key = form.get("idempotency_key", "")
+        csrf_token = form.get("csrf_token", "")
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=csrf_token)
+        try:
+            att_date = datetime.date.fromisoformat(attendance_date.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ngày không hợp lệ.") from exc
+        act = action_code.strip().upper()
+        tid = int(target_punch_id) if target_punch_id.strip().isdigit() else None
+        new_iso = _parse_vn_local_iso(new_date or att_date.isoformat(), new_time) if act in {"ADD", "RETIME"} else None
+        idem = idempotency_key.strip() or str(uuid.uuid4())
+        try:
+            res = propose_punch_adjustment(
+                get_write_engine(),
+                employee_code=employee_code,
+                attendance_date=att_date,
+                action_code=act,
+                target_punch_id=tid,
+                new_punch_date_iso=new_iso,
+                reason_code=reason_code,
+                evidence_ref=evidence_ref,
+                note=note,
+                actor_email=user.email,
+                actor_role=user.role_code,
+                idempotency_key=idem,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        logger.info("punch_adjust_propose emp=%s date=%s action=%s brdPass=%s actorRole=%s", employee_code.upper(), att_date, act, res["brdPass"], user.role_code)
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({**res, "adjustmentKey": str(res["adjustmentKey"])})
+        tag = "ĐẠT BRD (chờ OPS_PAYROLL/FOUNDER)" if res["brdPass"] else f"KHÔNG ĐẠT BRD ({res['brdViolationCodes']}) — CHỜ FOUNDER"
+        return RedirectResponse(
+            url=f"/punches/{employee_code.upper()}/{att_date.isoformat()}?msg={tag}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/punches/decide")
+    async def api_decide_punch(
+        request: Request,
+        user: PortalUser = Depends(require_permission("punch:adjust:approve")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        adjustment_key = form.get("adjustment_key", "")
+        try:
+            expected_revision = int(form.get("expected_revision", "0"))
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Revision không hợp lệ.") from exc
+        decision = form.get("decision", "")
+        decision_note = form.get("decision_note", "")
+        csrf_token = form.get("csrf_token", "")
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=csrf_token)
+        try:
+            res = decide_punch_adjustment(
+                get_write_engine(),
+                adjustment_key=adjustment_key,
+                expected_revision=expected_revision,
+                decision=decision,
+                decision_note=decision_note,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        logger.info("punch_adjust_decide key=%s decision=%s rev=%s actorRole=%s", adjustment_key, decision.upper(), res["revision"], user.role_code)
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({**res, "adjustmentKey": str(res["adjustmentKey"])})
+        return RedirectResponse(
+            url=f"/adjustments?msg=Đã cập nhật {res['statusCode']} (rev {res['revision']})",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/punches/revoke")
+    async def api_revoke_punch(
+        request: Request,
+        user: PortalUser = Depends(require_permission("punch:adjust:history")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        adjustment_key = form.get("adjustment_key", "")
+        try:
+            expected_revision = int(form.get("expected_revision", "0"))
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Revision không hợp lệ.") from exc
+        decision_note = form.get("decision_note", "")
+        csrf_token = form.get("csrf_token", "")
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=csrf_token)
+        try:
+            res = revoke_punch_adjustment(
+                get_write_engine(),
+                adjustment_key=adjustment_key,
+                expected_revision=expected_revision,
+                decision_note=decision_note,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        logger.info("punch_adjust_revoke key=%s rev=%s actorRole=%s", adjustment_key, res["revision"], user.role_code)
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({**res, "adjustmentKey": str(res["adjustmentKey"])})
+        return RedirectResponse(
+            url=f"/adjustments?msg=Đã thu hồi điều chỉnh (rev {res['revision']})",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     return application

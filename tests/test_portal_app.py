@@ -48,6 +48,65 @@ class PortalStartupSecurityTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "IAP_EXPECTED_AUDIENCE"):
             settings.validate_startup_security()
 
+    def test_local_dev_writes_refused_outside_local_loopback_or_iap(self) -> None:
+        s1 = Settings(auth_mode="dev", app_env="staging", bind_host="127.0.0.1", allow_local_dev_writes=True)
+        with self.assertRaises(RuntimeError):
+            s1.validate_startup_security()
+        s2 = Settings(auth_mode="iap", app_env="prod", iap_expected_audience="aud", allow_local_dev_writes=True)
+        with self.assertRaisesRegex(RuntimeError, "ALLOW_LOCAL_DEV_WRITES"):
+            s2.validate_startup_security()
+
+    def test_functional_rbac_and_write_fail_closed(self) -> None:
+        app = create_app()
+        # Default DevAuth has allow_local_dev_writes=False -> POST returns 503
+        with patch("app.auth.get_settings", return_value=Settings(dev_user_role="HR", allow_local_dev_writes=False)):
+            app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="HR", allow_local_dev_writes=False)
+            c = TestClient(app)
+            r = c.post(
+                "/api/punches/propose",
+                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            )
+            self.assertEqual(r.status_code, 503)
+
+        # AUDITOR can read /adjustments? No DB needed for 403 check on mutating route!
+        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="AUDITOR", allow_local_dev_writes=True)
+        c2 = TestClient(app)
+        self.assertEqual(
+            c2.post(
+                "/api/punches/propose",
+                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            ).status_code,
+            403,
+        )
+        # HR cannot call /api/punches/decide (maker-checker)
+        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="HR", allow_local_dev_writes=True)
+        self.assertEqual(
+            c2.post(
+                "/api/punches/decide",
+                data={"adjustment_key": "00000000-0000-0000-0000-000000000001", "expected_revision": "1", "decision": "APPROVED"},
+            ).status_code,
+            403,
+        )
+        # OPS_PAYROLL cannot call /api/punches/propose (maker-checker)
+        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="OPS_PAYROLL", allow_local_dev_writes=True)
+        self.assertEqual(
+            c2.post(
+                "/api/punches/propose",
+                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            ).status_code,
+            403,
+        )
+        # Missing CSRF token -> 403 even when role has permission & writes enabled
+        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="HR", allow_local_dev_writes=True)
+        self.assertEqual(
+            c2.post(
+                "/api/punches/propose",
+                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            ).status_code,
+            403,
+        )
+        app.dependency_overrides.clear()
+
 
 class PortalStaticBoundaryTests(unittest.TestCase):
     def test_app_never_imports_payroll_or_ingest(self) -> None:
@@ -55,12 +114,15 @@ class PortalStaticBoundaryTests(unittest.TestCase):
             src = py_file.read_text(encoding="utf-8")
             self.assertNotRegex(src, r"^\s*(?:from|import)\s+(?:payroll|ingest)\b", f"Forbidden import in {py_file}")
 
-    def test_app_sql_references_only_vw_objects_no_core_or_pii(self) -> None:
+    def test_app_sql_references_only_vw_and_fn_objects_no_core_or_pii(self) -> None:
         db_src = (APP_DIR / "db.py").read_text(encoding="utf-8")
         refs = re.findall(r'hr\."([^"]+)"', db_src)
-        self.assertGreaterEqual(len(refs), 7)
+        self.assertGreaterEqual(len(refs), 10)
         for name in refs:
-            self.assertTrue(name.startswith("vw"), f"app/db.py must only query vw* views, found: {name}")
+            self.assertTrue(
+                name.startswith("vw") or name.startswith("fn"),
+                f"app/db.py must only query vw* views or call fn* RPCs, found: {name}",
+            )
             self.assertNotIn("pii", name.lower())
             self.assertNotIn("core", name.lower())
 
@@ -190,6 +252,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             patch("app.main.fetch_risk_queue_page", return_value=empty_pager),
             patch("app.main.fetch_risk_flag_counts", return_value=fake_flags),
             patch("app.main.fetch_adjustments", return_value=[]),
+            patch("app.main.fetch_adjustment_history", return_value=[]),
             patch("app.main.fetch_directory_page", return_value=empty_pager),
             patch("app.main.fetch_tong_cong_matrix", return_value={"year": 2026, "month": 12, "days": list(range(1, 32)), "groups": [], "grandTotal": {"employees": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}, "rowCount": 0}),
             patch("app.main.fetch_employee_detail_rollup", return_value={"employees": [], "grandTotal": {"employees": 0, "shifts": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}}),
@@ -216,7 +279,8 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             self.assertIn("No Punch (33)", risk.text)
 
             adj = client.get("/adjustments")
-            self.assertIn("Chưa có nguồn dữ liệu", adj.text)
+            self.assertIn("Yêu cầu điều chỉnh chấm công (SCD2)", adj.text)
+            self.assertIn("Chế độ chỉ đọc (an toàn)", adj.text)
 
             cockpit = client.get("/")
             self.assertIn("3846", cockpit.text)

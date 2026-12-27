@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Chấm công chi tiết — {{ detail.employee.employeeCode }} ({{ detail.employee.displayName }})</h1>
+    <p class="muted">
+      Ngày: <strong>{{ detail.attendanceDate }}</strong> · Chi nhánh: <strong>{{ detail.employee.branchCode or '—' }}</strong>
+      · Kỳ lương: <strong>{{ detail.period.periodMonth }}</strong>
+      <span class="badge {% if period_open %}badge-ok{% else %}badge-danger{% endif %}">{{ detail.period.periodStatus }}</span>
+    </p>
+  </div>
+  <div class="pager-actions">
+    <a class="btn" href="/risk">‹ Quay lại Cảnh báo</a>
+    <a class="btn" href="/adjustments?q={{ detail.employee.employeeCode | urlencode }}">Hộp thư Điều chỉnh ›</a>
+  </div>
+</div>
+
+{% if msg %}<div class="alert alert-ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="alert alert-danger">{{ err }}</div>{% endif %}
+{% if not writes_enabled %}
+  <div class="alert alert-warn">
+    <strong>Chế độ chỉ đọc (an toàn):</strong> Ghi điều chỉnh đang khóa trên DevAuth. Đặt <code>ALLOW_LOCAL_DEV_WRITES=1</code> trên máy local để thử nghiệm, hoặc chờ Google IAP (Tuần 5).
+  </div>
+{% endif %}
+{% if not period_open %}
+  <div class="alert alert-danger">
+    <strong>Kỳ lương đã {{ detail.period.periodStatus }}:</strong> Mọi thao tác thêm / ẩn / sửa giờ đều bị khóa ở tầng DB.
+  </div>
+{% endif %}
+
+{% if detail.fraud %}
+<div class="card">
+  <h2>Cảnh báo gian lận / kiểm soát raw MITA (bất biến)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Mức độ</th><th>Phân loại</th><th>Điểm</th><th>Mã tín hiệu</th></tr></thead>
+      <tbody>
+        {% for f in detail.fraud %}
+        <tr>
+          <td><span class="badge badge-danger">{{ f.riskTier }}</span></td>
+          <td>{{ f.riskClass }}</td>
+          <td class="num">{{ f.riskScore }}</td>
+          <td><code>{{ f.signalCodes }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Ca làm việc & cờ trạng thái trong ngày</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Ca</th><th class="num">Tổng (giờ)</th><th class="num">Ngày</th><th class="num">Đêm</th><th class="num">OT</th><th class="num">Công</th><th>Cờ trạng thái</th></tr>
+      </thead>
+      <tbody>
+        {% for s in detail.shifts %}
+        <tr>
+          <td><code>{{ s.shiftCode }}</code></td>
+          <td class="num">{{ '%.1f' | format(s.totalWorkingMin / 60.0) }}</td>
+          <td class="num">{{ '%.1f' | format(s.dayMin / 60.0) }}</td>
+          <td class="num">{{ '%.1f' | format(s.nightMin / 60.0) }}</td>
+          <td class="num">{{ '%.1f' | format(s.otMin / 60.0) }}</td>
+          <td class="num">{{ '%.2f' | format(s.totalManDay | float) }}</td>
+          <td><span class="badge {% if s.punchStatusFlag in ('Paired Punches', '4 Punches') %}badge-ok{% else %}badge-demo{% endif %}">{{ s.punchStatusFlag or '—' }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="empty-state">Chưa có dòng payroll cho ngày này (hiển thị raw MITA bên dưới nếu có).</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>
+    Danh sách lần chấm công (Raw MITA vs Hiệu lực — Asia/Ho_Chi_Minh)
+    {% if is_excess %}<span class="badge badge-demo">Excess Punches: chọn dòng để Ẩn / Sửa giờ</span>{% endif %}
+    {% if is_missed %}<span class="badge badge-demo">Missed Clock / No Punch: xem giờ & Thêm giờ ảo bên dưới</span>{% endif %}
+  </h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#ID</th>
+          <th>Nguồn</th>
+          <th>Giờ gốc (Raw MITA)</th>
+          <th>Giờ hiệu lực</th>
+          <th>Máy chấm</th>
+          <th>Điều chỉnh (SCD2)</th>
+          <th>Thao tác (Đề xuất)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in detail.punches %}
+        <tr>
+          <td>{{ p.punchId or 'VIRTUAL' }}</td>
+          <td>
+            <span class="badge {% if p.punchOrigin == 'MITA' %}badge-info{% elif p.punchOrigin == 'MITA_SUPPRESSED' %}badge-danger{% else %}badge-ok{% endif %}">
+              {{ p.punchOrigin }}
+            </span>
+          </td>
+          <td>{{ p.rawLocalDate.strftime('%Y-%m-%d %H:%M:%S') if p.rawLocalDate else '—' }}</td>
+          <td>
+            <strong>{{ p.effectiveLocalDate.strftime('%Y-%m-%d %H:%M:%S') if p.effectiveLocalDate else '—' }}</strong>
+            {% if p.isSuppressed %}<span class="badge badge-danger">Đã ẩn</span>{% endif %}
+          </td>
+          <td>{{ p.deviceName or '—' }}</td>
+          <td>
+            {% if p.adjustmentStatus %}
+              <span class="badge {% if p.adjustmentStatus == 'APPROVED' %}badge-ok{% else %}badge-demo{% endif %}">
+                {{ p.pendingOrAppliedAction }} · {{ p.adjustmentStatus }} (rev {{ p.revision }})
+              </span>
+              {% if p.requiresFounderApproval %}<span class="badge badge-danger">Chờ FOUNDER</span>{% endif %}
+              {% if p.brdViolationCodes %}<div class="muted">BRD: <code>{{ p.brdViolationCodes }}</code></div>{% endif %}
+              <div class="muted">Đề xuất: {{ p.proposedBy }}{% if p.decidedBy %} · Duyệt: {{ p.decidedBy }}{% endif %}</div>
+            {% else %}
+              <span class="muted">Chưa điều chỉnh</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if p.punchId and not p.adjustmentStatus and user.can('punch:adjust:propose') and period_open and writes_enabled %}
+              <form method="post" action="/api/punches/propose" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="employee_code" value="{{ detail.employee.employeeCode }}">
+                <input type="hidden" name="attendance_date" value="{{ detail.attendanceDate }}">
+                <input type="hidden" name="target_punch_id" value="{{ p.punchId }}">
+                <input type="hidden" name="reason_code" value="EXCESS_OR_TYPO">
+                <input type="hidden" name="new_date" value="{{ p.rawLocalDate.strftime('%Y-%m-%d') if p.rawLocalDate else detail.attendanceDate }}">
+                <input type="time" name="new_time" step="1" aria-label="Giờ mới">
+                <input type="text" name="note" placeholder="Lý do..." size="12">
+                <button class="btn" type="submit" name="action_code" value="RETIME">Sửa giờ</button>
+                <button class="btn btn-danger" type="submit" name="action_code" value="SUPPRESS">Ẩn (Xóa ảo)</button>
+              </form>
+            {% elif p.punchId and p.adjustmentStatus %}
+              <span class="muted">Đang có điều chỉnh</span>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="empty-state">Không có lần chấm công nào trong ngày này (No Punch).</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if user.can('punch:adjust:propose') and period_open and writes_enabled %}
+<div class="card">
+  <h2>Thêm lần chấm công ảo (ADD — không chạm raw MITA)</h2>
+  <p class="muted">
+    Không tự điền sẵn giờ ca mẫu để tránh duyệt nhầm. Nếu ngày là <code>No Punch</code>, vui lòng điền <strong>Bằng chứng</strong>;
+    nếu không đạt BRD (vd: lệch &gt; 60p, gần punch &lt; 15p, chạm sàn ca TX, thiếu bằng chứng), yêu cầu sẽ tự động chuyển lên <strong>FOUNDER duyệt</strong>.
+  </p>
+  <form method="post" action="/api/punches/propose" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="employee_code" value="{{ detail.employee.employeeCode }}">
+    <input type="hidden" name="attendance_date" value="{{ detail.attendanceDate }}">
+    <input type="hidden" name="action_code" value="ADD">
+    <label>Ngày giờ (VN)
+      <input type="date" name="new_date" value="{{ detail.attendanceDate }}" required>
+    </label>
+    <label>Giờ (HH:MM:SS)
+      <input type="time" name="new_time" step="1" required>
+    </label>
+    <label>Mã lý do
+      <select name="reason_code" required>
+        <option value="MISSED_CLOCK_IN">Quên chấm vào (Missed Clock In)</option>
+        <option value="MISSED_CLOCK_OUT">Quên chấm ra (Missed Clock Out)</option>
+        <option value="DEVICE_OFFLINE">Máy chấm công lỗi / mất mạng</option>
+        <option value="NO_PUNCH_CONFIRMED">Không có punch (có xác nhận QL)</option>
+        <option value="OTHER">Khác</option>
+      </select>
+    </label>
+    <label>Bằng chứng (camera / đơn / link)
+      <input type="text" name="evidence_ref" placeholder="VD: CAM-CN1-20261219 / ticket #123">
+    </label>
+    <label>Ghi chú
+      <input type="text" name="note" placeholder="Chi tiết bổ sung...">
+    </label>
+    <button class="btn btn-primary" type="submit">+ Đề xuất thêm punch ảo</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Lịch sử SCD2 trong ngày (Ai làm gì, khi nào)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Rev</th><th>Hành động</th><th>Giờ đề xuất</th><th>Trạng thái</th><th>BRD</th><th>Người đề xuất</th><th>Người duyệt</th><th>Ghi chú</th></tr>
+      </thead>
+      <tbody>
+        {% for h in day_history %}
+        <tr>
+          <td class="num">v{{ h.revision }}{% if h.isCurrent %} ★{% endif %}</td>
+          <td><code>{{ h.actionCode }}</code></td>
+          <td>{{ h.newLocalDate.strftime('%Y-%m-%d %H:%M:%S') if h.newLocalDate else '—' }}</td>
+          <td><span class="badge {% if h.statusCode == 'APPROVED' %}badge-ok{% elif h.statusCode == 'PROPOSED' %}badge-demo{% else %}badge-danger{% endif %}">{{ h.statusCode }}</span></td>
+          <td>
+            {% if h.brdPass %}<span class="badge badge-ok">ĐẠT BRD</span>{% else %}<span class="badge badge-danger">{{ h.brdViolationCodes }}</span>{% endif %}
+          </td>
+          <td>{{ h.proposedBy }}<div class="muted">{{ h.proposedRole }} · {{ h.proposedDate.strftime('%m-%d %H:%M') }}</div></td>
+          <td>{% if h.decidedBy %}{{ h.decidedBy }}<div class="muted">{{ h.decidedRole }} · {{ h.decidedDate.strftime('%m-%d %H:%M') }}</div>{% else %}—{% endif %}</td>
+          <td>{{ h.reasonCode }}{% if h.evidenceRef %} · <code>{{ h.evidenceRef }}</code>{% endif %}{% if h.decisionNote %} — {{ h.decisionNote }}{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty-state">Chưa có lịch sử điều chỉnh nào cho ngày này.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

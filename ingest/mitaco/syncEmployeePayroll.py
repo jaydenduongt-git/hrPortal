@@ -227,6 +227,28 @@ def sync_employees_and_payroll(
         emp_map_rows = conn.execute(text('SELECT "employeeCode", "employeeId" FROM hr."coreEmployee"')).all()
         emp_ids = {str(code): int(eid) for code, eid in emp_map_rows}
 
+        # Fail-closed period lock guard: NEVER overwrite VERIFIED or LOCKED months (e.g., 2026-11).
+        locked_months = conn.execute(
+            text(
+                """
+                SELECT "periodMonth", "periodStatus"
+                FROM hr."corePayrollPeriod"
+                WHERE "periodMonth" >= DATE_TRUNC('month', CAST(:start_date AS DATE))::DATE
+                  AND "periodMonth" < DATE_TRUNC('month', CAST(:end_date AS DATE) - 1)::DATE + INTERVAL '1 month'
+                  AND "periodStatus" IN ('LOCKED', 'VERIFIED')
+                ORDER BY "periodMonth"
+                FOR SHARE
+                """
+            ),
+            {"start_date": start_date, "end_date": end_date},
+        ).all()
+        if locked_months:
+            detail = ", ".join(f"{m} ({s})" for m, s in locked_months)
+            raise RuntimeError(
+                f"Refusing to sync payroll into non-OPEN period(s): {detail}. "
+                "Reopen explicitly via Founder governance before syncing."
+            )
+
         # Replace non-DEMO payroll rows in [start_date, end_date)
         conn.execute(
             text(

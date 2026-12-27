@@ -29,6 +29,7 @@
         {{ sort_th('Giờ', 'work', sort_meta, '#risk-panel', True) }}
         {{ sort_th('Cờ cảnh báo', 'flag', sort_meta, '#risk-panel') }}
         <th>Nguồn</th>
+        <th>Xử lý</th>
       </tr>
     </thead>
     <tbody>
@@ -48,10 +49,11 @@
             <span class="badge badge-info">PAYROLL</span>
           {% endif %}
         </td>
+        <td><a class="cell-link" href="/punches/{{ r.employeeCode }}/{{ r.attendanceDate }}">Chi tiết / Chỉnh ›</a></td>
       </tr>
       {% else %}
       <tr>
-        <td colspan="8" class="empty-state">Không có cảnh báo phù hợp với bộ lọc hiện tại.</td>
+        <td colspan="9" class="empty-state">Không có cảnh báo phù hợp với bộ lọc hiện tại.</td>
       </tr>
       {% endfor %}
     </tbody>
