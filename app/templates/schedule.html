@@ -72,20 +72,22 @@
           </th>
           {% for d in matrix.days %}
             <td class="lich-cell">
-              {% set items = matrix.cells.get((s.shiftCode, d), []) %}
-              {% for cell in items %}
-                {% include "partials/schedule_cell.html" %}
-              {% else %}
-                {% if not can_edit_matrix %}<span class="lich-empty">—</span>{% endif %}
-              {% endfor %}
-              {% if can_edit_matrix %}
-                <button type="button"
-                        class="lich-add-btn"
-                        hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}&amp;branch_code={{ matrix.activeBranch | urlencode }}"
-                        hx-target="this"
-                        hx-swap="outerHTML"
-                        title="Thêm nhân viên vào {{ s.shiftCode }} ngày {{ d.strftime('%d/%m') }}">+</button>
-              {% endif %}
+              <div class="lich-cell-items">
+                {% set items = matrix.cells.get((s.shiftCode, d), []) %}
+                {% for cell in items %}
+                  {% include "partials/schedule_cell.html" %}
+                {% else %}
+                  {% if not can_edit_matrix %}<span class="lich-empty">—</span>{% endif %}
+                {% endfor %}
+                {% if can_edit_matrix %}
+                  <button type="button"
+                          class="lich-add-btn"
+                          hx-get="/partials/lich/cell/add?version_id={{ matrix.activeVersionId }}&amp;shift_code={{ s.shiftCode | urlencode }}&amp;attendance_date={{ d.isoformat() }}&amp;branch_code={{ matrix.activeBranch | urlencode }}"
+                          hx-target="this"
+                          hx-swap="outerHTML"
+                          title="Thêm nhân viên vào {{ s.shiftCode }} ngày {{ d.strftime('%d/%m') }}">+</button>
+                {% endif %}
+              </div>
             </td>
           {% endfor %}
         </tr>

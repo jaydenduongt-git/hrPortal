@@ -585,6 +585,37 @@ html, body {
   opacity: 0.92;
 }
 
+.lich-cell-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.lich-cell-items > .lich-cell-editor {
+  flex: 1 0 100%;
+}
+
+.lich-cell-items > .lich-chip {
+  width: auto;
+  max-width: 100%;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.lich-cell-items > .lich-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 22px;
+  height: 22px;
+  margin-top: 0;
+  padding: 0 6px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 /* Compact single-line header bar above /lich grid + auto-sized columns */
 .lich-compact-bar {
   display: flex;
