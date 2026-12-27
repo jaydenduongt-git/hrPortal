@@ -247,6 +247,70 @@ DROP TRIGGER IF EXISTS "trPayrollFinalNoDelete" ON hr."corePayrollFinal";
 CREATE TRIGGER "trPayrollFinalNoDelete" BEFORE DELETE OR TRUNCATE ON hr."corePayrollFinal"
     FOR EACH STATEMENT EXECUTE FUNCTION hr."fnBlockMitaScd2Delete"();
 
+-- Append-only SCD2 UPDATE triggers: closed rows are 100% frozen; open rows may ONLY close validPeriod.
+CREATE OR REPLACE FUNCTION hr."fnGuardShiftTemplateScd2Update"()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT upper_inf(OLD."validPeriod") THEN
+        RAISE EXCEPTION 'Cannot UPDATE closed SCD2 row templateId=%.', OLD."templateId" USING ERRCODE = '42501';
+    END IF;
+    IF upper_inf(NEW."validPeriod") THEN
+        RAISE EXCEPTION 'SCD2 UPDATE on coreShiftTemplate must close validPeriod upper bound.' USING ERRCODE = '42501';
+    END IF;
+    IF (OLD."templateId", OLD."shiftCode", OLD."startLocal", OLD."durationMin", OLD."expectedPunches", OLD."isNightEligible", OLD."versionNo", OLD."rowHash", OLD."changeType", lower(OLD."validPeriod"), OLD."syncRunId")
+       IS DISTINCT FROM
+       (NEW."templateId", NEW."shiftCode", NEW."startLocal", NEW."durationMin", NEW."expectedPunches", NEW."isNightEligible", NEW."versionNo", NEW."rowHash", NEW."changeType", lower(NEW."validPeriod"), NEW."syncRunId") THEN
+        RAISE EXCEPTION 'SCD2 history columns on coreShiftTemplate are immutable.' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION hr."fnGuardEmployeeScd2Update"()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT upper_inf(OLD."validPeriod") THEN
+        RAISE EXCEPTION 'Cannot UPDATE closed SCD2 row employeeVersionId=%.', OLD."employeeVersionId" USING ERRCODE = '42501';
+    END IF;
+    IF upper_inf(NEW."validPeriod") THEN
+        RAISE EXCEPTION 'SCD2 UPDATE on coreEmployee must close validPeriod upper bound.' USING ERRCODE = '42501';
+    END IF;
+    IF (OLD."employeeVersionId", OLD."employeeId", OLD."employeeCode", OLD."deviceEmployeeCode", OLD."displayName", OLD."nickName", OLD."branchId", OLD."deptName", OLD."title", OLD."hireDate", OLD."isActive", OLD."versionNo", OLD."rowHash", OLD."changeType", lower(OLD."validPeriod"), OLD."syncRunId")
+       IS DISTINCT FROM
+       (NEW."employeeVersionId", NEW."employeeId", NEW."employeeCode", NEW."deviceEmployeeCode", NEW."displayName", NEW."nickName", NEW."branchId", NEW."deptName", NEW."title", NEW."hireDate", NEW."isActive", NEW."versionNo", NEW."rowHash", NEW."changeType", lower(NEW."validPeriod"), NEW."syncRunId") THEN
+        RAISE EXCEPTION 'SCD2 history columns on coreEmployee are immutable.' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION hr."fnGuardPayrollFinalScd2Update"()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT upper_inf(OLD."validPeriod") THEN
+        RAISE EXCEPTION 'Cannot UPDATE closed SCD2 row payrollFinalId=%.', OLD."payrollFinalId" USING ERRCODE = '42501';
+    END IF;
+    IF upper_inf(NEW."validPeriod") THEN
+        RAISE EXCEPTION 'SCD2 UPDATE on corePayrollFinal must close validPeriod upper bound.' USING ERRCODE = '42501';
+    END IF;
+    IF (OLD."payrollFinalId", OLD."employeeId", OLD."attendanceDate", OLD."shiftCode", OLD."totalWorkingMin", OLD."dayMin", OLD."nightMin", OLD."otMin", OLD."totalManDay", OLD."punchStatusFlag", OLD."versionNo", OLD."rowHash", OLD."changeType", lower(OLD."validPeriod"), OLD."syncRunId")
+       IS DISTINCT FROM
+       (NEW."payrollFinalId", NEW."employeeId", NEW."attendanceDate", NEW."shiftCode", NEW."totalWorkingMin", NEW."dayMin", NEW."nightMin", NEW."otMin", NEW."totalManDay", NEW."punchStatusFlag", NEW."versionNo", NEW."rowHash", NEW."changeType", lower(NEW."validPeriod"), NEW."syncRunId") THEN
+        RAISE EXCEPTION 'SCD2 history columns on corePayrollFinal are immutable.' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS "trShiftTemplateScd2Update" ON hr."coreShiftTemplate";
+CREATE TRIGGER "trShiftTemplateScd2Update" BEFORE UPDATE ON hr."coreShiftTemplate"
+    FOR EACH ROW EXECUTE FUNCTION hr."fnGuardShiftTemplateScd2Update"();
+
+DROP TRIGGER IF EXISTS "trEmployeeScd2Update" ON hr."coreEmployee";
+CREATE TRIGGER "trEmployeeScd2Update" BEFORE UPDATE ON hr."coreEmployee"
+    FOR EACH ROW EXECUTE FUNCTION hr."fnGuardEmployeeScd2Update"();
+
+DROP TRIGGER IF EXISTS "trPayrollFinalScd2Update" ON hr."corePayrollFinal";
+CREATE TRIGGER "trPayrollFinalScd2Update" BEFORE UPDATE ON hr."corePayrollFinal"
+    FOR EACH ROW EXECUTE FUNCTION hr."fnGuardPayrollFinalScd2Update"();
+
 -- ============================================================================
 -- 6. CANONICAL CURRENT-STATE & UNIFIED CHANGE-LOG VIEWS (anti fan-out!)
 -- ============================================================================

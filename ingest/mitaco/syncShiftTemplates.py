@@ -199,20 +199,72 @@ def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str,
                 )
                 updated += 1
 
+        # Mark non-DEMO shifts absent from complete CaLamViecNew fetch as MISSING_IN_SOURCE (never DELETE!)
+        missing = 0
+        for code, existing in cur_by_code.items():
+            if code.upper().startswith("DEMO") or normalize_shift_key(code) in seen_keys:
+                continue
+            if existing["changeType"] == "MISSING_IN_SOURCE":
+                continue
+            old_full = conn.execute(
+                text('SELECT * FROM hr."coreShiftTemplate" WHERE "templateId" = :tid'),
+                {"tid": existing["templateId"]},
+            ).mappings().one()
+            conn.execute(
+                text(
+                    """
+                    UPDATE hr."coreShiftTemplate"
+                    SET "validPeriod" = tstzrange(lower("validPeriod"), GREATEST(:now_ts, lower("validPeriod") + INTERVAL '1 microsecond'), '[)'),
+                        "isCurrent" = FALSE
+                    WHERE "templateId" = :tid
+                    """
+                ),
+                {"now_ts": now_ts, "tid": existing["templateId"]},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO hr."coreShiftTemplate" (
+                        "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                        "isNightEligible", "effectiveFrom", "isCurrent",
+                        "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
+                    ) VALUES (
+                        :shiftCode, :startLocal, :durationMin, :expectedPunches,
+                        :isNightEligible, CURRENT_DATE, TRUE,
+                        :ver, :rowHash, 'MISSING_IN_SOURCE',
+                        tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
+                    )
+                    """
+                ),
+                {
+                    "shiftCode": str(old_full["shiftCode"]),
+                    "startLocal": old_full["startLocal"],
+                    "durationMin": int(old_full["durationMin"]),
+                    "expectedPunches": int(old_full["expectedPunches"]),
+                    "isNightEligible": bool(old_full["isNightEligible"]),
+                    "ver": int(old_full["versionNo"]) + 1,
+                    "rowHash": hashlib.sha256((str(old_full["rowHash"]).strip() + "|MISSING").encode("utf-8")).hexdigest(),
+                    "now_ts": now_ts,
+                    "prev_low": old_full["validPeriod"].lower,
+                    "syncRunId": run_id,
+                },
+            )
+            missing += 1
+
         conn.execute(
             text(
                 """
                 UPDATE hr."coreMitaSyncRun"
-                SET "insertedCount" = :ins, "updatedCount" = :upd,
+                SET "insertedCount" = :ins, "updatedCount" = :upd, "missingCount" = :mis,
                     "statusCode" = 'OK', "finishedDate" = clock_timestamp()
                 WHERE "syncRunId" = :rid
                 """
             ),
-            {"ins": inserted, "upd": updated, "rid": run_id},
+            {"ins": inserted, "upd": updated, "mis": missing, "rid": run_id},
         )
         total = int(conn.execute(text('SELECT COUNT(*) FROM hr."vwShiftTemplateCurrent"')).scalar_one())
 
-    return {"syncRunId": run_id, "source": len(mita_rows), "inserted": inserted, "updated": updated, "skipped": skipped, "pg_current": total}
+    return {"syncRunId": run_id, "source": len(mita_rows), "inserted": inserted, "updated": updated, "missing": missing, "skipped": skipped, "pg_current": total}
 
 
 def main() -> int:

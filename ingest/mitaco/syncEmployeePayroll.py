@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import os
 import sys
 from decimal import Decimal
@@ -164,67 +165,170 @@ def sync_employees_and_payroll(
         branch_rows = conn.execute(text('SELECT "branchCode", "branchId" FROM hr."coreBranch"')).all()
         branch_ids = {str(code): int(bid) for code, bid in branch_rows}
 
-        upsert_emp_sql = text(
+        # Manifest 1: dbo.NHANVIEN -> hr."coreEmployee" (single-table SCD2 close-and-insert!)
+        emp_run_id = int(
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "sourceRowCount", "statusCode")
+                    VALUES ('dbo.NHANVIEN', :cnt, 'RUNNING')
+                    RETURNING "syncRunId"
+                    """
+                ),
+                {"cnt": len(employees)},
+            ).scalar_one()
+        )
+        now_ts = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+
+        cur_emp_rows = conn.execute(
+            text(
+                """
+                SELECT "employeeVersionId", "employeeId", "employeeCode", "versionNo", "rowHash", "changeType", "validPeriod"
+                FROM hr."coreEmployee"
+                WHERE "isCurrent" = TRUE
+                  AND "employeeCode" NOT LIKE 'DEMO%'
+                """
+            )
+        ).mappings().all()
+        cur_emp_by_code = {str(r["employeeCode"]): dict(r) for r in cur_emp_rows}
+        emp_inserted = 0
+        emp_updated = 0
+        emp_missing = 0
+
+        close_emp_sql = text(
+            """
+            UPDATE hr."coreEmployee"
+            SET "validPeriod" = tstzrange(lower("validPeriod"), GREATEST(:now_ts, lower("validPeriod") + INTERVAL '1 microsecond'), '[)')
+            WHERE "employeeVersionId" = :vid
+            """
+        )
+        insert_emp_sql = text(
             """
             INSERT INTO hr."coreEmployee" (
-                "employeeCode", "deviceEmployeeCode", "displayName", "nickName",
-                "branchId", "deptName", "title", "hireDate", "isActive", "updatedDate"
+                "employeeId", "employeeCode", "deviceEmployeeCode", "displayName", "nickName",
+                "branchId", "deptName", "title", "hireDate", "isActive", "updatedDate",
+                "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
             )
             VALUES (
-                :employeeCode, :deviceEmployeeCode, :displayName, :nickName,
-                :branchId, :deptName, :title, :hireDate, :isActive, NOW()
-            )
-            ON CONFLICT ("employeeCode") DO UPDATE SET
-                "deviceEmployeeCode" = EXCLUDED."deviceEmployeeCode",
-                "displayName" = EXCLUDED."displayName",
-                "nickName" = EXCLUDED."nickName",
-                "branchId" = EXCLUDED."branchId",
-                "deptName" = EXCLUDED."deptName",
-                "title" = EXCLUDED."title",
-                "hireDate" = EXCLUDED."hireDate",
-                "isActive" = EXCLUDED."isActive",
-                "updatedDate" = NOW()
-            WHERE (
-                hr."coreEmployee"."deviceEmployeeCode",
-                hr."coreEmployee"."displayName",
-                hr."coreEmployee"."nickName",
-                hr."coreEmployee"."branchId",
-                hr."coreEmployee"."deptName",
-                hr."coreEmployee"."title",
-                hr."coreEmployee"."hireDate",
-                hr."coreEmployee"."isActive"
-            ) IS DISTINCT FROM (
-                EXCLUDED."deviceEmployeeCode",
-                EXCLUDED."displayName",
-                EXCLUDED."nickName",
-                EXCLUDED."branchId",
-                EXCLUDED."deptName",
-                EXCLUDED."title",
-                EXCLUDED."hireDate",
-                EXCLUDED."isActive"
+                :employeeId, :employeeCode, :deviceEmployeeCode, :displayName, :nickName,
+                :branchId, :deptName, :title, :hireDate, :isActive, NOW(),
+                :versionNo, :rowHash, :changeType,
+                tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
             )
             """
         )
 
-        emp_params: list[dict[str, Any]] = []
         for e in employees:
+            ecode = str(e["employeeCode"]).strip()
+            dev_code = str(e["deviceEmployeeCode"]).strip() if e.get("deviceEmployeeCode") else None
+            dname = str(e["displayName"]).strip() or ecode
+            nname = e.get("nickName")
             bcode = BRANCH_MAP.get(str(e["areaCode"]).strip())
-            emp_params.append(
-                {
-                    "employeeCode": str(e["employeeCode"]).strip(),
-                    "deviceEmployeeCode": str(e["deviceEmployeeCode"]).strip() if e.get("deviceEmployeeCode") else None,
-                    "displayName": str(e["displayName"]).strip() or str(e["employeeCode"]).strip(),
-                    "nickName": e.get("nickName"),
-                    "branchId": branch_ids.get(bcode) if bcode else None,
-                    "deptName": e.get("deptName"),
-                    "title": e.get("title"),
-                    "hireDate": e.get("hireDate"),
-                    "isActive": not bool(e.get("isInactive")),
-                }
-            )
-        conn.execute(upsert_emp_sql, emp_params)
+            bid = branch_ids.get(bcode) if bcode else None
+            dept = e.get("deptName")
+            title = e.get("title")
+            hire_dt = e.get("hireDate")
+            is_active = not bool(e.get("isInactive"))
+            raw_emp = f"{ecode}|{dev_code or ''}|{dname}|{nname or ''}|{'' if bid is None else bid}|{dept or ''}|{title or ''}|{hire_dt.isoformat() if hire_dt else ''}|{str(is_active).lower()}"
+            emp_hash = hashlib.sha256(raw_emp.encode("utf-8")).hexdigest()
 
-        emp_map_rows = conn.execute(text('SELECT "employeeCode", "employeeId" FROM hr."coreEmployee"')).all()
+            prev_e = cur_emp_by_code.pop(ecode, None)
+            if prev_e is None:
+                next_emp_id = int(
+                    conn.execute(text("SELECT nextval(pg_get_serial_sequence('hr.\"coreEmployee\"', 'employeeId'))")).scalar_one()
+                )
+                conn.execute(
+                    insert_emp_sql,
+                    {
+                        "employeeId": next_emp_id,
+                        "employeeCode": ecode,
+                        "deviceEmployeeCode": dev_code,
+                        "displayName": dname,
+                        "nickName": nname,
+                        "branchId": bid,
+                        "deptName": dept,
+                        "title": title,
+                        "hireDate": hire_dt,
+                        "isActive": is_active,
+                        "versionNo": 1,
+                        "rowHash": emp_hash,
+                        "changeType": "INSERT",
+                        "now_ts": now_ts,
+                        "prev_low": now_ts - datetime.timedelta(seconds=1),
+                        "syncRunId": emp_run_id,
+                    },
+                )
+                emp_inserted += 1
+            elif str(prev_e["rowHash"] or "").strip() != emp_hash:
+                conn.execute(close_emp_sql, {"now_ts": now_ts, "vid": prev_e["employeeVersionId"]})
+                conn.execute(
+                    insert_emp_sql,
+                    {
+                        "employeeId": int(prev_e["employeeId"]),
+                        "employeeCode": ecode,
+                        "deviceEmployeeCode": dev_code,
+                        "displayName": dname,
+                        "nickName": nname,
+                        "branchId": bid,
+                        "deptName": dept,
+                        "title": title,
+                        "hireDate": hire_dt,
+                        "isActive": is_active,
+                        "versionNo": int(prev_e["versionNo"]) + 1,
+                        "rowHash": emp_hash,
+                        "changeType": "RESTORED" if prev_e["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
+                        "now_ts": now_ts,
+                        "prev_low": prev_e["validPeriod"].lower,
+                        "syncRunId": emp_run_id,
+                    },
+                )
+                emp_updated += 1
+
+        # Mark employees absent from complete NHANVIEN fetch as MISSING_IN_SOURCE (never DELETE!)
+        for leftover_e in cur_emp_by_code.values():
+            if leftover_e["changeType"] == "MISSING_IN_SOURCE":
+                continue
+            conn.execute(close_emp_sql, {"now_ts": now_ts, "vid": leftover_e["employeeVersionId"]})
+            old_full = conn.execute(
+                text('SELECT * FROM hr."coreEmployee" WHERE "employeeVersionId" = :vid'),
+                {"vid": leftover_e["employeeVersionId"]},
+            ).mappings().one()
+            conn.execute(
+                insert_emp_sql,
+                {
+                    "employeeId": int(old_full["employeeId"]),
+                    "employeeCode": str(old_full["employeeCode"]),
+                    "deviceEmployeeCode": old_full["deviceEmployeeCode"],
+                    "displayName": str(old_full["displayName"]),
+                    "nickName": old_full["nickName"],
+                    "branchId": old_full["branchId"],
+                    "deptName": old_full["deptName"],
+                    "title": old_full["title"],
+                    "hireDate": old_full["hireDate"],
+                    "isActive": False,
+                    "versionNo": int(old_full["versionNo"]) + 1,
+                    "rowHash": hashlib.sha256((str(old_full["rowHash"]).strip() + "|MISSING").encode("utf-8")).hexdigest(),
+                    "changeType": "MISSING_IN_SOURCE",
+                    "now_ts": now_ts,
+                    "prev_low": old_full["validPeriod"].lower,
+                    "syncRunId": emp_run_id,
+                },
+            )
+            emp_missing += 1
+
+        conn.execute(
+            text(
+                """
+                UPDATE hr."coreMitaSyncRun"
+                SET "insertedCount" = :ins, "updatedCount" = :upd, "missingCount" = :mis,
+                    "statusCode" = 'OK', "finishedDate" = clock_timestamp()
+                WHERE "syncRunId" = :rid
+                """
+            ),
+            {"ins": emp_inserted, "upd": emp_updated, "mis": emp_missing, "rid": emp_run_id},
+        )
+
+        emp_map_rows = conn.execute(text('SELECT "employeeCode", "employeeId" FROM hr."vwEmployeeCurrent"')).all()
         emp_ids = {str(code): int(eid) for code, eid in emp_map_rows}
 
         # Fail-closed period lock guard: NEVER overwrite VERIFIED or LOCKED months (e.g., 2026-11).
@@ -251,22 +355,28 @@ def sync_employees_and_payroll(
 
         # SCD2 Single-Table Guard: log sync run & replace payroll via close+insert versioning (never DELETE history!)
         # Existing DELETE trigger trPayrollFinalNoDelete prevents silent history loss.
-        conn.execute(
-            text(
-                """
-                INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "scopeStartDate", "scopeEndDate", "sourceRowCount", "statusCode")
-                VALUES ('dbo.tbl_AttendancePayrollFinal', :start_date, :end_date, :cnt, 'RUNNING')
-                """
-            ),
-            {"start_date": start_date, "end_date": end_date, "cnt": len(payroll_rows)},
+        pay_run_id = int(
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "scopeStartDate", "scopeEndDate", "sourceRowCount", "statusCode")
+                    VALUES ('dbo.tbl_AttendancePayrollFinal', :start_date, :end_date, :cnt, 'RUNNING')
+                    RETURNING "syncRunId"
+                    """
+                ),
+                {"start_date": start_date, "end_date": end_date, "cnt": len(payroll_rows)},
+            ).scalar_one()
         )
+        pay_inserted = 0
+        pay_updated = 0
+        pay_missing = 0
 
         # Load current SCD2 payroll rows in [start_date, end_date) for diff-based versioning
         existing_pay_rows = conn.execute(
             text(
                 """
                 SELECT p."payrollFinalId", p."employeeId", p."attendanceDate", p."shiftCode",
-                       p."versionNo", p."rowHash", p."validPeriod"
+                       p."versionNo", p."rowHash", p."changeType", p."validPeriod"
                 FROM hr."corePayrollFinal" p
                 JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = p."employeeId"
                 WHERE p."isCurrent" = TRUE
@@ -281,7 +391,6 @@ def sync_employees_and_payroll(
             (int(r["employeeId"]), r["attendanceDate"], str(r["shiftCode"])): dict(r)
             for r in existing_pay_rows
         }
-        now_ts = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
 
         close_pay_sql = text(
             """
@@ -296,18 +405,17 @@ def sync_employees_and_payroll(
                 "employeeId", "attendanceDate", "shiftCode",
                 "totalWorkingMin", "dayMin", "nightMin", "otMin",
                 "totalManDay", "punchStatusFlag", "calculatedDate",
-                "versionNo", "rowHash", "changeType", "validPeriod"
+                "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
             )
             VALUES (
                 :employeeId, :attendanceDate, :shiftCode,
                 :totalWorkingMin, :dayMin, :nightMin, :otMin,
                 :totalManDay, :punchStatusFlag, NOW(),
                 :versionNo, :rowHash, :changeType,
-                tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)')
+                tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
             )
             """
         )
-        import hashlib as _hashlib
 
         for r in payroll_rows:
             eid = emp_ids[str(r["employeeCode"]).strip()]
@@ -320,7 +428,7 @@ def sync_employees_and_payroll(
             m_day = Decimal(str(r["totalManDay"]))
             p_flag = r.get("punchStatusFlag")
             raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}"
-            rhash = _hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+            rhash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
             prev = existing_map.pop((eid, adate, scode), None)
             if prev is None:
                 conn.execute(
@@ -340,8 +448,10 @@ def sync_employees_and_payroll(
                         "changeType": "INSERT",
                         "now_ts": now_ts,
                         "prev_low": now_ts - datetime.timedelta(seconds=1),
+                        "syncRunId": pay_run_id,
                     },
                 )
+                pay_inserted += 1
             elif str(prev["rowHash"] or "").strip() != rhash:
                 conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": prev["payrollFinalId"]})
                 conn.execute(
@@ -358,19 +468,34 @@ def sync_employees_and_payroll(
                         "punchStatusFlag": p_flag,
                         "versionNo": int(prev["versionNo"]) + 1,
                         "rowHash": rhash,
-                        "changeType": "UPDATE",
+                        "changeType": "RESTORED" if prev["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
                         "now_ts": now_ts,
                         "prev_low": prev["validPeriod"].lower,
+                        "syncRunId": pay_run_id,
                     },
                 )
+                pay_updated += 1
         # Soft-close any row missing in source (never DELETE history!)
         for leftover in existing_map.values():
             conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": leftover["payrollFinalId"]})
+            pay_missing += 1
 
-        # In-transaction exact parity verification — rolls back automatically on any mismatch!
+        conn.execute(
+            text(
+                """
+                UPDATE hr."coreMitaSyncRun"
+                SET "insertedCount" = :ins, "updatedCount" = :upd, "missingCount" = :mis,
+                    "statusCode" = 'OK', "finishedDate" = clock_timestamp()
+                WHERE "syncRunId" = :rid
+                """
+            ),
+            {"ins": pay_inserted, "upd": pay_updated, "mis": pay_missing, "rid": pay_run_id},
+        )
+
+        # In-transaction exact parity verification over CURRENT views only — rolls back automatically on any mismatch!
         pg_emp_count = int(
             conn.execute(
-                text('SELECT COUNT(*) FROM hr."coreEmployee" WHERE "employeeCode" NOT LIKE \'DEMO%\'')
+                text('SELECT COUNT(*) FROM hr."vwEmployeeCurrent" WHERE "employeeCode" NOT LIKE \'DEMO%\'')
             ).scalar_one()
         )
         pg_row = conn.execute(
@@ -384,8 +509,8 @@ def sync_employees_and_payroll(
                     COALESCE(SUM(p."nightMin"), 0) AS "nightMin",
                     COALESCE(SUM(p."otMin"), 0) AS "otMin",
                     COALESCE(SUM(p."totalManDay"), 0.00) AS "totalManDay"
-                FROM hr."corePayrollFinal" p
-                JOIN hr."coreEmployee" e ON e."employeeId" = p."employeeId"
+                FROM hr."vwPayrollCurrent" p
+                JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = p."employeeId"
                 WHERE e."employeeCode" NOT LIKE 'DEMO%'
                   AND p."attendanceDate" >= :start_date
                   AND p."attendanceDate" < :end_date
