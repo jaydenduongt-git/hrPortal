@@ -299,7 +299,9 @@ def fetch_daily_attendance_page(
     )
     clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
-    cleaned_exact = exact_employee_code.strip().upper()[:50]
+    cleaned_exact = exact_employee_code.strip().upper()
+    if len(cleaned_exact) > 50:
+        raise ValueError("exact_employee_code exceeds maximum length of 50 characters.")
 
     clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
     params: dict[str, Any] = {"include_demo": bool(include_demo)}

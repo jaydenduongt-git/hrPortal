@@ -313,6 +313,11 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         for path in ("/workhours?q=PMK00003", "/partials/workhours?q=PMK00003", "/export/workhours?q=PMK00003", "/rule-trace?q=PMK00003", "/punches/PMK00003/2026-12-22"):
             self.assertEqual(scoped_client.get(path).status_code, 403, f"Expected cross-employee 403 for {path}")
 
+        # Overlong exact_employee_code must fail closed (ValueError), never silently truncate to 50 chars
+        from app.db import fetch_daily_attendance_page
+        with self.assertRaisesRegex(ValueError, "exceeds maximum length"):
+            fetch_daily_attendance_page(object(), exact_employee_code="Z" * 51)  # type: ignore[arg-type]
+
     def test_unauthenticated_and_iap_fail_closed(self) -> None:
         dev_off = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_auth_enabled_user=False)
         client = self._build_client(dev_off)
