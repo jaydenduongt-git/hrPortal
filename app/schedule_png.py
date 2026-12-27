@@ -87,12 +87,170 @@ def _wrap_lines(
     return lines or [raw]
 
 
+def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
+    """Render unified multi-branch Bán Hàng matrix (CN1..CN4 in one 3x retina PNG)."""
+    week_start = matrix.get("activeWeek") or datetime.date(2026, 12, 28)
+    days: list[datetime.date] = list(matrix.get("days") or [])
+    sections: list[dict[str, Any]] = list(matrix.get("sections") or [])
+    cells: dict[tuple[str, str, datetime.date], list[dict[str, Any]]] = dict(matrix.get("cells") or {})
+    group_label = _nfc(matrix.get("activeGroupLabel") or "Bán Hàng").upper()
+
+    width = 3240
+    pad = 48
+    shift_col_w = 500
+    day_col_w = (width - 2 * pad - shift_col_w) // max(len(days), 1)
+    cell_pad_x = 18
+    cell_pad_y = 14
+    line_gap = 8
+    chip_pad_x = 12
+    chip_pad_y = 8
+    chip_gap_y = 8
+
+    f_title = _load_font(68, bold=True)
+    f_sub = _load_font(36, bold=True)
+    f_hdr = _load_font(40, bold=True)
+    f_sec = _load_font(36, bold=True)
+    f_shift = _load_font(34, bold=True)
+    f_time = _load_font(28, bold=True)
+    f_chip = _load_font(32, bold=True)
+    f_leg = _load_font(30, bold=True)
+
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1), "#ffffff"))
+    max_text_w = day_col_w - 2 * cell_pad_x - 2 * chip_pad_x - 4
+    line_h = 40
+    sec_h = 74
+
+    rendered_blocks: list[dict[str, Any]] = []
+    for sec in sections:
+        bc = str(sec["branchCode"])
+        sec_locks = sec.get("dayLocks") or {}
+        sec_rows: list[dict[str, Any]] = []
+        for s in sec.get("shifts") or []:
+            sc = str(s["shiftCode"])
+            wrapped_days: list[list[dict[str, Any]]] = []
+            max_day_h = 84
+            for d in days:
+                items = cells.get((bc, sc, d), [])
+                day_chips: list[dict[str, Any]] = []
+                cur_h = cell_pad_y
+                for item in items:
+                    lbl = _nfc(item.get("cellLabel") or item.get("employeeNickName") or "")
+                    if item.get("origin") == "COVER":
+                        lbl = f"{lbl} [Hỗ trợ]"
+                    lines = _wrap_lines(probe, lbl, f_chip, max_text_w)
+                    ch = len(lines) * line_h + 2 * chip_pad_y
+                    day_chips.append({"lines": lines, "h": ch, "item": item})
+                    cur_h += ch + chip_gap_y
+                cur_h += cell_pad_y
+                max_day_h = max(max_day_h, cur_h)
+                wrapped_days.append(day_chips)
+            sec_rows.append({"shift": s, "days": wrapped_days, "row_h": max_day_h})
+        rendered_blocks.append({"sec": sec, "locks": sec_locks, "rows": sec_rows})
+
+    header_h = 224
+    thead_h = 128
+    legend_h = 112
+    body_h = sum(sec_h + sum(r["row_h"] for r in b["rows"]) for b in rendered_blocks) or 180
+    height = pad + header_h + thead_h + body_h + legend_h + pad
+
+    img = Image.new("RGB", (width, height), "#ffffff")
+    draw = ImageDraw.Draw(img)
+
+    y = pad
+    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 20), radius=24, fill="#0f172a")
+    draw.text((pad + 48, y + 36), _nfc(f"LỊCH XOAY CA · {group_label} · CN1–CN4"), fill="#ffffff", font=f_title)
+    now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
+    week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")
+    week_num = week_start.isocalendar()[1]
+    draw.text(
+        (pad + 48, y + 136),
+        _nfc(f"Tuần {week_num}: {week_start.strftime('%d/%m/%Y')} – {week_end}  ·  Sắp xếp Ca / Khung giờ tăng dần  ·  Xuất lúc {now_vn}"),
+        fill="#e2e8f0",
+        font=f_sub,
+    )
+    y += header_h
+
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#0f172a", outline="#334155", width=3)
+    draw.text((pad + 24, y + 40), _nfc("Ca / Khung giờ ↑"), fill="#ffffff", font=f_hdr)
+    for i, d in enumerate(days):
+        x = pad + shift_col_w + i * day_col_w
+        is_wknd = i >= 5
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#1e293b" if is_wknd else "#0f172a", outline="#334155", width=3)
+        if is_wknd:
+            draw.rectangle((x, y + thead_h - 8, x + day_col_w, y + thead_h), fill="#f59e0b")
+        draw.text((x + 22, y + 18), _nfc(_DOW_VI[i]), fill="#fde68a" if is_wknd else "#ffffff", font=f_hdr)
+        draw.text((x + 22, y + 68), _nfc(d.strftime("%d/%m")), fill="#e2e8f0", font=f_time)
+    y += thead_h
+
+    for blk in rendered_blocks:
+        sec = blk["sec"]
+        sec_locks = blk["locks"]
+        draw.rectangle((pad, y, width - pad, y + sec_h), fill="#fef3c7", outline="#b45309", width=3)
+        draw.text((pad + 24, y + 18), _nfc(sec["branchLabel"]), fill="#78350f", font=f_sec)
+        for i, d in enumerate(days):
+            if d in sec_locks:
+                lx = pad + shift_col_w + i * day_col_w
+                draw.rectangle((lx, y, lx + day_col_w, y + sec_h), fill="#e0e7ff", outline="#4338ca", width=2)
+                draw.text((lx + 22, y + 20), _nfc("[KHÓA]"), fill="#312e81", font=f_time)
+        y += sec_h
+
+        for r_idx, row in enumerate(blk["rows"]):
+            s = row["shift"]
+            rh = row["row_h"]
+            bg_row = "#f8fafc" if r_idx % 2 == 1 else "#ffffff"
+            draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=bg_row, outline="#64748b", width=2)
+            draw.text((pad + 20, y + 14), _nfc(s["shiftCode"]), fill="#0f172a", font=f_shift)
+            draw.text((pad + 20, y + 58), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#334155", font=f_time)
+            for i, d in enumerate(days):
+                x = pad + shift_col_w + i * day_col_w
+                is_locked = d in sec_locks
+                is_wknd = i >= 5
+                c_bg = "#eef2ff" if is_locked else ("#fffbeb" if is_wknd else bg_row)
+                draw.rectangle((x, y, x + day_col_w, y + rh), fill=c_bg, outline="#94a3b8", width=2)
+                cy = y + cell_pad_y
+                for chip in row["days"][i]:
+                    item = chip["item"]
+                    has_suf = bool(item.get("hasCellSuffix"))
+                    is_cover = item.get("origin") == "COVER"
+                    if has_suf:
+                        c_fill, c_out = "#ffedd5", "#c2410c"
+                    elif is_cover:
+                        c_fill, c_out = "#e0f2fe", "#0369a1"
+                    else:
+                        c_fill, c_out = "#ffffff", "#64748b"
+                    draw.rounded_rectangle(
+                        (x + cell_pad_x, cy, x + day_col_w - cell_pad_x, cy + chip["h"]),
+                        radius=10,
+                        fill=c_fill,
+                        outline=c_out,
+                        width=3,
+                    )
+                    ty = cy + chip_pad_y
+                    for line in chip["lines"]:
+                        draw.text((x + cell_pad_x + chip_pad_x, ty), line, fill="#000000", font=f_chip)
+                        ty += line_h
+                    cy += chip["h"] + chip_gap_y
+            y += rh
+
+    draw.text(
+        (pad + 12, y + 32),
+        _nfc("Chú giải:   Cam = Ghi chú (TC)   ·   Xanh dương = Hỗ trợ chéo CN   ·   Tím nhạt = Ngày đã khóa"),
+        fill="#334155",
+        font=f_leg,
+    )
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", compress_level=3, dpi=(300, 300))
+    return buf.getvalue()
+
+
 def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     """Render an ultra-HD 3240px-wide (3x retina, 300 DPI) lossless PNG with BOLD Vietnamese text.
 
     Designed to survive Zalo/chat JPEG recompression with razor-sharp legibility and ZERO clipped text.
     Privacy: shows ONLY approved nicknames (+ optional display suffix), NO employee codes or full names.
     """
+    if matrix.get("isUnified"):
+        return _render_unified_schedule_png(matrix)
     branch = _nfc(matrix.get("activeBranch") or "CN1")
     week_start = matrix.get("activeWeek") or datetime.date(2026, 12, 28)
     status = _nfc(matrix.get("activeVersionStatus") or "DRAFT")

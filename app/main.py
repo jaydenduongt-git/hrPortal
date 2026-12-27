@@ -67,6 +67,7 @@ from app.db import (
     fetch_rotation_pattern_options,
     fetch_schedule_dashboard,
     fetch_schedule_matrix,
+    fetch_schedule_matrix_unified,
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
@@ -2028,15 +2029,23 @@ def create_app() -> FastAPI:
                 week_date = None
         safe_branch = "".join(ch for ch in branch.strip().upper() if ch.isalnum())[:12] or "CN1"
         safe_group = "BAN_HANG" if group.strip().upper() == "BAN_HANG" else "KHO_HANG"
-        matrix = fetch_schedule_matrix(
-            engine,
-            branch_code=safe_branch,
-            week_start=week_date,
-            added_shifts=add,
-            schedule_group=safe_group,
-        )
+        if safe_group == "BAN_HANG":
+            matrix = fetch_schedule_matrix_unified(
+                engine,
+                week_start=week_date,
+                schedule_group=safe_group,
+            )
+            fname = f"lich_ban_hang_ALL_{matrix['activeWeek']}.png"
+        else:
+            matrix = fetch_schedule_matrix(
+                engine,
+                branch_code=safe_branch,
+                week_start=week_date,
+                added_shifts=add,
+                schedule_group=safe_group,
+            )
+            fname = f"lich_{safe_group.lower()}_{matrix['activeBranch']}_{matrix['activeWeek']}.png"
         png_bytes = render_schedule_png(matrix)
-        fname = f"lich_{safe_group.lower()}_{matrix['activeBranch']}_{matrix['activeWeek']}.png"
         return Response(
             content=png_bytes,
             media_type="image/png",
@@ -2069,6 +2078,21 @@ def create_app() -> FastAPI:
         safe_branch = branch.strip().upper() or "CN1"
         safe_group = "BAN_HANG" if group.strip().upper() == "BAN_HANG" else "KHO_HANG"
         grp_title = "Bán Hàng" if safe_group == "BAN_HANG" else "Kho Hàng"
+        matrix_data = (
+            fetch_schedule_matrix_unified(
+                engine,
+                week_start=week_date,
+                schedule_group=safe_group,
+            )
+            if safe_group == "BAN_HANG"
+            else fetch_schedule_matrix(
+                engine,
+                branch_code=safe_branch,
+                week_start=week_date,
+                added_shifts=add,
+                schedule_group=safe_group,
+            )
+        )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2079,13 +2103,7 @@ def create_app() -> FastAPI:
                 "active_group": safe_group,
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
-                "matrix": fetch_schedule_matrix(
-                    engine,
-                    branch_code=safe_branch,
-                    week_start=week_date,
-                    added_shifts=add,
-                    schedule_group=safe_group,
-                ),
+                "matrix": matrix_data,
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "rotation_patterns": fetch_rotation_pattern_options(engine),
                 "writes_enabled": bool(settings.allow_local_dev_writes),

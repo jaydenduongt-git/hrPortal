@@ -2112,6 +2112,219 @@ def set_preferred_display_alias(
         return dict(row)
 
 
+def fetch_schedule_matrix_unified(
+    engine: Engine,
+    *,
+    week_start: datetime.date | None = None,
+    schedule_group: str = "BAN_HANG",
+) -> dict[str, Any]:
+    """Unified multi-branch weekly matrix (all CN1..CN4 in one grid) for Bán Hàng.
+
+    - Each CN section keeps its OWN versionId, versionStatus, dayLocks, and shift list.
+    - Cells are keyed by (branchCode, shiftCode, attendanceDate) — zero cross-CN collision.
+    - Rows within each CN sort strictly ascending by 'Ca / Khung giờ': (startLocal, endLocal, natural(shiftCode)).
+    """
+    active_group = "BAN_HANG" if str(schedule_group or "").strip().upper() == "BAN_HANG" else "KHO_HANG"
+    active_group_label = "Bán Hàng" if active_group == "BAN_HANG" else "Kho Hàng"
+    branch_order = ["CN1", "CN2", "CN3", "CN4"]
+
+    with engine.connect() as conn:
+        db_branches = [
+            str(r[0])
+            for r in conn.execute(
+                text('SELECT DISTINCT "branchCode" FROM hr."vwScheduleVersions" ORDER BY 1')
+            ).fetchall()
+        ]
+        branches = [b for b in branch_order if b in db_branches] + [
+            b for b in db_branches if b not in branch_order
+        ]
+        if not branches:
+            branches = list(branch_order)
+
+        weeks = [
+            r[0]
+            for r in conn.execute(
+                text('SELECT DISTINCT "periodStart" FROM hr."vwScheduleVersions" ORDER BY 1 DESC')
+            ).fetchall()
+        ]
+        active_week = (
+            week_start
+            if (week_start and week_start in weeks)
+            else (weeks[0] if weeks else datetime.date(2026, 12, 28))
+        )
+        days = [active_week + datetime.timedelta(days=i) for i in range(7)]
+
+        ver_rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT ON ("branchCode") "branchCode", "versionId", "versionStatus"
+                FROM hr."vwScheduleVersions"
+                WHERE "periodStart" = :ws
+                ORDER BY "branchCode" ASC, "versionId" DESC
+                """
+            ),
+            {"ws": active_week},
+        ).mappings().all()
+        ver_by_branch: dict[str, dict[str, Any]] = {
+            str(r["branchCode"]): {
+                "versionId": int(r["versionId"]),
+                "versionStatus": str(r["versionStatus"]),
+            }
+            for r in ver_rows
+        }
+
+        version_ids = [v["versionId"] for v in ver_by_branch.values()]
+        rows: list[dict[str, Any]] = []
+        if version_ids:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT * FROM hr."vwScheduleMatrix"
+                        WHERE "versionId" = ANY(:vids)
+                          AND "scheduleGroup" = :sg
+                        ORDER BY "branchCode" ASC, "shiftStartLocal" ASC, "shiftEndLocal" ASC, "shiftCode" ASC, "attendanceDate" ASC, "employeeCode" ASC
+                        """
+                    ),
+                    {"vids": version_ids, "sg": active_group},
+                ).mappings().all()
+            ]
+
+        lock_rows = conn.execute(
+            text(
+                """
+                SELECT "branchCode", "attendanceDate", "isLocked", "lockedBy", "lockedDate"
+                FROM hr."vwScheduleDayLocks"
+                WHERE "attendanceDate" BETWEEN :d0 AND :d1
+                """
+            ),
+            {"d0": days[0], "d1": days[-1]},
+        ).mappings().all()
+
+        week_counts_rows = conn.execute(
+            text(
+                """
+                SELECT "periodStart", COUNT(*)::INTEGER AS cnt
+                FROM hr."vwScheduleMatrix"
+                WHERE "scheduleGroup" = :sg
+                GROUP BY "periodStart"
+                ORDER BY "periodStart" ASC
+                """
+            ),
+            {"sg": active_group},
+        ).mappings().all()
+
+    locks_by_branch: dict[str, dict[datetime.date, dict[str, Any]]] = {b: {} for b in branches}
+    for lr in lock_rows:
+        if lr["isLocked"]:
+            bc = str(lr["branchCode"])
+            locks_by_branch.setdefault(bc, {})[lr["attendanceDate"]] = dict(lr)
+
+    cells: dict[tuple[str, str, datetime.date], list[dict[str, Any]]] = {}
+    shifts_by_branch: dict[str, list[dict[str, Any]]] = {b: [] for b in branches}
+    seen_by_branch: dict[str, set[str]] = {b: set() for b in branches}
+
+    for r in rows:
+        bc = str(r["branchCode"])
+        sc = str(r["shiftCode"])
+        if bc not in seen_by_branch:
+            seen_by_branch[bc] = set()
+            shifts_by_branch[bc] = []
+        if sc not in seen_by_branch[bc]:
+            seen_by_branch[bc].add(sc)
+            shifts_by_branch[bc].append(
+                {
+                    "branchCode": bc,
+                    "shiftCode": sc,
+                    "startLocal": str(r["shiftStartLocal"])[:5],
+                    "endLocal": str(r["shiftEndLocal"])[:5],
+                    "isAddedRow": False,
+                }
+            )
+        cells.setdefault((bc, sc, r["attendanceDate"]), []).append(r)
+
+    sections: list[dict[str, Any]] = []
+    for bc in branches:
+        ver = ver_by_branch.get(bc)
+        sec_shifts = sorted(shifts_by_branch.get(bc, []), key=_shift_sort_key)
+        sections.append(
+            {
+                "branchCode": bc,
+                "branchLabel": _BRANCH_LABELS.get(bc, bc),
+                "versionId": ver["versionId"] if ver else None,
+                "versionStatus": ver["versionStatus"] if ver else None,
+                "shifts": sec_shifts,
+                "dayLocks": locks_by_branch.get(bc, {}),
+            }
+        )
+
+    lock_counts_by_day: dict[datetime.date, int] = {
+        d: sum(1 for sec in sections if d in sec["dayLocks"]) for d in days
+    }
+
+    created_weeks: dict[datetime.date, dict[str, Any]] = {
+        r["periodStart"]: {"status": "DRAFT", "count": int(r["cnt"])}
+        for r in week_counts_rows
+    }
+    cal_years_set = {2025, 2026, 2027, 2028, active_week.isocalendar()[0]}
+    for ws in created_weeks:
+        cal_years_set.add(ws.isocalendar()[0])
+    calendar_years: list[dict[str, Any]] = []
+    for yr in sorted(cal_years_set):
+        last_iso_week = datetime.date(yr, 12, 28).isocalendar()[1]
+        wk_items: list[dict[str, Any]] = []
+        for wk in range(1, last_iso_week + 1):
+            mon = datetime.date.fromisocalendar(yr, wk, 1)
+            sun = mon + datetime.timedelta(days=6)
+            info = created_weeks.get(mon)
+            wk_items.append(
+                {
+                    "weekNum": wk,
+                    "monday": mon,
+                    "sunday": sun,
+                    "hasSchedule": info is not None,
+                    "shiftCount": int(info["count"]) if info else 0,
+                    "status": info["status"] if info else None,
+                    "isActive": mon == active_week,
+                }
+            )
+        calendar_years.append({"year": yr, "weeks": wk_items})
+
+    iso_yr, active_week_num, _ = active_week.isocalendar()
+    prev_wk = active_week - datetime.timedelta(days=7)
+    next_wk = active_week + datetime.timedelta(days=7)
+
+    return {
+        "isUnified": True,
+        "branches": branches,
+        "weeks": weeks or [active_week],
+        "activeGroup": active_group,
+        "activeGroupLabel": active_group_label,
+        "activeBranch": "ALL",
+        "activeWeek": active_week,
+        "activeWeekNum": active_week_num,
+        "activeIsoYear": iso_yr,
+        "prevWeek": prev_wk,
+        "nextWeek": next_wk,
+        "prevWeekNum": prev_wk.isocalendar()[1],
+        "nextWeekNum": next_wk.isocalendar()[1],
+        "calendarYears": calendar_years,
+        "createdWeekCount": len(created_weeks),
+        "activeVersionId": None,
+        "activeVersionStatus": "DRAFT",
+        "days": days,
+        "dayLocks": {},
+        "lockCountsByDay": lock_counts_by_day,
+        "sections": sections,
+        "shifts": [s for sec in sections for s in sec["shifts"]],
+        "cells": cells,
+        "totalShifts": len(rows),
+        "shiftOptions": [],
+        "addedShifts": [],
+    }
+
+
 def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> dict[str, Any]:
     """Read-only schedule grid, staffing gaps, and 12-week fairness strictly from hr.\"vw*\" views."""
     where_v = 'WHERE "versionId" = :vid' if version_id is not None else ""
@@ -2218,6 +2431,32 @@ def fetch_shift_template_options(
         }
         for r in rows
     ]
+
+
+import re as _re
+
+_NAT_NUM_RE = _re.compile(r"(\d+)")
+_BRANCH_LABELS = {
+    "CN1": "CN1 · BVB",
+    "CN2": "CN2 · TC4",
+    "CN3": "CN3 · TU",
+    "CN4": "CN4 · DĨ AN",
+}
+
+
+def _natural_key(val: str) -> tuple[Any, ...]:
+    """Natural ascending sort key so Ca2 sorts before Ca10."""
+    parts = _NAT_NUM_RE.split(val.upper())
+    return tuple((0, int(p)) if p.isdigit() else (1, p) for p in parts if p)
+
+
+def _shift_sort_key(shift: dict[str, Any]) -> tuple[str, str, tuple[Any, ...]]:
+    """Strict ascending 'Ca / Khung giờ' sort: startLocal ASC, endLocal ASC, shiftCode ASC."""
+    return (
+        str(shift.get("startLocal") or ""),
+        str(shift.get("endLocal") or ""),
+        _natural_key(str(shift.get("shiftCode") or "")),
+    )
 
 
 def fetch_rotation_pattern_options(engine: Engine) -> list[dict[str, Any]]:
@@ -2355,7 +2594,7 @@ def fetch_schedule_matrix(
         if s["shiftCode"].upper() in valid_added_upper:
             s["isAddedRow"] = True
 
-    shift_order.sort(key=lambda s: (s["startLocal"], s["shiftCode"]))
+    shift_order.sort(key=_shift_sort_key)
     shown_keys = {"".join(fold_vi(s["shiftCode"]).split()) for s in shift_order}
     available_shift_options = [
         opt for opt in shift_options if "".join(fold_vi(opt["shiftCode"]).split()) not in shown_keys
@@ -2426,6 +2665,7 @@ def fetch_schedule_matrix(
     next_wk = active_week + datetime.timedelta(days=7)
 
     return {
+        "isUnified": False,
         "branches": branches or ["CN1", "CN2", "CN3", "CN4"],
         "weeks": weeks or [active_week],
         "activeGroup": active_group,
