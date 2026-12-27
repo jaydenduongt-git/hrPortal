@@ -15,13 +15,14 @@ import argparse
 import datetime
 import hashlib
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -126,12 +127,49 @@ def transform_rows(raw_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+_SQL_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_SQL_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
+_SQL_STR_LITERAL_RE = re.compile(r"N?'(?:''|[^'])*'")
+_FORBIDDEN_MITA_SQL_RE = re.compile(
+    r"\b(?:INSERT|UPDATE|DELETE|MERGE|INTO|EXEC|EXECUTE|ALTER|CREATE|DROP|TRUNCATE|"
+    r"GRANT|REVOKE|DENY|BACKUP|RESTORE|DBCC|USE|SHUTDOWN|SP_\w*|XP_\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def assert_readonly_mita_sql(statement: str) -> None:
+    """Fail-closed guard: allow ONLY single read-only SELECT/WITH statements against MITACOSQL."""
+    if not isinstance(statement, str) or not statement.strip():
+        raise PermissionError("Blocked empty or non-string SQL against MITACOSQL.")
+    if ";" in statement:
+        raise PermissionError("Blocked multi-statement SQL against MITACOSQL (semicolon forbidden).")
+    scrubbed = _SQL_BLOCK_COMMENT_RE.sub(" ", statement)
+    scrubbed = _SQL_LINE_COMMENT_RE.sub(" ", scrubbed)
+    scrubbed = _SQL_STR_LITERAL_RE.sub("''", scrubbed).strip()
+    if not re.match(r"^(?:SELECT|WITH)\b", scrubbed, re.IGNORECASE):
+        raise PermissionError(f"Blocked non-SELECT SQL against MITACOSQL: {scrubbed[:60]!r}")
+    match = _FORBIDDEN_MITA_SQL_RE.search(scrubbed)
+    if match:
+        raise PermissionError(f"Blocked forbidden keyword {match.group(0)!r} in MITACOSQL query.")
+
+
+def attach_readonly_mita_guard(engine):
+    """Attach a SQLAlchemy before_cursor_execute hook enforcing SELECT/WITH-only execution."""
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _enforce_readonly(_conn, _cursor, statement, _parameters, _context, _executemany):
+        assert_readonly_mita_sql(statement)
+
+    return engine
+
+
 def load_mita_engine():
     sys.path.insert(0, str(ATTENDANCE_ROOT))
     from src.common import create_mssql_engine, load_env
 
     load_env(ATTENDANCE_ROOT / "src" / "common.py")
-    return create_mssql_engine()
+    eng = create_mssql_engine()
+    return attach_readonly_mita_guard(eng)
 
 
 def sync_punches(
