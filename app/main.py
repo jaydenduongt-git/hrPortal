@@ -43,6 +43,7 @@ from app.db import (
     decide_punch_adjustment,
     fetch_adjustment_history,
     fetch_adjustments,
+    fetch_alias_dashboard,
     fetch_branch_summary,
     fetch_cockpit,
     fetch_daily_attendance_page,
@@ -60,7 +61,10 @@ from app.db import (
     fetch_mita_sync_status,
     fetch_periods,
     fetch_punch_day_detail,
+    fetch_schedule_dashboard,
+    generate_rotation_draft,
     get_write_engine,
+    learn_employee_alias,
     propose_punch_adjustment,
     request_mita_sync,
     revoke_punch_adjustment,
@@ -1899,6 +1903,125 @@ def create_app() -> FastAPI:
             )
         return RedirectResponse(
             url=f"/sync?{urlencode({'msg': str(res['message'])})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/aliases", response_class=HTMLResponse)
+    def aliases_page(
+        request: Request,
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="aliases.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "aliases",
+                "page_title": "Alias nhân sự",
+                "msg": msg,
+                "data": fetch_alias_dashboard(engine),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/aliases/learn")
+    async def api_learn_alias(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            eff_from = datetime.date.fromisoformat(form.get("effective_from", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày hiệu lực không hợp lệ (YYYY-MM-DD).",
+            ) from exc
+        raw_bid = form.get("branch_id", "").strip()
+        branch_id = int(raw_bid) if raw_bid.isdigit() else None
+        try:
+            res = learn_employee_alias(
+                get_write_engine(),
+                employee_code=form.get("employee_code", ""),
+                alias_raw=form.get("alias_raw", ""),
+                branch_id=branch_id,
+                effective_from=eff_from,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        msg = f"Đã lưu alias #{res['aliasId']} (đã xử lý {res['resolvedCount']} dòng chờ)."
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/lich", response_class=HTMLResponse)
+    def schedule_page(
+        request: Request,
+        version_id: int | None = Query(default=None),
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="schedule.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "lich",
+                "page_title": "Lịch xoay ca 12 tuần",
+                "msg": msg,
+                "data": fetch_schedule_dashboard(engine, version_id=version_id),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/schedule/generate")
+    async def api_generate_schedule(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            anchor = datetime.date.fromisoformat(form.get("anchor_monday", "").strip())
+            cstart = datetime.date.fromisoformat(form.get("cycle_start", "").strip())
+            horizon = int(form.get("horizon_days", "84"))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số ngày hoặc số ngày không hợp lệ.",
+            ) from exc
+        try:
+            res = generate_rotation_draft(
+                get_write_engine(),
+                pattern_code=form.get("pattern_code", ""),
+                anchor_monday=anchor,
+                cycle_start=cstart,
+                horizon_days=horizon,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        msg = f"Đã tạo DRAFT #{res['versionId']} ({res['assignedCount']} ca, chu kỳ {res['cycleWeeks']} tuần)."
+        return RedirectResponse(
+            url=f"/lich?{urlencode({'version_id': res['versionId'], 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

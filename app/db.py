@@ -2029,3 +2029,109 @@ def request_mita_sync(
             },
         ).mappings().one()
         return dict(row)
+
+
+def fetch_alias_dashboard(engine: Engine) -> dict[str, Any]:
+    """Read-only alias lookup & review queue strictly from hr.\"vw*\" views."""
+    queue_sql = text('SELECT * FROM hr."vwAliasReviewQueue" LIMIT 100')
+    aliases_sql = text('SELECT * FROM hr."vwEmployeeAliases" LIMIT 200')
+    with engine.connect() as conn:
+        queue = [dict(r) for r in conn.execute(queue_sql).mappings().all()]
+        aliases = [dict(r) for r in conn.execute(aliases_sql).mappings().all()]
+    open_count = sum(1 for q in queue if q.get("statusCode") == "OPEN")
+    return {"queue": queue, "aliases": aliases, "openCount": open_count}
+
+
+def learn_employee_alias(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    alias_raw: str,
+    branch_id: int | None,
+    effective_from: datetime.date,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Save an explicit employee alias & resolve matching queue rows via hr.\"fnLearnEmployeeAlias\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnLearnEmployeeAlias"(
+            CAST(:employee_code AS VARCHAR),
+            CAST(:alias_raw AS VARCHAR),
+            CAST(:branch_id AS INTEGER),
+            CAST(:effective_from AS DATE),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "employee_code": employee_code.strip().upper(),
+                "alias_raw": alias_raw.strip(),
+                "branch_id": branch_id,
+                "effective_from": effective_from,
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def fetch_schedule_dashboard(engine: Engine, version_id: int | None = None) -> dict[str, Any]:
+    """Read-only schedule grid, staffing gaps, and 12-week fairness strictly from hr.\"vw*\" views."""
+    where_v = 'WHERE "versionId" = :vid' if version_id is not None else ""
+    params: dict[str, Any] = {"vid": version_id} if version_id is not None else {}
+    sched_sql = text(f'SELECT * FROM hr."vwScheduleResolved" {where_v} LIMIT 250')
+    gap_sql = text(f'SELECT * FROM hr."vwStaffingGap" {where_v} ORDER BY "deficitCount" DESC, "attendanceDate" ASC LIMIT 100')
+    fair_sql = text(f'SELECT * FROM hr."vwFairness12w" {where_v} LIMIT 100')
+    with engine.connect() as conn:
+        assignments = [dict(r) for r in conn.execute(sched_sql, params).mappings().all()]
+        gaps = [dict(r) for r in conn.execute(gap_sql, params).mappings().all()]
+        fairness = [dict(r) for r in conn.execute(fair_sql, params).mappings().all()]
+    return {
+        "assignments": assignments,
+        "gaps": gaps,
+        "fairness": fairness,
+        "deficitDays": sum(1 for g in gaps if int(g.get("deficitCount") or 0) > 0),
+    }
+
+
+def generate_rotation_draft(
+    write_engine: Engine,
+    *,
+    pattern_code: str,
+    anchor_monday: datetime.date,
+    cycle_start: datetime.date,
+    horizon_days: int,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Generate a deterministic DRAFT schedule via hr.\"fnGenerateRotationDraft\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnGenerateRotationDraft"(
+            CAST(:pattern_code AS VARCHAR),
+            CAST(:anchor_monday AS DATE),
+            CAST(:cycle_start AS DATE),
+            CAST(:horizon_days AS INTEGER),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "pattern_code": pattern_code.strip(),
+                "anchor_monday": anchor_monday,
+                "cycle_start": cycle_start,
+                "horizon_days": int(horizon_days),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)

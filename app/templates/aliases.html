@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card" style="margin-bottom:16px;">
+  <h1 style="margin:0;">Hộp thư Alias nhân sự (Tự học · Fail-closed)</h1>
+  <p class="muted" style="margin:4px 0 0;">
+    Thay thế file Google Sheet cũ. Giữ nguyên dấu tiếng Việt (<code>Thu ≠ Thư</code>) và <strong>không tự cắt đuôi <code>TC</code></strong> để tránh gộp nhầm lương.
+  </p>
+  {% if msg %}
+    <div class="banner banner-info" style="margin-top:12px;">{{ msg }}</div>
+  {% endif %}
+</section>
+
+<section class="kpi-grid" style="margin-bottom:16px;">
+  <div class="card">
+    <div class="muted">Alias đang chờ duyệt</div>
+    <div class="kpi-val">{{ '⚠ ' ~ data.openCount if data.openCount > 0 else '✓ 0' }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Alias đã xác nhận</div>
+    <div class="kpi-val">{{ data.aliases | length }}</div>
+  </div>
+</section>
+
+{% if user.role_code in ('FOUNDER', 'HR') %}
+<section class="card" style="margin-bottom:16px;">
+  <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
+  <form method="post" action="/api/aliases/learn" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK00001" required></label>
+    <label>Tên viết tắt / Alias<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
+    <label>Hiệu lực từ<br><input type="date" name="effective_from" value="2026-12-01" required></label>
+    <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>Lưu &amp; Ghi nhớ</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card" style="margin-bottom:16px;">
+  <h2>Hàng đợi cần xử lý (<code>UNKNOWN</code> / <code>AMBIGUOUS</code> / <code>CODE_CONFLICT</code>)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Tên gốc</th>
+          <th>Key chuẩn hóa</th>
+          <th>Chi nhánh</th>
+          <th>Lý do</th>
+          <th>Trạng thái</th>
+          <th>Người xử lý</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in data.queue %}
+        <tr>
+          <td>#{{ q.queueId }}</td>
+          <td><strong>{{ q.aliasRaw }}</strong></td>
+          <td><code>{{ q.aliasKey }}</code></td>
+          <td>{{ q.branchCode or 'Toàn CT' }}</td>
+          <td><strong>{{ q.reasonCode }}</strong></td>
+          <td>{{ q.statusCode }}</td>
+          <td>{{ q.resolvedBy or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="muted">✓ Không có alias nào bị trùng hoặc chưa rõ.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Danh sách Alias đang hoạt động (<code>hr."vwEmployeeAliases"</code>)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Mã NV</th>
+          <th>Họ tên</th>
+          <th>Alias</th>
+          <th>Chi nhánh</th>
+          <th>Hiệu lực từ</th>
+          <th>Đến ngày</th>
+          <th>Nguồn</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in data.aliases %}
+        <tr>
+          <td><code>{{ a.employeeCode }}</code></td>
+          <td>{{ a.displayName }}</td>
+          <td><strong>{{ a.aliasRaw }}</strong></td>
+          <td>{{ a.branchCode or 'Toàn CT' }}</td>
+          <td>{{ a.effectiveFrom }}</td>
+          <td>{{ a.effectiveTo }}</td>
+          <td><code>{{ a.aliasSource }}</code></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="muted">Chưa có alias nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
