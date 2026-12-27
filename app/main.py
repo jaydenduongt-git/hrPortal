@@ -69,6 +69,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
+    clone_schedule_week,
     fetch_schedule_cell_diagnostics,
     fetch_shift_template_options,
     learn_employee_alias,
@@ -2563,6 +2564,48 @@ def create_app() -> FastAPI:
                 "toast_msg": toast,
                 "toast_kind": "err" if warn_cnt > 0 else "ok",
             },
+        )
+
+    @application.post("/api/schedule/clone-week")
+    async def api_clone_schedule_week(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            src_vid = int(form.get("source_version_id", "0"))
+            target_monday = datetime.date.fromisoformat(form.get("target_period_start", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số sao chép tuần không hợp lệ.",
+            ) from exc
+        branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        copy_suffixes = form.get("copy_suffixes", "") == "1"
+        try:
+            res = clone_schedule_week(
+                get_write_engine(),
+                source_version_id=src_vid,
+                target_period_start=target_monday,
+                copy_suffixes=copy_suffixes,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = (
+                f"✓ Đã sao chép {res['clonedCount']} ca sang tuần {target_monday.isoformat()} "
+                f"(bỏ qua: {res['skippedCount']}, cảnh báo nghỉ <12h: {res['restWarnings']})."
+            )
+            dest_week = target_monday.isoformat()
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể sao chép tuần: {orig_msg}"
+            dest_week = form.get("source_week", target_monday.isoformat()).strip()
+        return RedirectResponse(
+            url=f"/lich?{urlencode({'branch': branch_code, 'week': dest_week, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     @application.post("/api/schedule/generate")

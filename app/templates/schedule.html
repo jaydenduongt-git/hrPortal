@@ -22,6 +22,19 @@
   </div>
 
   <div class="lich-bar-actions">
+    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần trước">◀</a>
+    <span class="badge" title="Tuần đang xem">{{ matrix.activeWeek.strftime('%d/%m') }}</span>
+    <a class="lich-dl-link" href="/lich?branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần sau">▶</a>
+    {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and matrix.activeVersionId %}
+      <form method="post" action="/api/schedule/clone-week" class="lich-bar-actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="source_version_id" value="{{ matrix.activeVersionId }}">
+        <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
+        <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
+        <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+        <button type="submit" class="btn lich-zalo-btn" title="Copy tuần này sang tuần {{ matrix.nextWeek }} (DRAFT mới, không copy ghi chú TC)">📋 Copy tuần sau</button>
+      </form>
+    {% endif %}
     {% if not writes_enabled %}
       <span class="badge badge-warn">Chỉ đọc</span>
     {% endif %}

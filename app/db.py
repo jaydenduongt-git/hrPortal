@@ -2301,6 +2301,8 @@ def fetch_schedule_matrix(
         "weeks": weeks or [active_week],
         "activeBranch": active_branch,
         "activeWeek": active_week,
+        "prevWeek": active_week - datetime.timedelta(days=7),
+        "nextWeek": active_week + datetime.timedelta(days=7),
         "activeVersionId": active_version_id,
         "activeVersionStatus": active_version_status,
         "days": days,
@@ -2598,6 +2600,41 @@ def add_schedule_cell(
                 "attendance_date": attendance_date,
                 "employee_code": employee_code.strip(),
                 "cell_suffix": cell_suffix if cell_suffix is not None else "",
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def clone_schedule_week(
+    write_engine: Engine,
+    *,
+    source_version_id: int,
+    target_period_start: datetime.date,
+    copy_suffixes: bool = False,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Clone 1 week of a DRAFT/PUBLISHED schedule into target Monday as new DRAFT via hr.\"fnCloneScheduleWeek\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnCloneScheduleWeek"(
+            CAST(:source_version_id AS BIGINT),
+            CAST(:target_period_start AS DATE),
+            CAST(:copy_suffixes AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "source_version_id": int(source_version_id),
+                "target_period_start": target_period_start,
+                "copy_suffixes": bool(copy_suffixes),
                 "actor_email": actor_email.strip(),
                 "actor_role": actor_role.strip().upper(),
             },

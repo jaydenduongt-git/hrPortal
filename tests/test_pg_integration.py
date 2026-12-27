@@ -1021,6 +1021,33 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             ov_codes = {(r[0], r[1]) for r in cur.fetchall()}
             self.assertIn(("BLOCK", "SHIFT_OVERLAP"), ov_codes)
 
+            # Clone Week 53 (2026-12-28) -> Week 1 (2027-01-04) via fnCloneScheduleWeek!
+            cur.execute(
+                'SELECT "newVersionId", "clonedCount", "skippedCount" '
+                'FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-04\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                (v1_id,),
+            )
+            new_vid, cloned_cnt, skipped_cnt = cur.fetchone()
+            self.assertEqual((cloned_cnt, skipped_cnt), (1, 0))
+
+            # Non-Monday target MUST be rejected!
+            cur.execute("SAVEPOINT sp_nonmon")
+            with self.assertRaises(psycopg2.errors.InvalidParameterValue):
+                cur.execute(
+                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-05\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                    (v1_id,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_nonmon")
+
+            # Re-cloning onto non-empty DRAFT MUST be blocked (never overwrite edits)!
+            cur.execute("SAVEPOINT sp_dupclone")
+            with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
+                cur.execute(
+                    'SELECT * FROM hr."fnCloneScheduleWeek"(%s, DATE \'2027-01-04\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                    (v1_id,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_dupclone")
+
 
 if __name__ == "__main__":
     unittest.main()
