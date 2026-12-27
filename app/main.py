@@ -2589,7 +2589,7 @@ def create_app() -> FastAPI:
     @application.post("/api/lich/day-lock")
     async def api_toggle_day_lock(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        user: PortalUser = Depends(require_roles("HR")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
         form = await _read_form_dict(request)

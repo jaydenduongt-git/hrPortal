@@ -1048,9 +1048,20 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_dupclone")
 
-            # Daily HR verification lock: lock 2026-12-29 -> add blocked, unlock -> allowed!
+            # Fetch branchCode for lock tests
             cur.execute('SELECT "branchCode" FROM hr."coreBranch" WHERE "branchId" = %s', (b1_id,))
             b1_code = cur.fetchone()[0]
+
+            # Non-HR role (even FOUNDER) MUST be rejected from lock/unlock!
+            cur.execute("SAVEPOINT sp_nonhr_lock")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'founder@ci.pmk\', \'FOUNDER\')',
+                    (b1_code,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_nonhr_lock")
+
+            # Daily HR verification lock: lock 2026-12-29 -> add blocked, unlock -> allowed!
             cur.execute(
                 'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'hr@ci.pmk\', \'HR\')',
                 (b1_code,),
