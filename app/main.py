@@ -56,10 +56,13 @@ from app.db import (
     fetch_fraud_signals_page,
     fetch_fraud_tier_counts,
     fetch_heartbeats,
+    fetch_mita_sync_panel,
+    fetch_mita_sync_status,
     fetch_periods,
     fetch_punch_day_detail,
     get_write_engine,
     propose_punch_adjustment,
+    request_mita_sync,
     revoke_punch_adjustment,
     fetch_risk_flag_counts,
     fetch_risk_queue_page,
@@ -1786,6 +1789,94 @@ def create_app() -> FastAPI:
             return JSONResponse({**res, "adjustmentKey": str(res["adjustmentKey"])})
         return RedirectResponse(
             url=f"/adjustments?msg=Đã thu hồi điều chỉnh (rev {res['revision']})",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/sync", response_class=HTMLResponse)
+    def sync_page(
+        request: Request,
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="sync.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "sync",
+                "page_title": "Đồng bộ MITA",
+                "msg": msg,
+                "panel": fetch_mita_sync_panel(engine),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.get("/partials/sync-badge", response_class=HTMLResponse)
+    def partial_sync_badge(
+        request: Request,
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/sync_badge.html",
+            context={"request": request, "sync": fetch_mita_sync_status(engine)},
+        )
+
+    @application.get("/partials/sync-panel", response_class=HTMLResponse)
+    def partial_sync_panel(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/sync_panel.html",
+            context={"request": request, "user": user, "panel": fetch_mita_sync_panel(engine)},
+        )
+
+    @application.post("/api/sync/request")
+    async def api_request_mita_sync(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        csrf_token = form.get("csrf_token", "")
+        reason = form.get("reason", "MANUAL_UI")
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=csrf_token)
+        try:
+            res = request_mita_sync(
+                get_write_engine(),
+                actor_email=user.email,
+                actor_role=user.role_code,
+                reason=reason,
+            )
+        except DBAPIError as exc:
+            raise _map_pg_error(exc) from exc
+        logger.info(
+            "mita_sync_request id=%s status=%s coalesced=%s actorRole=%s",
+            res["requestId"],
+            res["statusCode"],
+            res["coalesced"],
+            user.role_code,
+        )
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse(
+                {
+                    "requestId": int(res["requestId"]),
+                    "statusCode": res["statusCode"],
+                    "coalesced": bool(res["coalesced"]),
+                    "requestedDate": res["requestedDate"].isoformat() if res.get("requestedDate") else None,
+                    "message": res["message"],
+                }
+            )
+        return RedirectResponse(
+            url=f"/sync?{urlencode({'msg': str(res['message'])})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

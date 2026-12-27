@@ -1,0 +1,159 @@
+{% set st = panel.status %}
+{% set active = st.get('isSyncActive', False) %}
+<div id="sync-panel"
+     hx-get="/partials/sync-panel"
+     hx-trigger="every {{ '5s' if active else '30s' }}"
+     hx-swap="outerHTML">
+
+  <section class="kpi-grid">
+    <div class="card">
+      <div class="muted">Độ mới dữ liệu MITA</div>
+      <div class="kpi-val">
+        {% if active %}↻ Đang chạy
+        {% elif st.get('freshnessTier') == 'GREEN' %}🟢 Mới (&lt;2g)
+        {% elif st.get('freshnessTier') == 'AMBER' %}🟡 Cần lưu ý (2–24g)
+        {% else %}🔴 Cũ (&gt;24g)
+        {% endif %}
+      </div>
+      <div class="muted">
+        {% if st.get('ageMinutes') is not none %}
+          Kiểm tra lần cuối: {{ st.get('ageMinutes') }} phút trước
+        {% else %}
+          Chưa có heartbeat
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Watermark chấm công</div>
+      <div class="kpi-val">{{ st.get('lastWatermarkDate') or '—' }}</div>
+      <div class="muted">Lần nạp gần nhất: {{ st.get('lastPushedCount', 0) }} dòng ({{ st.get('lastAgentStatus') or '—' }})</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Yêu cầu đồng bộ gần nhất</div>
+      <div class="kpi-val">
+        {% if st.get('lastRequestId') %}#{{ st.get('lastRequestId') }} · {{ st.get('lastRequestStatus') }}{% else %}—{% endif %}
+      </div>
+      <div class="muted">
+        Nguồn thay đổi: {{ st.get('lastRequestChangedSources') or '—' }}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Bảng nguồn đang theo dõi</div>
+      <div class="kpi-val">{{ st.get('fingerprintCount', 0) }}</div>
+      <div class="muted">Kiểm tra lúc: {{ st.get('lastProbeCheckedDate') or '—' }}</div>
+    </div>
+  </section>
+
+  {% if st.get('lastRequestError') %}
+  <div class="banner banner-warn">
+    <strong>Lỗi lần gần nhất:</strong> {{ st.get('lastRequestError') }}
+  </div>
+  {% endif %}
+
+  <section class="card" style="margin-top:16px;">
+    <h2>Dấu vân tay nguồn MITACOSQL (Chỉ đọc)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Bảng nguồn</th>
+            <th class="num">Max ID</th>
+            <th class="num">Số dòng</th>
+            <th>Checksum</th>
+            <th>Kiểm tra gần nhất</th>
+            <th>Đổi dữ liệu gần nhất</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fp in panel.fingerprints %}
+          <tr>
+            <td><code>{{ fp.sourceTable }}</code></td>
+            <td class="num">{{ fp.maxId if fp.maxId is not none else '—' }}</td>
+            <td class="num">{{ fp.rowCount }}</td>
+            <td><code>{{ fp.sourceChecksum or '—' }}</code></td>
+            <td>{{ fp.checkedDate or '—' }}</td>
+            <td>{{ fp.lastChangedDate or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">Chưa có dấu vân tay. Hãy chạy dịch vụ nền LAN hoặc bấm Đồng bộ ngay.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:16px;">
+    <h2>Lịch sử yêu cầu đồng bộ (UI / Thủ công)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Người yêu cầu</th>
+            <th>Vai trò</th>
+            <th>Trạng thái</th>
+            <th>Nguồn đổi</th>
+            <th>Yêu cầu lúc</th>
+            <th>Hoàn tất lúc</th>
+            <th>Lỗi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in panel.requests %}
+          <tr>
+            <td>#{{ req.requestId }}</td>
+            <td>{{ req.requestedBy }}</td>
+            <td>{{ req.requestedRole }}</td>
+            <td><strong>{{ req.statusCode }}</strong></td>
+            <td><code>{{ req.changedSources or '—' }}</code></td>
+            <td>{{ req.requestedDate or '—' }}</td>
+            <td>{{ req.finishedDate or '—' }}</td>
+            <td>{{ req.errorMessage or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="muted">Chưa có yêu cầu đồng bộ từ giao diện.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:16px;">
+    <h2>Lịch sử chạy SCD2 gần nhất (hr."vwMitaSyncRuns")</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>Bảng nguồn</th>
+            <th class="num">Nguồn</th>
+            <th class="num">Thêm mới</th>
+            <th class="num">Cập nhật</th>
+            <th class="num">Thiếu</th>
+            <th>Trạng thái</th>
+            <th>Hoàn tất lúc</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in panel.runs %}
+          <tr>
+            <td>#{{ r.syncRunId }}</td>
+            <td><code>{{ r.sourceTable }}</code></td>
+            <td class="num">{{ r.sourceRowCount }}</td>
+            <td class="num">{{ r.insertedCount }}</td>
+            <td class="num">{{ r.updatedCount }}</td>
+            <td class="num">{{ r.missingCount }}</td>
+            <td><strong>{{ r.statusCode }}</strong></td>
+            <td>{{ r.finishedDate or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="muted">Chưa có lần chạy SCD2 nào.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

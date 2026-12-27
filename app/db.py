@@ -1903,3 +1903,78 @@ def fetch_dq_scorecard(engine: Engine) -> dict[str, Any]:
         "checks": checks,
         "syncRuns": [],
     }
+
+
+def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
+    """Read-only topbar freshness & latest sync status from hr.\"vwMitaSyncStatus\"."""
+    sql = text('SELECT * FROM hr."vwMitaSyncStatus" LIMIT 1')
+    with engine.connect() as conn:
+        row = conn.execute(sql).mappings().first()
+    if not row:
+        return {
+            "freshnessTier": "RED",
+            "ageMinutes": None,
+            "isSyncActive": False,
+            "lastAgentStatus": None,
+            "fingerprintCount": 0,
+        }
+    return dict(row)
+
+
+def fetch_mita_sync_panel(engine: Engine) -> dict[str, Any]:
+    """Read-only full sync dashboard data strictly from hr.\"vw*\" views."""
+    status_sql = text('SELECT * FROM hr."vwMitaSyncStatus" LIMIT 1')
+    runs_sql = text('SELECT * FROM hr."vwMitaSyncRuns"')
+    reqs_sql = text('SELECT * FROM hr."vwMitaSyncRequests"')
+    fps_sql = text('SELECT * FROM hr."vwMitaSourceFingerprints"')
+    with engine.connect() as conn:
+        status_row = conn.execute(status_sql).mappings().first()
+        runs = [dict(r) for r in conn.execute(runs_sql).mappings().all()]
+        requests = [dict(r) for r in conn.execute(reqs_sql).mappings().all()]
+        fingerprints = [dict(r) for r in conn.execute(fps_sql).mappings().all()]
+    status_dict = (
+        dict(status_row)
+        if status_row
+        else {
+            "freshnessTier": "RED",
+            "ageMinutes": None,
+            "isSyncActive": False,
+            "lastAgentStatus": None,
+            "fingerprintCount": 0,
+        }
+    )
+    return {
+        "status": status_dict,
+        "runs": runs,
+        "requests": requests,
+        "fingerprints": fingerprints,
+    }
+
+
+def request_mita_sync(
+    write_engine: Engine,
+    *,
+    actor_email: str,
+    actor_role: str,
+    reason: str = "MANUAL_UI",
+) -> dict[str, Any]:
+    """Queue a background LAN sync via SECURITY DEFINER RPC hr.\"fnRequestMitaSync\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnRequestMitaSync"(
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR),
+            CAST(:reason AS TEXT)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+                "reason": reason.strip() or "MANUAL_UI",
+            },
+        ).mappings().one()
+        return dict(row)

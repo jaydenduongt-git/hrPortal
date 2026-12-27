@@ -1,0 +1,22 @@
+{% set tier = sync.get('freshnessTier', 'RED') %}
+{% set age = sync.get('ageMinutes') %}
+{% set active = sync.get('isSyncActive', False) %}
+{% if active %}
+  {% set badge_cls = 'sync-badge-amber' %}
+  {% set label = '↻ Đang đồng bộ…' %}
+{% elif tier == 'GREEN' %}
+  {% set badge_cls = 'sync-badge-green' %}
+  {% set label = '🟢 MITA ' ~ (age ~ 'p trước' if age is not none else 'Mới') %}
+{% elif tier == 'AMBER' %}
+  {% set badge_cls = 'sync-badge-amber' %}
+  {% set label = '🟡 MITA ' ~ ((age // 60) ~ 'g trước' if age is not none else 'Cũ') %}
+{% else %}
+  {% set badge_cls = 'sync-badge-red' %}
+  {% set label = '🔴 MITA ' ~ ((age // 60) ~ 'g trước' if age is not none else 'Chưa đồng bộ') %}
+{% endif %}
+<a href="/sync"
+   class="sync-badge {{ badge_cls }}"
+   hx-get="/partials/sync-badge"
+   hx-trigger="every {{ '5s' if active else '30s' }}"
+   hx-swap="outerHTML"
+   title="Trạng thái đồng bộ tự động MITACOSQL → PostgreSQL 18 (chỉ đọc)">{{ label }}</a>

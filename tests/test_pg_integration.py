@@ -173,6 +173,58 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT COUNT(*) FROM hr."vwPunchReviewQueue"')
             cur.fetchall()
 
+    def test_mita_auto_sync_rpc_rbac_and_rate_limit(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwMitaSyncStatus"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."coreMitaSyncRequest"', 'SELECT'),
+                    has_table_privilege('hr_portal_rw', 'hr."coreMitaSyncRequest"', 'INSERT'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnRequestMitaSync"(varchar,varchar,text)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, False, False, True))
+
+            # Clear any recent test rows inside this rolled-back transaction
+            cur.execute('DELETE FROM hr."coreMitaSyncRequest"')
+
+            # Unauthorized role blocked
+            cur.execute("SAVEPOINT sp_sync_auth")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnRequestMitaSync"(%s, %s, %s)',
+                    ("auditor@ci.pmk", "AUDITOR", "TEST"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_sync_auth")
+
+            # First call by HR creates PENDING
+            cur.execute(
+                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s)',
+                ("hr@ci.pmk", "HR", "CI_FIRST"),
+            )
+            req_id_1, status_1, coalesced_1 = cur.fetchone()
+            self.assertEqual(status_1, "PENDING")
+            self.assertFalse(coalesced_1)
+
+            # Second call within 5 min coalesces to same requestId
+            cur.execute(
+                'SELECT "requestId", "statusCode", "coalesced" FROM hr."fnRequestMitaSync"(%s, %s, %s)',
+                ("ops@ci.pmk", "OPS_PAYROLL", "CI_SECOND"),
+            )
+            req_id_2, status_2, coalesced_2 = cur.fetchone()
+            self.assertEqual(req_id_2, req_id_1)
+            self.assertEqual(status_2, "COALESCED")
+            self.assertTrue(coalesced_2)
+
+            # View reflects active request
+            cur.execute('SELECT "isSyncActive", "activeRequestId" FROM hr."vwMitaSyncStatus"')
+            is_active, active_id = cur.fetchone()
+            self.assertTrue(is_active)
+            self.assertEqual(active_id, req_id_1)
+
 
 if __name__ == "__main__":
     unittest.main()

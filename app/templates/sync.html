@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card" style="margin-bottom:16px;">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+    <div>
+      <h1 style="margin:0;">Đồng bộ tự động MITACOSQL → PostgreSQL 18</h1>
+      <p class="muted" style="margin:4px 0 0;">
+        Chỉ đọc 100% từ MITACOSQL (<code>SELECT/WITH</code>). Tác vụ đồng bộ chạy ở dịch vụ nền LAN riêng biệt, không chạy trong web server.
+      </p>
+    </div>
+    {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+    <form method="post" action="/api/sync/request" style="margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="reason" value="MANUAL_UI">
+      <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>
+        ↻ Kiểm tra &amp; Đồng bộ ngay
+      </button>
+    </form>
+    {% endif %}
+  </div>
+  {% if msg %}
+    <div class="banner banner-info" style="margin-top:12px;">{{ msg }}</div>
+  {% endif %}
+  {% if not writes_enabled %}
+    <p class="muted" style="margin:8px 0 0;">
+      Chế độ chỉ đọc đang bật (<code>ALLOW_LOCAL_DEV_WRITES=0</code>). Bật để gửi yêu cầu đồng bộ từ giao diện.
+    </p>
+  {% endif %}
+</section>
+
+{% include "partials/sync_panel.html" %}
+{% endblock %}
