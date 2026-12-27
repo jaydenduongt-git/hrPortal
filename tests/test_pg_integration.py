@@ -993,6 +993,34 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_xcn")
 
+            # fnScheduleCellDiagnostics MUST flag CROSS_CN_SHIFT as BLOCK with real reason!
+            cur.execute(
+                'SELECT "level", "code" FROM hr."fnScheduleCellDiagnostics"(%s, %s, %s, %s, %s)',
+                (v1_id, "CI_B2_S1", "2026-12-28", emp_code, ""),
+            )
+            diag_codes = {(r[0], r[1]) for r in cur.fetchall()}
+            self.assertIn(("BLOCK", "CROSS_CN_SHIFT"), diag_codes)
+
+            # Same-CN valid add MUST set wasAdded=True, wasReassigned=False in vwScheduleMatrix!
+            cur.execute(
+                'SELECT "assignmentId" FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (v1_id, "CI_B1_S1", "2026-12-28", emp_code, "", "hr@ci.pmk", "HR"),
+            )
+            added_id = cur.fetchone()[0]
+            cur.execute(
+                'SELECT "wasAdded", "wasReassigned" FROM hr."vwScheduleMatrix" WHERE "assignmentId" = %s',
+                (added_id,),
+            )
+            self.assertEqual(cur.fetchone(), (True, False))
+
+            # Diagnostics for overlapping shift MUST return BLOCK + SHIFT_OVERLAP!
+            cur.execute(
+                'SELECT "level", "code" FROM hr."fnScheduleCellDiagnostics"(%s, %s, %s, %s, %s)',
+                (v1_id, "CI_B1_S1", "2026-12-28", emp_code, ""),
+            )
+            ov_codes = {(r[0], r[1]) for r in cur.fetchall()}
+            self.assertIn(("BLOCK", "SHIFT_OVERLAP"), ov_codes)
+
 
 if __name__ == "__main__":
     unittest.main()

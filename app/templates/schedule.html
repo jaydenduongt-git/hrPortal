@@ -11,15 +11,19 @@
     {% if not writes_enabled %}
       <span class="badge badge-warn">Chỉ đọc (bật ALLOW_LOCAL_DEV_WRITES=1 để sửa ô)</span>
     {% endif %}
+    <a class="btn"
+       href="/lich/export.png?branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}{% for sc in matrix.addedShifts %}&amp;add={{ sc | urlencode }}{% endfor %}"
+       download="lich_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">📸 Tải ảnh Zalo</a>
   </div>
   {% if msg %}
     <div class="banner banner-info" style="margin-top:10px;">{{ msg }}</div>
   {% endif %}
   <div class="lich-toolbar">
     <div class="lich-legend" aria-label="Chú giải màu ô lịch">
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam sáng = Chỉ tô tên có ghi chú cuối (chỉ hiển thị)</span>
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Viền nét đứt = Đã sửa thủ công</span>
-      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Xanh dương = Ca / khung giờ mới thêm</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-suffix"></span> Cam = Ghi chú cuối</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added-emp"></span> Xanh lá (+NV) = Mới thêm người</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-override"></span> Nét đứt = Đổi người</span>
+      <span class="lich-legend-item"><span class="lich-swatch lich-swatch-added"></span> Xanh dương = Ca thêm</span>
     </div>
   </div>
 </section>
@@ -59,7 +63,7 @@
           <th class="lich-sticky-col lich-shift-hdr" scope="row">
             <div class="lich-shift-code-line">
               <code>{{ s.shiftCode }}</code>
-              {% if s.isAddedRow %}<span class="lich-added-badge">Mới</span>{% endif %}
+              {% if s.isAddedRow %}<span class="lich-added-badge">Ca thêm</span>{% endif %}
             </div>
             <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
           </th>

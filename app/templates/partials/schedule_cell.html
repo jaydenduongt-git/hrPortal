@@ -1,17 +1,22 @@
-{% set is_override = (cell.origin == 'OVERRIDE') %}
 {% set has_suffix = (cell.cellSuffix is not none and cell.cellSuffix != '') %}
+{% set was_added = (cell.wasAdded if cell.wasAdded is defined else false) %}
+{% set was_reassigned = (cell.wasReassigned if cell.wasReassigned is defined else (cell.origin == 'OVERRIDE' and not was_added)) %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
-        class="lich-chip{% if is_override %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}"
+        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}"
         hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit"
         hx-target="this"
         hx-swap="outerHTML"
-        title="{{ cell.employeeCode }}{% if cell.displayName %} · {{ cell.displayName }}{% endif %} · {{ cell.origin }}{% if has_suffix %} · Ghi chú: {{ cell.cellSuffix }}{% endif %}{% if not writes_enabled %} (Chế độ chỉ đọc){% endif %}">
+        title="{{ cell.employeeCode }}{% if cell.displayName %} · {{ cell.displayName }}{% endif %}{% if was_added %} · Mới thêm (+NV){% elif was_reassigned %} · Đã đổi người{% endif %}{% if has_suffix %} · Ghi chú: {{ cell.cellSuffix }}{% endif %}{% if not writes_enabled %} (Chế độ chỉ đọc){% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>
     {% if has_suffix %}<span class="lich-chip-suffix">{{ cell.cellSuffix }}</span>{% endif %}
   </span>
-  {% if is_override %}<span class="lich-chip-tag">Sửa</span>{% endif %}
+  {% if was_added %}
+    <span class="lich-added-emp-badge">+NV</span>
+  {% elif was_reassigned %}
+    <span class="lich-chip-tag">Sửa</span>
+  {% endif %}
 </button>
 {% if toast_msg %}
 <div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-{{ toast_kind or 'ok' }}">{{ toast_msg }}</div>

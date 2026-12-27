@@ -2521,6 +2521,45 @@ def update_schedule_cell(
         return dict(row)
 
 
+def fetch_schedule_cell_diagnostics(
+    engine: Engine,
+    *,
+    version_id: int,
+    shift_code: str,
+    attendance_date: datetime.date,
+    employee_code: str,
+    cell_suffix: str = "",
+) -> list[dict[str, Any]]:
+    """Run authoritative PG diagnostics (BLOCK / WARN / HINT) for a proposed schedule cell."""
+    sql = text(
+        """
+        SELECT "level", "code", "title", "detail", "fixHint"
+        FROM hr."fnScheduleCellDiagnostics"(
+            CAST(:version_id AS BIGINT),
+            CAST(:shift_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:employee_code AS VARCHAR),
+            CAST(:cell_suffix AS VARCHAR)
+        )
+        """
+    )
+    with engine.connect() as conn:
+        rows = conn.execute(
+            sql,
+            {
+                "version_id": int(version_id),
+                "shift_code": shift_code.strip(),
+                "attendance_date": attendance_date,
+                "employee_code": employee_code.strip().upper(),
+                "cell_suffix": cell_suffix.strip(),
+            },
+        ).mappings().all()
+    order = {"BLOCK": 0, "WARN": 1, "HINT": 2}
+    result = [dict(r) for r in rows]
+    result.sort(key=lambda d: (order.get(str(d["level"]), 9), str(d["code"])))
+    return result
+
+
 def add_schedule_cell(
     write_engine: Engine,
     *,

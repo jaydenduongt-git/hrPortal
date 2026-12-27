@@ -69,6 +69,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
+    fetch_schedule_cell_diagnostics,
     fetch_shift_template_options,
     learn_employee_alias,
     search_schedule_employee_aliases,
@@ -2005,6 +2006,40 @@ def create_app() -> FastAPI:
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
+    @application.get("/lich/export.png")
+    def export_schedule_png_route(
+        branch: str = Query(default="CN1"),
+        week: str = Query(default=""),
+        add: list[str] = Query(default=[]),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        from app.schedule_png import render_schedule_png
+        week_date: datetime.date | None = None
+        if week.strip():
+            try:
+                week_date = datetime.date.fromisoformat(week.strip())
+            except ValueError:
+                week_date = None
+        safe_branch = "".join(ch for ch in branch.strip().upper() if ch.isalnum())[:12] or "CN1"
+        matrix = fetch_schedule_matrix(
+            engine,
+            branch_code=safe_branch,
+            week_start=week_date,
+            added_shifts=add,
+        )
+        png_bytes = render_schedule_png(matrix)
+        fname = f"lich_{matrix['activeBranch']}_{matrix['activeWeek']}.png"
+        return Response(
+            content=png_bytes,
+            media_type="image/png",
+            headers={
+                "Content-Disposition": f'attachment; filename="{fname}"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
     @application.get("/lich", response_class=HTMLResponse)
     def schedule_page(
         request: Request,
@@ -2254,6 +2289,16 @@ def create_app() -> FastAPI:
         shift_time = f"{shift_opt['startLocal']}–{shift_opt['endLocal']}" if shift_opt else ""
         home_bc = str(emp.get("branchCode") or "").upper()
         is_cross_branch = bool(bc and home_bc and home_bc not in ("?", "—") and home_bc != bc)
+        diagnostics = fetch_schedule_cell_diagnostics(
+            engine,
+            version_id=vid,
+            shift_code=sc,
+            attendance_date=adate,
+            employee_code=emp_code,
+            cell_suffix=suffix,
+        )
+        has_block = any(d["level"] == "BLOCK" for d in diagnostics)
+        has_warn = any(d["level"] == "WARN" for d in diagnostics) or is_cross_branch
         token = _make_add_confirm_token(
             settings=settings,
             actor_email=user.email,
@@ -2277,6 +2322,9 @@ def create_app() -> FastAPI:
                 "emp": emp,
                 "cell_suffix": suffix,
                 "is_cross_branch": is_cross_branch,
+                "diagnostics": diagnostics,
+                "has_block": has_block,
+                "has_warn": has_warn,
                 "confirm_token": token,
                 "writes_enabled": True,
                 "csrf_token": make_csrf_token(user, settings),
