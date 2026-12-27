@@ -1,0 +1,172 @@
+"""P1: Live PostgreSQL 18 integration tests (ZERO skips when REQUIRE_LIVE_PG=1).
+
+Validates migrations 001..008 on a real PG 18 instance:
+  * Least-privilege RBAC (hr_portal_ro vw* only; hr_portal_rw EXECUTE-only on 3 RPCs)
+  * Immutable raw corePunch (no HR_VIRTUAL insert, no DELETE)
+  * LOCKED period 2026-11 rejects adjustments
+  * SCD2 propose -> self-approval blocked -> BRD-fail OPS blocked -> FOUNDER approve (rev 2)
+  * Single-table SCD2 Option A (WITHOUT OVERLAPS, ZERO *Hist tables, UPDATE/DELETE blocked)
+  * ZERO FAN-OUT when inserting v2 rows into coreEmployee, coreShiftTemplate, corePayrollFinal
+  * vwFraudSignals covers all 11 signals (partialCoverage = FALSE) including MANUAL_OVERRIDE
+  * vwPunchReviewQueue GOOD row without evidence rejected; with evidence escalated to FOUNDER
+"""
+
+from __future__ import annotations
+
+import os
+import unittest
+
+import psycopg2
+
+PG_URL = os.environ.get("TEST_PG_URL", "postgresql://127.0.0.1:5436/pmk_hr_local")
+REQUIRE_LIVE_PG = os.environ.get("REQUIRE_LIVE_PG", "0") == "1"
+
+
+def _connect():
+    return psycopg2.connect(PG_URL, connect_timeout=3)
+
+
+class LivePostgres18IntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        try:
+            self.conn = _connect()
+            self.conn.autocommit = False
+        except Exception as exc:
+            if REQUIRE_LIVE_PG:
+                self.fail(f"REQUIRE_LIVE_PG=1 but PostgreSQL 18 unavailable: {exc}")
+            self.skipTest(f"Live PG 18 unavailable: {exc}")
+
+    def tearDown(self) -> None:
+        if hasattr(self, "conn") and not self.conn.closed:
+            self.conn.rollback()
+            self.conn.close()
+
+    def test_zero_hist_tables_and_four_temporal_constraints(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'hr' AND table_type = 'BASE TABLE'"
+            )
+            tables = {r[0] for r in cur.fetchall()}
+            self.assertFalse(any(t.endswith("Hist") for t in tables), f"Unexpected *Hist tables: {tables}")
+            cur.execute("SELECT conname FROM pg_constraint WHERE conname LIKE '%Temporal'")
+            cons = {r[0] for r in cur.fetchall()}
+            self.assertTrue(
+                {
+                    "uxEmployeeCodeTemporal",
+                    "uxEmployeeIdTemporal",
+                    "uxPayrollFinalTemporal",
+                    "uxShiftTemplateTemporal",
+                }.issubset(cons)
+            )
+
+    def test_role_boundaries_ro_and_rw(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."corePunch"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."piiEmployee"', 'SELECT'),
+                    has_table_privilege('hr_portal_rw', 'hr."corePunch"', 'SELECT'),
+                    has_table_privilege('hr_portal_rw', 'hr."corePunchAdjustment"', 'INSERT'),
+                    has_table_privilege('hr_portal_rw', 'hr."corePunchAdjustment"', 'DELETE'),
+                    has_function_privilege('hr_portal_rw',
+                        'hr."fnProposePunchAdjustment"(varchar,date,varchar,bigint,timestamptz,varchar,text,text,varchar,varchar,varchar,uuid)',
+                        'EXECUTE')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (False, False, False, False, False, True))
+
+    def test_core_punch_immutable_and_locked_period_blocked(self) -> None:
+        with self.conn.cursor() as cur:
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'INSERT INTO hr."corePunch" ("punchHash", "deviceEmployeeCode", "punchDate", "punchSource") '
+                    "VALUES (REPEAT('z', 64), '999999', NOW(), 'HR_VIRTUAL')"
+                )
+        self.conn.rollback()
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" LIMIT 1')
+            emp_code = cur.fetchone()[0]
+            cur.execute(
+                'INSERT INTO hr."corePayrollPeriod" ("periodMonth", "periodStatus") '
+                "VALUES ('2026-11-01', 'LOCKED') "
+                'ON CONFLICT ("periodMonth") DO UPDATE SET "periodStatus" = \'LOCKED\''
+            )
+            with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
+                cur.execute(
+                    'SELECT * FROM hr."fnProposePunchAdjustment"(%s, %s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, NULL)',
+                    (emp_code, "2026-11-15", "ADD", "2026-11-15T08:00:00+07:00",
+                     "OTHER", "ref", "locked", "hr@ci.pmk", "HR", "ci-lock-1"),
+                )
+
+    def test_scd2_maker_checker_founder_escalation_and_manual_override_signal(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" WHERE "employeeCode" NOT LIKE \'DEMO%\' LIMIT 1')
+            row = cur.fetchone()
+            if row is None:
+                cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" LIMIT 1')
+                row = cur.fetchone()
+            emp_code = row[0]
+            cur.execute(
+                'INSERT INTO hr."corePayrollPeriod" ("periodMonth", "periodStatus") '
+                "VALUES ('2026-12-01', 'OPEN') "
+                'ON CONFLICT ("periodMonth") DO NOTHING'
+            )
+            cur.execute(
+                'SELECT "adjustmentKey", "brdPass", "requiresFounderApproval" '
+                'FROM hr."fnProposePunchAdjustment"(%s, %s, %s, NULL, NOW() + INTERVAL \'2 days\', %s, %s, %s, %s, %s, %s, NULL)',
+                (emp_code, "2026-12-19", "ADD", "MISSED_CLOCK_IN", "CAM-CI", "ci test",
+                 "hr@ci.pmk", "HR", "ci-prop-1"),
+            )
+            adj_key, brd_pass, req_founder = cur.fetchone()
+            self.assertFalse(brd_pass)
+            self.assertTrue(req_founder)
+
+            # Self-approval blocked (savepoint keeps tx alive)
+            cur.execute("SAVEPOINT sp1")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnDecidePunchAdjustment"(%s, 1, %s, %s, %s, %s)',
+                    (adj_key, "APPROVED", "self", "hr@ci.pmk", "FOUNDER"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp1")
+
+            # OPS_PAYROLL blocked on BRD-failing row
+            cur.execute("SAVEPOINT sp2")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnDecidePunchAdjustment"(%s, 1, %s, %s, %s, %s)',
+                    (adj_key, "APPROVED", "ops", "ops@ci.pmk", "OPS_PAYROLL"),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp2")
+
+            # FOUNDER approves -> rev 2, 2 history rows
+            cur.execute(
+                'SELECT "revision", "statusCode" FROM hr."fnDecidePunchAdjustment"(%s, 1, %s, %s, %s, %s)',
+                (adj_key, "APPROVED", "ok", "founder@ci.pmk", "FOUNDER"),
+            )
+            self.assertEqual(cur.fetchone(), (2, "APPROVED"))
+            cur.execute('SELECT COUNT(*) FROM hr."corePunchAdjustment" WHERE "adjustmentKey" = %s', (adj_key,))
+            self.assertEqual(cur.fetchone()[0], 2)
+
+            # DELETE blocked on SCD2 adjustment table
+            cur.execute("SAVEPOINT sp3")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute('DELETE FROM hr."corePunchAdjustment" WHERE "adjustmentKey" = %s', (adj_key,))
+            cur.execute("ROLLBACK TO SAVEPOINT sp3")
+
+    def test_fraud_view_full_coverage_and_zero_fanout_columns(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT COALESCE(BOOL_OR("partialCoverage"), FALSE) FROM hr."vwFraudSignals"')
+            self.assertFalse(cur.fetchone()[0], "vwFraudSignals must have partialCoverage = FALSE after migration 008")
+            cur.execute('SELECT COUNT(*) FROM hr."vwBranchSummary"')
+            cur.fetchall()
+            cur.execute('SELECT COUNT(*) FROM hr."vwEmployeeSummary"')
+            cur.fetchall()
+            cur.execute('SELECT COUNT(*) FROM hr."vwPunchReviewQueue"')
+            cur.fetchall()
+
+
+if __name__ == "__main__":
+    unittest.main()

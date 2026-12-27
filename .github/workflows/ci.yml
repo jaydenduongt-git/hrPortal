@@ -56,3 +56,58 @@ jobs:
         run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - name: Run CI checks (make check)
         run: make check
+
+  pg18-integration:
+    name: PostgreSQL 18 Integration (001-008 + RBAC/SCD2)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: pmk_hr_local
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pmk_hr_local"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install postgres client & portal test dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          python -m pip install --upgrade pip && pip install -r requirements/dev.txt
+      - name: Apply migrations 001..008 (with 007 & 008 idempotency rerun)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: pmk_hr_local
+        run: |
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql; do
+            echo "Applying $f"
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql -v ON_ERROR_STOP=1 -f db/migrations/007_single_table_scd2_mita.sql
+          psql -v ON_ERROR_STOP=1 -f db/migrations/008_full_fraud_signals.sql
+      - name: Seed minimal synthetic DEMO row (no PII)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: pmk_hr_local
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreBranch\" (\"branchCode\", \"branchName\") VALUES ('CN1', 'Chi nhánh 1') ON CONFLICT DO NOTHING;"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreEmployee\" (\"employeeCode\", \"deviceEmployeeCode\", \"displayName\", \"branchId\", \"rowHash\") SELECT 'DEMO001', '900001', 'Synthetic Demo', \"branchId\", REPEAT('0', 64) FROM hr.\"coreBranch\" WHERE \"branchCode\" = 'CN1' AND NOT EXISTS (SELECT 1 FROM hr.\"coreEmployee\" WHERE \"employeeCode\" = 'DEMO001');"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"corePayrollPeriod\" (\"periodMonth\", \"periodStatus\") VALUES ('2026-12-01', 'OPEN'), ('2026-11-01', 'LOCKED') ON CONFLICT DO NOTHING;"
+      - name: Run live PG 18 integration tests (ZERO skips)
+        env:
+          REQUIRE_LIVE_PG: "1"
+          TEST_PG_URL: "postgresql://postgres@127.0.0.1:5432/pmk_hr_local"
+        run: python -m unittest tests/test_pg_integration.py -v
