@@ -1,22 +1,14 @@
-{% set tier = sync.get('freshnessTier', 'RED') %}
 {% set age = sync.get('ageMinutes') %}
 {% set active = sync.get('isSyncActive', False) %}
-{% set gap_days = sync.get('unsyncedDayCount', 0) or 0 %}
 {% if active %}
   {% set badge_cls = 'sync-badge-amber' %}
   {% set label = '↻ Đang đồng bộ…' %}
-{% elif gap_days > 0 %}
-  {% set badge_cls = 'sync-badge-amber' %}
-  {% set label = '⚠ ' ~ gap_days ~ ' ngày lệch' %}
-{% elif tier == 'GREEN' %}
+{% elif age is not none and age <= 2880 %}
   {% set badge_cls = 'sync-badge-green' %}
-  {% set label = '🟢 MITA ' ~ (age ~ 'p trước' if age is not none else 'Mới') %}
-{% elif tier == 'AMBER' %}
-  {% set badge_cls = 'sync-badge-amber' %}
-  {% set label = '🟡 MITA ' ~ ((age // 60) ~ 'g trước' if age is not none else 'Cũ') %}
+  {% set label = 'Update from MITA' %}
 {% else %}
   {% set badge_cls = 'sync-badge-red' %}
-  {% set label = '🔴 MITA ' ~ ((age // 60) ~ 'g trước' if age is not none else 'Chưa đồng bộ') %}
+  {% set label = 'Update from MITA' %}
 {% endif %}
 {% if can_trigger_sync %}
 <form method="post"
@@ -29,7 +21,7 @@
   <input type="hidden" name="reason" value="BADGE_CLICK">
   <button type="submit"
           class="sync-badge {{ badge_cls }}"
-          title="Bấm để tự động đồng bộ MITACOSQL → PostgreSQL 18 ngay (chỉ đọc)">{{ label }}</button>
+          title="Bấm để cập nhật dữ liệu từ MITACOSQL → PostgreSQL 18 (chỉ đọc){% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</button>
 </form>
 {% else %}
 <a href="/sync"
@@ -37,5 +29,5 @@
    hx-get="/partials/sync-badge"
    hx-trigger="every {{ '5s' if active else '30s' }}"
    hx-swap="outerHTML"
-   title="Trạng thái đồng bộ tự động MITACOSQL → PostgreSQL 18 (chỉ đọc)">{{ label }}</a>
+   title="Trạng thái cập nhật từ MITACOSQL → PostgreSQL 18 (chỉ đọc){% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</a>
 {% endif %}
