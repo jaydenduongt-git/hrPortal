@@ -756,7 +756,6 @@ def create_app() -> FastAPI:
     @application.get("/adjustments", response_class=HTMLResponse)
     def adjustments(
         request: Request,
-        status_filter: str = Query(default="", alias="status"),
         founder_only: bool = Query(default=False),
         q: str = Query(default=""),
         msg: str = Query(default=""),
@@ -764,9 +763,11 @@ def create_app() -> FastAPI:
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
+        statuses = [s.strip().upper() for s in request.query_params.getlist("status") if s.strip()]
+        status_filter = ",".join(statuses)
         rows = fetch_adjustments(
             engine,
-            status_filter=status_filter.strip().upper(),
+            status_filter=statuses,
             founder_only=founder_only,
             employee_code=q.strip(),
         )
@@ -2822,6 +2823,7 @@ def create_app() -> FastAPI:
                 d1 = datetime.date.fromisoformat(date_to.strip())
             except ValueError:
                 d1 = None
+        branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
         selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
         selected_col_keys = [c["key"] for c in selected_columns]
         raw_cf: dict[str, list[str]] = {}
@@ -2834,7 +2836,7 @@ def create_app() -> FastAPI:
             engine,
             tab=tab,
             group=group,
-            branch_code=branch,
+            branch_code=branches,
             date_from=d0,
             date_to=d1,
             query=q,
@@ -2872,18 +2874,18 @@ def create_app() -> FastAPI:
     @application.get("/duyet-cong/da-duyet", response_class=HTMLResponse)
     def reviewed_ledger_page(
         request: Request,
-        status_filter: str = Query(default="", alias="status"),
-        branch: str = Query(default=""),
         q: str = Query(default=""),
         msg: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
+        statuses = [s.strip().upper() for s in request.query_params.getlist("status") if s.strip()]
+        branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
         rows = fetch_reviewed_ledger(
             engine,
-            status_filter=status_filter,
-            branch_code=branch,
+            status_filter=statuses,
+            branch_code=branches,
             query=q,
         )
         return TEMPLATES.TemplateResponse(
@@ -2895,8 +2897,8 @@ def create_app() -> FastAPI:
                 "active_nav": "reviewed_ledger",
                 "page_title": "Sổ Đã duyệt (Reviewed Ledger)",
                 "rows": rows,
-                "status_filter": status_filter.strip().upper(),
-                "branch_code": branch.strip().upper(),
+                "status_filter": ",".join(statuses),
+                "branch_code": ",".join(branches),
                 "query": q.strip(),
                 "msg": msg,
                 "writes_enabled": bool(settings.allow_local_dev_writes),

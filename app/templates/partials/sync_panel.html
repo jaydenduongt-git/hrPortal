@@ -22,7 +22,7 @@
         Xóa nguồn: {{ gs.get('sourceDeletedDayCount', 0) }}
       </div>
       {% if gap_days > 0 and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-      <form method="post" action="/api/sync/request" style="margin-top:8px;">
+      <form method="post" action="/api/sync/request" class="u-mt-8">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="reason" value="SYNC_GAP_DAYS">
         <input type="hidden" name="scope_start" value="{{ gs.get('earliestGapDate') }}">
@@ -81,9 +81,9 @@
   </div>
   {% endif %}
 
-  <section class="card" style="margin-top:16px;">
+  <section class="card u-mt-16">
     <h2>Đối chiếu theo ngày (MITACOSQL vs PostgreSQL · Trước → Sau)</h2>
-    <p class="muted" style="margin:0 0 8px;">
+    <p class="muted u-m-0 u-mb-8">
       Chỉ hiển thị ngày lệch hoặc ngày MITA chưa có dữ liệu (ẩn ngày <code>MATCHED</code> để gọn). Đối chiếu lần cuối: {{ gs.get('lastReconciledDate') or '—' }}
     </p>
     <div class="table-wrap">
@@ -122,7 +122,7 @@
             </td>
             <td>
               {% if d.needsSync and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-              <form method="post" action="/api/sync/request" style="margin:0;">
+              <form method="post" action="/api/sync/request" class="u-m-0">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="reason" value="SYNC_SINGLE_DAY">
                 <input type="hidden" name="scope_start" value="{{ d.attendanceDate }}">
@@ -142,7 +142,7 @@
     </div>
   </section>
 
-  <section class="card" style="margin-top:16px;">
+  <section class="card u-mt-16">
     <h2>Dấu vân tay nguồn MITACOSQL (Chỉ đọc)</h2>
     <div class="table-wrap">
       <table>
@@ -174,7 +174,7 @@
     </div>
   </section>
 
-  <section class="card" style="margin-top:16px;">
+  <section class="card u-mt-16">
     <h2>Lịch sử yêu cầu đồng bộ (UI / Thủ công)</h2>
     <div class="table-wrap">
       <table>

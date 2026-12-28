@@ -16,16 +16,14 @@
 
 <section class="card pr-toolbar">
   <form method="get" action="/duyet-cong/da-duyet" class="pr-filter-form">
-    <select name="status" class="lich-inline-select" aria-label="Trạng thái">
-      <option value="">Tất cả trạng thái</option>
-      <option value="PENDING"{% if status_filter == 'PENDING' %} selected{% endif %}>PENDING (Chờ duyệt)</option>
-      <option value="APPROVED"{% if status_filter == 'APPROVED' %} selected{% endif %}>APPROVED (Đã duyệt)</option>
-      <option value="REVOKED"{% if status_filter == 'REVOKED' %} selected{% endif %}>REVOKED (Thu hồi)</option>
+    <select name="status" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả trạng thái" data-selected="{{ status_filter }}" aria-label="Trạng thái">
+      <option value="PENDING"{% if 'PENDING' in status_filter.split(',') %} selected{% endif %}>PENDING (Chờ duyệt)</option>
+      <option value="APPROVED"{% if 'APPROVED' in status_filter.split(',') %} selected{% endif %}>APPROVED (Đã duyệt)</option>
+      <option value="REVOKED"{% if 'REVOKED' in status_filter.split(',') %} selected{% endif %}>REVOKED (Thu hồi)</option>
     </select>
-    <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
-      <option value="">Tất cả CN</option>
+    <select name="branch" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả CN" data-selected="{{ branch_code }}" aria-label="Chi nhánh">
       {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
-        <option value="{{ bc }}"{% if branch_code == bc %} selected{% endif %}>{{ bc }}</option>
+        <option value="{{ bc }}"{% if bc in branch_code.split(',') %} selected{% endif %}>{{ bc }}</option>
       {% endfor %}
     </select>
     <input type="search" name="q" value="{{ query }}" placeholder="Mã NV / Tên / Ca..." class="pr-search" aria-label="Tìm nhân viên">

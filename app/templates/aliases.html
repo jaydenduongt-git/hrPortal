@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="card" style="margin-bottom:16px;">
-  <h1 style="margin:0;">Hộp thư Alias nhân sự (Tự học · Fail-closed)</h1>
-  <p class="muted" style="margin:4px 0 0;">
+<section class="card u-mb-16">
+  <h1 class="u-m-0">Hộp thư Alias nhân sự (Tự học · Fail-closed)</h1>
+  <p class="muted u-mt-4 u-mb-0">
     Thay thế file Google Sheet cũ. Giữ nguyên dấu tiếng Việt (<code>Thu ≠ Thư</code>) và <strong>không tự cắt đuôi <code>TC</code></strong> để tránh gộp nhầm lương.
   </p>
   {% if msg %}
-    <div class="banner banner-info" style="margin-top:12px;">{{ msg }}</div>
+    <div class="banner banner-info u-mt-12">{{ msg }}</div>
   {% endif %}
 </section>
 
-<section class="kpi-grid" style="margin-bottom:16px;">
+<section class="kpi-grid u-mb-16">
   <div class="card">
     <div class="muted">Alias đang chờ duyệt</div>
     <div class="kpi-val">{{ '⚠ ' ~ data.openCount if data.openCount > 0 else '✓ 0' }}</div>
@@ -22,9 +22,9 @@
 </section>
 
 {% if user.role_code in ('FOUNDER', 'HR') %}
-<section class="card" style="margin-bottom:16px;">
+<section class="card u-mb-16">
   <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
-  <form method="post" action="/api/aliases/learn" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;">
+  <form method="post" action="/api/aliases/learn" class="u-flex-wrap-end">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK00001" required></label>
     <label>Tên viết tắt / Alias<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
@@ -34,7 +34,7 @@
 </section>
 {% endif %}
 
-<section class="card" style="margin-bottom:16px;">
+<section class="card u-mb-16">
   <h2>Hàng đợi cần xử lý (<code>UNKNOWN</code> / <code>AMBIGUOUS</code> / <code>CODE_CONFLICT</code>)</h2>
   <div class="table-wrap">
     <table>

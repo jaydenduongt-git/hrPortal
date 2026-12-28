@@ -509,18 +509,42 @@ def fetch_risk_queue_page(
     return res
 
 
+def _parse_multi_filter(
+    raw: str | list[str] | tuple[str, ...] | None,
+    allowlist: frozenset[str] | None = None,
+) -> list[str]:
+    """Normalize single, CSV, or repeated query filter values with optional allowlist."""
+    if raw is None:
+        return []
+    items = raw.split(",") if isinstance(raw, str) else [p for x in raw for p in str(x).split(",")]
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        v = item.strip().upper()
+        if not v or v in seen:
+            continue
+        if allowlist is not None and v not in allowlist:
+            continue
+        seen.add(v)
+        out.append(v)
+    return out
+
+
 def fetch_adjustments(
     engine: Engine,
-    status_filter: str = "",
+    status_filter: str | list[str] = "",
     founder_only: bool = False,
     employee_code: str = "",
     limit: int = 200,
 ) -> list[dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
-    if status_filter in {"PROPOSED", "APPROVED", "REJECTED", "REVOKED"}:
-        clauses.append('"statusCode" = :status_filter')
-        params["status_filter"] = status_filter
+    statuses = _parse_multi_filter(
+        status_filter, frozenset({"PROPOSED", "APPROVED", "REJECTED", "REVOKED"})
+    )
+    if statuses:
+        clauses.append('"statusCode" = ANY(:status_filter)')
+        params["status_filter"] = statuses
     if founder_only:
         clauses.append('"requiresFounderApproval" = TRUE')
     if employee_code.strip():
@@ -3433,7 +3457,7 @@ def fetch_prelim_review(
     *,
     tab: str = "attention",
     group: str = "ALL",
-    branch_code: str = "",
+    branch_code: str | list[str] = "",
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
     query: str = "",
@@ -3452,7 +3476,8 @@ def fetch_prelim_review(
     safe_group = group.strip().upper()
     if safe_group not in ("KHO_HANG", "BAN_HANG"):
         safe_group = "ALL"
-    bc = branch_code.strip().upper()
+    branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
+    bc = ",".join(branches)
     q_norm = query.strip()
     safe_limit = max(1, min(int(limit), 600))
     safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS else ""
@@ -3466,9 +3491,9 @@ def fetch_prelim_review(
     if safe_group in ("KHO_HANG", "BAN_HANG"):
         base_clauses.append('"scheduleGroup" = :sg')
         base_params["sg"] = safe_group
-    if bc:
-        base_clauses.append('"branchCode" = :bc')
-        base_params["bc"] = bc
+    if branches:
+        base_clauses.append('"branchCode" = ANY(:bc)')
+        base_params["bc"] = branches
     if date_from:
         base_clauses.append('"attendanceDate" >= :d0')
         base_params["d0"] = date_from
@@ -3593,25 +3618,25 @@ def fetch_prelim_review(
 def fetch_reviewed_ledger(
     engine: Engine,
     *,
-    status_filter: str = "",
-    branch_code: str = "",
+    status_filter: str | list[str] = "",
+    branch_code: str | list[str] = "",
     query: str = "",
     limit: int = 300,
 ) -> list[dict[str, Any]]:
     """Read-only Reviewed ledger from hr.\"vwAttendanceDecisionCurrent\"."""
-    st = status_filter.strip().upper()
-    bc = branch_code.strip().upper()
+    statuses = _parse_multi_filter(status_filter, frozenset({"PENDING", "APPROVED", "REVOKED"}))
+    branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
     q_norm = query.strip()
     safe_limit = max(1, min(int(limit), 1000))
 
     clauses = ["1=1"]
     params: dict[str, Any] = {"lim": safe_limit}
-    if st in ("PENDING", "APPROVED", "REVOKED"):
-        clauses.append('"decisionStatus" = :st')
-        params["st"] = st
-    if bc:
-        clauses.append('"branchCode" = :bc')
-        params["bc"] = bc
+    if statuses:
+        clauses.append('"decisionStatus" = ANY(:st)')
+        params["st"] = statuses
+    if branches:
+        clauses.append('"branchCode" = ANY(:bc)')
+        params["bc"] = branches
     if q_norm:
         clauses.append(
             '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '

@@ -42,10 +42,9 @@
     <input type="hidden" name="tab" value="{{ review.tab }}">
     <input type="hidden" name="group" value="{{ review.group }}">
     {% if cols_csv %}<input type="hidden" name="cols" value="{{ cols_csv }}">{% endif %}
-    <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
-      <option value="">Tất cả CN</option>
+    <select name="branch" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả CN" data-selected="{{ review.branch_code }}" aria-label="Chi nhánh">
       {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
-        <option value="{{ bc }}"{% if review.branch_code == bc %} selected{% endif %}>{{ bc }}</option>
+        <option value="{{ bc }}"{% if bc in review.branch_code.split(',') %} selected{% endif %}>{{ bc }}</option>
       {% endfor %}
     </select>
     <input type="date" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" aria-label="Từ ngày">

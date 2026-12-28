@@ -419,9 +419,208 @@
     });
   }
 
+  function enhanceMultiSelect(sel) {
+    if (!sel || sel.getAttribute("data-ms-init") === "1") return;
+    sel.setAttribute("data-ms-init", "1");
+    sel.classList.add("ui-ms-hidden-select");
+    sel.disabled = true; // prevent duplicate empty submission; hidden inputs carry selected values
+
+    var name = sel.getAttribute("name") || "";
+    var placeholder = sel.getAttribute("data-placeholder") || "Tất cả";
+    var opts = Array.from(sel.querySelectorAll("option")).map(function (o) {
+      return { value: o.value, label: (o.textContent || o.value).trim(), selected: o.selected };
+    });
+
+    var wrap = document.createElement("div");
+    wrap.className = "ui-ms-wrap";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ui-ms-btn";
+    var lbl = document.createElement("span");
+    lbl.className = "ui-ms-btn-label";
+    var caret = document.createElement("span");
+    caret.className = "ui-ms-caret";
+    caret.textContent = "▾";
+    btn.appendChild(lbl);
+    btn.appendChild(caret);
+    wrap.appendChild(btn);
+
+    var hiddenBox = document.createElement("div");
+    wrap.appendChild(hiddenBox);
+
+    function selectedItems() {
+      return opts.filter(function (o) { return o.selected; });
+    }
+
+    function syncInputsAndLabel() {
+      hiddenBox.innerHTML = "";
+      var chosen = selectedItems();
+      chosen.forEach(function (o) {
+        var inp = document.createElement("input");
+        inp.type = "hidden";
+        inp.name = name;
+        inp.value = o.value;
+        hiddenBox.appendChild(inp);
+      });
+      if (chosen.length === 0) {
+        lbl.textContent = placeholder;
+        btn.classList.remove("is-filtered");
+      } else if (chosen.length <= 2) {
+        lbl.textContent = chosen.map(function (o) { return o.value || o.label; }).join(", ");
+        btn.classList.add("is-filtered");
+      } else {
+        lbl.textContent = chosen.length + " đã chọn";
+        btn.classList.add("is-filtered");
+      }
+    }
+    syncInputsAndLabel();
+
+    btn.addEventListener("click", function (evt) {
+      evt.stopPropagation();
+      if (activeState && activeState.btn === btn) {
+        closePopup();
+        return;
+      }
+      closePopup();
+      var panel = document.createElement("div");
+      panel.id = POP_ID;
+      panel.className = "pr-cf-panel";
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-label", placeholder);
+
+      var head = document.createElement("div");
+      head.className = "pr-cf-head";
+      var title = document.createElement("span");
+      title.className = "pr-cf-title";
+      title.textContent = "Chọn nhiều: " + placeholder;
+      var xBtn = document.createElement("button");
+      xBtn.type = "button";
+      xBtn.className = "pr-cf-close";
+      xBtn.textContent = "✕";
+      xBtn.addEventListener("click", closePopup);
+      head.appendChild(title);
+      head.appendChild(xBtn);
+      panel.appendChild(head);
+
+      var search = document.createElement("input");
+      search.type = "search";
+      search.className = "pr-cf-search";
+      search.placeholder = "🔍 Tìm nhanh…";
+      search.autocomplete = "off";
+      panel.appendChild(search);
+
+      var quick = document.createElement("div");
+      quick.className = "pr-cf-quick";
+      var selAll = document.createElement("button");
+      selAll.type = "button";
+      selAll.className = "pr-link-btn";
+      selAll.textContent = "Chọn tất cả";
+      var dot = document.createElement("span");
+      dot.className = "muted";
+      dot.textContent = "·";
+      var selNone = document.createElement("button");
+      selNone.type = "button";
+      selNone.className = "pr-link-btn";
+      selNone.textContent = "Bỏ chọn";
+      var countBadge = document.createElement("span");
+      countBadge.className = "pr-cf-count";
+      quick.appendChild(selAll);
+      quick.appendChild(dot);
+      quick.appendChild(selNone);
+      quick.appendChild(countBadge);
+      panel.appendChild(quick);
+
+      var list = document.createElement("div");
+      list.className = "pr-cf-list";
+      var draft = new Set(selectedItems().map(function (o) { return o.value; }));
+
+      function syncDraftCount() {
+        countBadge.textContent = draft.size + " đã chọn";
+      }
+      syncDraftCount();
+
+      opts.forEach(function (o) {
+        var item = document.createElement("label");
+        item.className = "pr-cf-opt";
+        item.setAttribute("data-cf-text", o.label + " " + o.value);
+        var chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = "pr-cf-chk";
+        chk.checked = draft.has(o.value);
+        chk.addEventListener("change", function () {
+          if (chk.checked) draft.add(o.value);
+          else draft.delete(o.value);
+          syncDraftCount();
+        });
+        var sp = document.createElement("span");
+        sp.textContent = o.label;
+        item.appendChild(chk);
+        item.appendChild(sp);
+        list.appendChild(item);
+      });
+      panel.appendChild(list);
+
+      search.addEventListener("input", function () {
+        var q = normText(search.value);
+        list.querySelectorAll(".pr-cf-opt").forEach(function (item) {
+          item.hidden = Boolean(q) && normText(item.getAttribute("data-cf-text")).indexOf(q) === -1;
+        });
+      });
+      selAll.addEventListener("click", function () {
+        list.querySelectorAll(".pr-cf-opt").forEach(function (item, idx) {
+          var chk = item.querySelector(".pr-cf-chk");
+          if (chk && !item.hidden) {
+            chk.checked = true;
+            draft.add(opts[idx].value);
+          }
+        });
+        syncDraftCount();
+      });
+      selNone.addEventListener("click", function () {
+        draft.clear();
+        list.querySelectorAll(".pr-cf-chk").forEach(function (chk) { chk.checked = false; });
+        syncDraftCount();
+      });
+
+      var actions = document.createElement("div");
+      actions.className = "pr-cf-actions";
+      var clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "btn pr-btn-xs";
+      clearBtn.textContent = "Xoá chọn";
+      clearBtn.addEventListener("click", function () {
+        opts.forEach(function (o) { o.selected = false; });
+        syncInputsAndLabel();
+        closePopup();
+        if (sel.form) sel.form.submit();
+      });
+      var applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.className = "btn btn-primary pr-btn-xs";
+      applyBtn.textContent = "✓ Áp dụng";
+      applyBtn.addEventListener("click", function () {
+        opts.forEach(function (o) { o.selected = draft.has(o.value); });
+        syncInputsAndLabel();
+        closePopup();
+        if (sel.form) sel.form.submit();
+      });
+      actions.appendChild(clearBtn);
+      actions.appendChild(applyBtn);
+      panel.appendChild(actions);
+
+      document.body.appendChild(panel);
+      activeState = { table: null, colIdx: -1, btn: btn, panel: panel };
+      positionPopup(btn, panel);
+      setTimeout(function () { search.focus(); }, 0);
+    });
+
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+  }
+
   function enhanceAll(root) {
     var scope = root && root.querySelectorAll ? root : document;
     scope.querySelectorAll("table").forEach(enhanceTable);
+    scope.querySelectorAll("select[data-multi='true']").forEach(enhanceMultiSelect);
   }
 
   document.addEventListener("click", function (evt) {

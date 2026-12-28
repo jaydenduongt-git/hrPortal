@@ -25,12 +25,11 @@
     <input type="text" name="q" value="{{ q }}" placeholder="VD: PMK00165">
   </label>
   <label>Trạng thái
-    <select name="status">
-      <option value="">Tất cả</option>
-      <option value="PROPOSED" {% if status_filter == 'PROPOSED' %}selected{% endif %}>Chờ duyệt (PROPOSED)</option>
-      <option value="APPROVED" {% if status_filter == 'APPROVED' %}selected{% endif %}>Đã duyệt (APPROVED)</option>
-      <option value="REJECTED" {% if status_filter == 'REJECTED' %}selected{% endif %}>Từ chối (REJECTED)</option>
-      <option value="REVOKED" {% if status_filter == 'REVOKED' %}selected{% endif %}>Đã thu hồi (REVOKED)</option>
+    <select name="status" multiple data-multi="true" data-placeholder="Tất cả trạng thái" data-selected="{{ status_filter }}">
+      <option value="PROPOSED" {% if 'PROPOSED' in status_filter.split(',') %}selected{% endif %}>Chờ duyệt (PROPOSED)</option>
+      <option value="APPROVED" {% if 'APPROVED' in status_filter.split(',') %}selected{% endif %}>Đã duyệt (APPROVED)</option>
+      <option value="REJECTED" {% if 'REJECTED' in status_filter.split(',') %}selected{% endif %}>Từ chối (REJECTED)</option>
+      <option value="REVOKED" {% if 'REVOKED' in status_filter.split(',') %}selected{% endif %}>Đã thu hồi (REVOKED)</option>
     </select>
   </label>
   <label class="checkbox-label">
