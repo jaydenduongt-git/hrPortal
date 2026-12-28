@@ -3584,6 +3584,105 @@ body.page-wide .container {
   gap: 6px;
   margin-bottom: 10px;
 }
+
+/* World-class /sync observability dashboard */
+.sync-hero {
+  border-top: 3px solid #0f766e;
+  padding: 14px 16px;
+}
+.sync-hero-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sync-cta-btn {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+.sync-msg-banner {
+  border-left: 4px solid #0f766e;
+  font-weight: 500;
+}
+.sync-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1024px) {
+  .sync-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .sync-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.sync-kpi-card {
+  padding: 12px 14px;
+  border-top: 3px solid #94a3b8;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sync-kpi-card.is-ok { border-top-color: #0f766e; }
+.sync-kpi-card.is-warn { border-top-color: #d97706; }
+.sync-kpi-card.is-bad { border-top-color: #dc2626; }
+.sync-kpi-card.is-info { border-top-color: #2563eb; }
+.sync-kpi-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.sync-kpi-val {
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sync-kpi-meta {
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.4;
+}
+.sync-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sync-section-card {
+  padding: 12px 14px;
+}
+.sync-sub {
+  font-size: 12px;
+}
+.sync-table th,
+.sync-table td {
+  white-space: nowrap;
+  padding: 6px 9px;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.sync-mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+.sync-hash {
+  display: inline-block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
 .alias-edit-title {
   font-size: 12px;
   font-weight: 700;

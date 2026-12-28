@@ -2,24 +2,23 @@
 {% set gs = panel.gapSummary %}
 {% set active = st.get('isSyncActive', False) %}
 {% set gap_days = gs.get('unsyncedDayCount', 0) or 0 %}
+{% set tier = st.get('freshnessTier', 'RED') %}
 <div id="sync-panel"
      hx-get="/partials/sync-panel"
      hx-trigger="every {{ '5s' if active else '30s' }}"
      hx-swap="outerHTML">
 
-  <section class="kpi-grid">
-    <div class="card">
-      <div class="muted">Số ngày chưa đồng bộ (MITA → PG)</div>
-      <div class="kpi-val">
-        {% if gap_days > 0 %}⚠ {{ gap_days }} ngày
-        {% else %}✓ 0 ngày lệch
-        {% endif %}
+  <section class="sync-kpi-grid u-mb-16">
+    <div class="card sync-kpi-card {{ 'is-warn' if gap_days > 0 else 'is-ok' }}">
+      <div class="sync-kpi-label">Ngày lệch (MITA → PG)</div>
+      <div class="sync-kpi-val">
+        {% if gap_days > 0 %}⚠ {{ gap_days }} ngày{% else %}✓ 0 ngày lệch{% endif %}
       </div>
-      <div class="muted">
-        Thiếu: {{ gs.get('missingDayCount', 0) }} ·
-        Lệch dòng: {{ gs.get('partialDayCount', 0) }} ·
-        Đổi giá trị: {{ gs.get('changedDayCount', 0) }} ·
-        Xóa nguồn: {{ gs.get('sourceDeletedDayCount', 0) }}
+      <div class="sync-kpi-meta">
+        Thiếu: <strong>{{ gs.get('missingDayCount', 0) }}</strong> ·
+        Lệch dòng: <strong>{{ gs.get('partialDayCount', 0) }}</strong> ·
+        Đổi giá trị: <strong>{{ gs.get('changedDayCount', 0) }}</strong> ·
+        Xóa nguồn: <strong>{{ gs.get('sourceDeletedDayCount', 0) }}</strong>
       </div>
       {% if gap_days > 0 and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
       <form method="post" action="/api/sync/request" class="u-mt-8">
@@ -27,186 +26,213 @@
         <input type="hidden" name="reason" value="SYNC_GAP_DAYS">
         <input type="hidden" name="scope_start" value="{{ gs.get('earliestGapDate') }}">
         <input type="hidden" name="scope_end" value="{{ gs.get('latestGapDate') }}">
-        <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled{% endif %}>
-          ↻ Đồng bộ {{ gap_days }} ngày lệch ({{ gs.get('earliestGapDate') }} → {{ gs.get('latestGapDate') }})
+        <button type="submit" class="btn btn-primary pr-btn-xs" {% if not writes_enabled %}disabled{% endif %}>
+          ↻ Sync {{ gap_days }} ngày lệch
         </button>
       </form>
       {% endif %}
     </div>
 
-    <div class="card">
-      <div class="muted">Độ mới dữ liệu MITA</div>
-      <div class="kpi-val">
-        {% if active %}↻ Đang chạy
-        {% elif st.get('freshnessTier') == 'GREEN' %}🟢 Mới (&lt;2g)
-        {% elif st.get('freshnessTier') == 'AMBER' %}🟡 Cần lưu ý (2–24g)
+    <div class="card sync-kpi-card {{ 'is-info' if active else ('is-ok' if tier == 'GREEN' else ('is-warn' if tier == 'AMBER' else 'is-bad')) }}">
+      <div class="sync-kpi-label">Độ mới dữ liệu MITA</div>
+      <div class="sync-kpi-val">
+        {% if active %}↻ Đang đồng bộ…
+        {% elif tier == 'GREEN' %}🟢 Mới (&lt;2g)
+        {% elif tier == 'AMBER' %}🟡 Cần lưu ý (2–24g)
         {% else %}🔴 Cũ (&gt;24g)
         {% endif %}
       </div>
-      <div class="muted">
+      <div class="sync-kpi-meta">
         {% if st.get('ageMinutes') is not none %}
-          Kiểm tra lần cuối: {{ st.get('ageMinutes') }} phút trước
+          Heartbeat gần nhất: <strong>{{ st.get('ageMinutes') }} phút trước</strong>
         {% else %}
           Chưa có heartbeat
         {% endif %}
       </div>
     </div>
 
-    <div class="card">
-      <div class="muted">Watermark chấm công</div>
-      <div class="kpi-val">{{ st.get('lastWatermarkDate') or '—' }}</div>
-      <div class="muted">Ngày MITA chưa có data: {{ gs.get('noMitaDataDayCount', 0) }} ngày</div>
+    <div class="card sync-kpi-card is-info">
+      <div class="sync-kpi-label">Watermark chấm công</div>
+      <div class="sync-kpi-val sync-mono">{{ st.get('lastWatermarkDate') or '—' }}</div>
+      <div class="sync-kpi-meta">
+        Ngày MITA chưa có data: <strong>{{ gs.get('noMitaDataDayCount', 0) }} ngày</strong>
+      </div>
     </div>
 
-    <div class="card">
-      <div class="muted">Yêu cầu đồng bộ gần nhất</div>
-      <div class="kpi-val">
-        {% if st.get('lastRequestId') %}#{{ st.get('lastRequestId') }} · {{ st.get('lastRequestStatus') }}{% else %}—{% endif %}
+    <div class="card sync-kpi-card {{ 'is-ok' if st.get('lastRequestStatus') == 'OK' else ('is-bad' if st.get('lastRequestStatus') == 'ERROR' else 'is-info') }}">
+      <div class="sync-kpi-label">Yêu cầu gần nhất</div>
+      <div class="sync-kpi-val">
+        {% if st.get('lastRequestId') %}
+          #{{ st.get('lastRequestId') }}
+          <span class="lich-status-pill {{ 'is-pub' if st.get('lastRequestStatus') == 'OK' else ('is-pending' if st.get('lastRequestStatus') in ('QUEUED', 'RUNNING') else 'is-lock') }}">
+            {{ st.get('lastRequestStatus') }}
+          </span>
+        {% else %}—{% endif %}
       </div>
-      <div class="muted">
-        Nguồn đổi: {{ st.get('lastRequestChangedSources') or '—' }}
+      <div class="sync-kpi-meta sync-truncate" title="{{ st.get('lastRequestChangedSources') or '' }}">
+        Nguồn đổi: <code>{{ st.get('lastRequestChangedSources') or '—' }}</code>
       </div>
     </div>
   </section>
 
   {% if (gs.get('protectedGapDayCount', 0) or 0) > 0 %}
-  <div class="banner banner-warn">
-    <strong>Cảnh báo kỳ khóa lương:</strong> Có {{ gs.get('protectedGapDayCount') }} ngày lệch nằm trong kỳ <code>LOCKED</code>/<code>VERIFIED</code>.
+  <div class="banner banner-warn u-mb-16">
+    <strong>⚠ Cảnh báo kỳ khóa lương:</strong> Có {{ gs.get('protectedGapDayCount') }} ngày lệch nằm trong kỳ <code>LOCKED</code> / <code>VERIFIED</code>.
   </div>
   {% endif %}
 
   {% if st.get('lastRequestError') %}
-  <div class="banner banner-warn">
+  <div class="banner banner-warn u-mb-16">
     <strong>Lỗi lần gần nhất:</strong> {{ st.get('lastRequestError') }}
   </div>
   {% endif %}
 
-  <section class="card u-mt-16">
-    <h2>Đối chiếu theo ngày (MITACOSQL vs PostgreSQL · Trước → Sau)</h2>
-    <p class="muted u-m-0 u-mb-8">
-      Chỉ hiển thị ngày lệch hoặc ngày MITA chưa có dữ liệu (ẩn ngày <code>MATCHED</code> để gọn). Đối chiếu lần cuối: {{ gs.get('lastReconciledDate') or '—' }}
-    </p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Ngày (VN)</th>
-            <th>Bảng nguồn</th>
-            <th>Trạng thái (Trước → Sau)</th>
-            <th class="num">MITA (dòng / tổng)</th>
-            <th class="num">PG (dòng / tổng)</th>
-            <th>Kỳ lương</th>
-            <th>Hành động</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for d in panel.dayGaps %}
-          <tr>
-            <td><strong>{{ d.attendanceDate }}</strong></td>
-            <td><code>{{ d.sourceTable }}</code></td>
-            <td>
-              {% if d.prevStatusCode and d.prevStatusCode != d.statusCode %}
-                <span class="muted">{{ d.prevStatusCode }} →</span>
-              {% endif %}
-              {% if d.statusCode == 'NO_MITA_DATA' %}
-                <span class="muted">MITA chưa có dữ liệu</span>
-              {% else %}
-                <strong>{{ d.statusCode }}</strong>
-              {% endif %}
-            </td>
-            <td class="num">{{ d.mitaRowCount }} / {{ d.mitaMetric }}</td>
-            <td class="num">{{ d.pgRowCount }} / {{ d.pgMetric }}</td>
-            <td>
-              {{ d.periodStatus }}
-              {% if d.isProtectedPeriod %}<strong>⚠</strong>{% endif %}
-            </td>
-            <td>
-              {% if d.needsSync and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-              <form method="post" action="/api/sync/request" class="u-m-0">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <input type="hidden" name="reason" value="SYNC_SINGLE_DAY">
-                <input type="hidden" name="scope_start" value="{{ d.attendanceDate }}">
-                <input type="hidden" name="scope_end" value="{{ d.attendanceDate }}">
-                <button type="submit" class="btn" {% if not writes_enabled %}disabled{% endif %}>↻ Sync ngày này</button>
-              </form>
-              {% else %}
-              <span class="muted">—</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% else %}
-          <tr><td colspan="7" class="muted">✓ Tất cả các ngày trong cửa sổ 45 ngày đều khớp 100% (MATCHED).</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <div class="sync-grid-layout">
+    <section class="card sync-section-card u-mb-16">
+      <div class="u-flex-between u-mb-8">
+        <div>
+          <h2 class="u-m-0">Đối chiếu theo ngày (MITACOSQL vs PG)</h2>
+          <p class="muted u-m-0 sync-sub">
+            Ẩn các ngày <code>MATCHED</code> để gọn · Đối chiếu lần cuối: {{ gs.get('lastReconciledDate') or '—' }}
+          </p>
+        </div>
+        <span class="lich-status-pill is-pending">{{ panel.dayGaps | length }} dòng</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table sync-table">
+          <thead>
+            <tr>
+              <th>Ngày (VN)</th>
+              <th>Bảng nguồn</th>
+              <th>Trạng thái (Trước → Sau)</th>
+              <th class="num">MITA (dòng / tổng)</th>
+              <th class="num">PG (dòng / tổng)</th>
+              <th>Kỳ lương</th>
+              <th>Hành động</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in panel.dayGaps %}
+            <tr>
+              <td><strong>{{ d.attendanceDate }}</strong></td>
+              <td><code>{{ d.sourceTable }}</code></td>
+              <td>
+                {% if d.prevStatusCode and d.prevStatusCode != d.statusCode %}
+                  <span class="muted">{{ d.prevStatusCode }} →</span>
+                {% endif %}
+                {% if d.statusCode == 'NO_MITA_DATA' %}
+                  <span class="lich-status-pill is-lock">Chưa có data</span>
+                {% elif d.statusCode == 'MATCHED' %}
+                  <span class="lich-status-pill is-pub">MATCHED</span>
+                {% else %}
+                  <span class="lich-status-pill is-draft">{{ d.statusCode }}</span>
+                {% endif %}
+              </td>
+              <td class="num sync-mono">{{ d.mitaRowCount }} / {{ d.mitaMetric }}</td>
+              <td class="num sync-mono">{{ d.pgRowCount }} / {{ d.pgMetric }}</td>
+              <td>
+                <span class="lich-status-pill {{ 'is-lock' if d.isProtectedPeriod else 'is-pub' }}">
+                  {{ d.periodStatus }}{% if d.isProtectedPeriod %} ⚠{% endif %}
+                </span>
+              </td>
+              <td>
+                {% if d.needsSync and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+                <form method="post" action="/api/sync/request" class="u-m-0">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="reason" value="SYNC_SINGLE_DAY">
+                  <input type="hidden" name="scope_start" value="{{ d.attendanceDate }}">
+                  <input type="hidden" name="scope_end" value="{{ d.attendanceDate }}">
+                  <button type="submit" class="btn pr-btn-xs" {% if not writes_enabled %}disabled{% endif %}>↻ Sync ngày</button>
+                </form>
+                {% else %}
+                <span class="muted">—</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="muted lich-empty-row">✓ Tất cả 45 ngày gần nhất đều khớp 100% (MATCHED).</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
 
-  <section class="card u-mt-16">
-    <h2>Dấu vân tay nguồn MITACOSQL (Chỉ đọc)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Bảng nguồn</th>
-            <th class="num">Max ID</th>
-            <th class="num">Số dòng</th>
-            <th>Checksum</th>
-            <th>Kiểm tra gần nhất</th>
-            <th>Đổi dữ liệu gần nhất</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for fp in panel.fingerprints %}
-          <tr>
-            <td><code>{{ fp.sourceTable }}</code></td>
-            <td class="num">{{ fp.maxId if fp.maxId is not none else '—' }}</td>
-            <td class="num">{{ fp.rowCount }}</td>
-            <td><code>{{ fp.sourceChecksum or '—' }}</code></td>
-            <td>{{ fp.checkedDate or '—' }}</td>
-            <td>{{ fp.lastChangedDate or '—' }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="6" class="muted">Chưa có dấu vân tay.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+    <section class="card sync-section-card u-mb-16">
+      <div class="u-flex-between u-mb-8">
+        <h2 class="u-m-0">Dấu vân tay nguồn MITACOSQL (Chỉ đọc)</h2>
+        <span class="lich-status-pill is-pub">{{ panel.fingerprints | length }} bảng</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table sync-table">
+          <thead>
+            <tr>
+              <th>Bảng nguồn</th>
+              <th class="num">Max ID</th>
+              <th class="num">Số dòng</th>
+              <th>Checksum</th>
+              <th>Kiểm tra gần nhất</th>
+              <th>Đổi dữ liệu gần nhất</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fp in panel.fingerprints %}
+            <tr>
+              <td><code>{{ fp.sourceTable }}</code></td>
+              <td class="num sync-mono">{{ fp.maxId if fp.maxId is not none else '—' }}</td>
+              <td class="num sync-mono">{{ fp.rowCount }}</td>
+              <td><code class="sync-hash">{{ fp.sourceChecksum or '—' }}</code></td>
+              <td class="sync-mono">{{ fp.checkedDate or '—' }}</td>
+              <td class="sync-mono">{{ fp.lastChangedDate or '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="muted lich-empty-row">Chưa có dấu vân tay.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
 
-  <section class="card u-mt-16">
-    <h2>Lịch sử yêu cầu đồng bộ (UI / Thủ công)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Người yêu cầu</th>
-            <th>Vai trò</th>
-            <th>Khoảng ngày</th>
-            <th>Trạng thái</th>
-            <th>Nguồn đổi</th>
-            <th>Hoàn tất lúc</th>
-            <th>Lỗi</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for req in panel.requests %}
-          <tr>
-            <td>#{{ req.requestId }}</td>
-            <td>{{ req.requestedBy }}</td>
-            <td>{{ req.requestedRole }}</td>
-            <td>{% if req.scopeStartDate %}{{ req.scopeStartDate }} → {{ req.scopeEndDate }}{% else %}Tự động{% endif %}</td>
-            <td><strong>{{ req.statusCode }}</strong></td>
-            <td><code>{{ req.changedSources or '—' }}</code></td>
-            <td>{{ req.finishedDate or '—' }}</td>
-            <td>{{ req.errorMessage or '—' }}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="8" class="muted">Chưa có yêu cầu đồng bộ từ giao diện.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+    <section class="card sync-section-card">
+      <div class="u-flex-between u-mb-8">
+        <h2 class="u-m-0">Lịch sử yêu cầu đồng bộ</h2>
+        <span class="lich-status-pill is-pending">{{ panel.requests | length }} lượt</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table sync-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Người yêu cầu</th>
+              <th>Vai trò</th>
+              <th>Khoảng ngày</th>
+              <th>Trạng thái</th>
+              <th>Nguồn đổi</th>
+              <th>Hoàn tất lúc</th>
+              <th>Lỗi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for req in panel.requests %}
+            <tr>
+              <td><code>#{{ req.requestId }}</code></td>
+              <td>{{ req.requestedBy }}</td>
+              <td><code>{{ req.requestedRole }}</code></td>
+              <td class="sync-mono">{% if req.scopeStartDate %}{{ req.scopeStartDate }} → {{ req.scopeEndDate }}{% else %}Tự động{% endif %}</td>
+              <td>
+                <span class="lich-status-pill {{ 'is-pub' if req.statusCode == 'OK' else ('is-pending' if req.statusCode in ('QUEUED', 'RUNNING') else 'is-lock') }}">
+                  {{ req.statusCode }}
+                </span>
+              </td>
+              <td><code class="sync-hash">{{ req.changedSources or '—' }}</code></td>
+              <td class="sync-mono">{{ req.finishedDate or '—' }}</td>
+              <td>{{ req.errorMessage or '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="muted lich-empty-row">Chưa có yêu cầu đồng bộ từ giao diện.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </div>

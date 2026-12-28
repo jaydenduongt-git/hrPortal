@@ -1,25 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="card u-mb-16">
+<section class="card sync-hero u-mb-16">
   <div class="u-flex-between">
     <div>
-      <h1 class="u-m-0">Đồng bộ tự động MITACOSQL → PostgreSQL 18</h1>
+      <div class="sync-hero-title-row">
+        <h1 class="u-m-0">Đồng bộ MITACOSQL → PostgreSQL 18</h1>
+        <span class="lich-status-pill is-pub">Chỉ đọc 100%</span>
+      </div>
       <p class="muted u-mt-4 u-mb-0">
-        Chỉ đọc 100% từ MITACOSQL (<code>SELECT/WITH</code>). Tác vụ đồng bộ chạy ở dịch vụ nền LAN riêng biệt, không chạy trong web server.
+        Tự động kiểm tra dấu vân tay, đối chiếu 45 ngày gần nhất, và kéo dữ liệu mới bằng <code>SELECT / WITH</code> an toàn.
       </p>
     </div>
     {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
     <form method="post" action="/api/sync/request" class="u-m-0">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="reason" value="MANUAL_UI">
-      <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>
+      <button type="submit" class="btn btn-primary sync-cta-btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>
         ↻ Kiểm tra &amp; Đồng bộ ngay
       </button>
     </form>
     {% endif %}
   </div>
   {% if msg %}
-    <div class="banner banner-info u-mt-12">{{ msg }}</div>
+    <div class="banner banner-info u-mt-12 sync-msg-banner">✓ {{ msg }}</div>
   {% endif %}
   {% if not writes_enabled %}
     <p class="muted u-mt-8 u-mb-0">
