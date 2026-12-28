@@ -1,0 +1,455 @@
+/* PMK Foods — Unified World-Class Grid Enhancement (CSP-safe)
+ * Automatically adds to every standard data <table> (and HTMX-swapped partials):
+ *   - Single-row sticky header (border-collapse: separate)
+ *   - Smart client-side sort (number, date, Vietnamese text) with ↑/↓/⇅
+ *   - Compact ▾ filter button per header -> viewport-clamped position:fixed
+ *     Excel-style multi-select distinct value popup with auto-focus search
+ * Opt out with data-grid="off" or data-grid="server" (e.g., Prelim Review).
+ */
+(function () {
+  "use strict";
+
+  var SKIP_CLASSES = ["lich-matrix", "treegrid", "nested-grid", "matrix-table"];
+  var POP_ID = "hr-grid-active-pop";
+  var activeState = null; // { table, colIdx, btn, panel }
+
+  function normText(s) {
+    return (s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .trim();
+  }
+
+  function cellText(tr, colIdx) {
+    var cell = tr.children[colIdx];
+    if (!cell) return "";
+    return (cell.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  function shouldSkip(table) {
+    if (!table || table.getAttribute("data-hr-grid-init") === "1") return true;
+    var mode = (table.getAttribute("data-grid") || "").toLowerCase();
+    if (mode === "off" || mode === "server") return true;
+    for (var i = 0; i < SKIP_CLASSES.length; i++) {
+      if (table.classList.contains(SKIP_CLASSES[i])) return true;
+    }
+    var thead = table.querySelector("thead");
+    var tbody = table.querySelector("tbody");
+    if (!thead || !tbody) return true;
+    var headRows = thead.querySelectorAll("tr");
+    if (headRows.length !== 1) return true;
+    var dataRows = Array.from(tbody.querySelectorAll("tr")).filter(function (r) {
+      return r.children.length > 1;
+    });
+    if (dataRows.length < 2) return true;
+    return false;
+  }
+
+  function parseComparable(raw) {
+    var s = (raw || "").trim();
+    if (!s || s === "—" || s === "-") return { t: 3, v: "" };
+    // ISO date YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      var ts = Date.parse(s.slice(0, 10));
+      if (!isNaN(ts)) return { t: 1, v: ts };
+    }
+    // VN date DD/MM or DD/MM/YYYY
+    var dm = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/.exec(s);
+    if (dm) {
+      var yr = dm[3] ? parseInt(dm[3], 10) : 2026;
+      return { t: 1, v: new Date(yr, parseInt(dm[2], 10) - 1, parseInt(dm[1], 10)).getTime() };
+    }
+    // Numeric (strip trailing 'p', '%', '+', commas)
+    var numStr = s.replace(/[+%,\s]/g, "").replace(/p$/i, "");
+    if (/^-?\d+(?:\.\d+)?$/.test(numStr)) {
+      return { t: 0, v: parseFloat(numStr) };
+    }
+    return { t: 2, v: normText(s) };
+  }
+
+  function closePopup() {
+    var old = document.getElementById(POP_ID);
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    activeState = null;
+  }
+
+  function getTableState(table) {
+    if (!table._hrGrid) {
+      table._hrGrid = {
+        sortCol: -1,
+        sortDir: "asc",
+        filters: {} // colIdx -> Set<string> ("__EMPTY__" allowed)
+      };
+    }
+    return table._hrGrid;
+  }
+
+  function applyFiltersAndSort(table) {
+    var st = getTableState(table);
+    var tbody = table.querySelector("tbody");
+    if (!tbody) return;
+    var rows = Array.from(tbody.querySelectorAll("tr")).filter(function (r) {
+      return !r.classList.contains("hr-grid-empty-row");
+    });
+
+    // Sort
+    if (st.sortCol >= 0) {
+      var col = st.sortCol;
+      var mult = st.sortDir === "desc" ? -1 : 1;
+      rows.sort(function (a, b) {
+        var ca = parseComparable(cellText(a, col));
+        var cb = parseComparable(cellText(b, col));
+        if (ca.t !== cb.t) return (ca.t - cb.t) * mult;
+        if (ca.v < cb.v) return -1 * mult;
+        if (ca.v > cb.v) return 1 * mult;
+        return 0;
+      });
+      rows.forEach(function (r) { tbody.appendChild(r); });
+    }
+
+    // Filter
+    var filterKeys = Object.keys(st.filters);
+    var visibleCount = 0;
+    rows.forEach(function (r) {
+      if (r.children.length <= 1) return;
+      var show = true;
+      for (var i = 0; i < filterKeys.length; i++) {
+        var ck = parseInt(filterKeys[i], 10);
+        var wanted = st.filters[ck];
+        if (!wanted || wanted.size === 0) continue;
+        var val = cellText(r, ck);
+        var empty = !val || val === "—";
+        if (empty) {
+          if (!wanted.has("__EMPTY__")) { show = false; break; }
+        } else if (!wanted.has(val)) {
+          show = false; break;
+        }
+      }
+      r.hidden = !show;
+      if (show) visibleCount += 1;
+    });
+
+    // Empty state row
+    var emptyRow = tbody.querySelector(".hr-grid-empty-row");
+    if (visibleCount === 0) {
+      if (!emptyRow) {
+        var thCount = table.querySelectorAll("thead tr th").length || 1;
+        emptyRow = document.createElement("tr");
+        emptyRow.className = "hr-grid-empty-row";
+        var td = document.createElement("td");
+        td.colSpan = thCount;
+        td.className = "muted lich-empty-row";
+        td.textContent = "Không có dòng nào khớp bộ lọc cột.";
+        emptyRow.appendChild(td);
+        tbody.appendChild(emptyRow);
+      }
+    } else if (emptyRow && emptyRow.parentNode) {
+      emptyRow.parentNode.removeChild(emptyRow);
+    }
+
+    // Sync header indicator badges
+    var ths = table.querySelectorAll("thead tr th");
+    for (var j = 0; j < ths.length; j++) {
+      var arrow = ths[j].querySelector(".hr-grid-sort-arrow");
+      if (arrow) {
+        if (st.sortCol === j) {
+          arrow.textContent = st.sortDir === "asc" ? "↑" : "↓";
+          arrow.classList.add("is-active");
+        } else {
+          arrow.textContent = "⇅";
+          arrow.classList.remove("is-active");
+        }
+      }
+      var fbtn = ths[j].querySelector(".hr-grid-cf-btn");
+      if (fbtn) {
+        var hasF = st.filters[j] && st.filters[j].size > 0;
+        fbtn.classList.toggle("is-filtered", Boolean(hasF));
+      }
+    }
+  }
+
+  function openFilterPopup(table, colIdx, labelText, btn) {
+    if (activeState && activeState.table === table && activeState.colIdx === colIdx) {
+      closePopup();
+      return;
+    }
+    closePopup();
+    var st = getTableState(table);
+    var existing = st.filters[colIdx] ? new Set(st.filters[colIdx]) : new Set();
+
+    // Gather distinct values from all rows in tbody
+    var tbody = table.querySelector("tbody");
+    var valSet = new Set();
+    var hasEmpty = false;
+    Array.from(tbody.querySelectorAll("tr")).forEach(function (r) {
+      if (r.classList.contains("hr-grid-empty-row") || r.children.length <= 1) return;
+      var v = cellText(r, colIdx);
+      if (!v || v === "—") {
+        hasEmpty = true;
+      } else {
+        valSet.add(v);
+      }
+    });
+    var distinctVals = Array.from(valSet).sort(function (a, b) {
+      return a.localeCompare(b, "vi");
+    });
+
+    var panel = document.createElement("div");
+    panel.id = POP_ID;
+    panel.className = "pr-cf-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Lọc " + labelText);
+
+    // Header
+    var head = document.createElement("div");
+    head.className = "pr-cf-head";
+    var title = document.createElement("span");
+    title.className = "pr-cf-title";
+    title.textContent = "Lọc: " + labelText;
+    var xBtn = document.createElement("button");
+    xBtn.type = "button";
+    xBtn.className = "pr-cf-close";
+    xBtn.setAttribute("aria-label", "Đóng");
+    xBtn.textContent = "✕";
+    xBtn.addEventListener("click", closePopup);
+    head.appendChild(title);
+    head.appendChild(xBtn);
+    panel.appendChild(head);
+
+    // Search box
+    var search = document.createElement("input");
+    search.type = "search";
+    search.className = "pr-cf-search";
+    search.placeholder = "🔍 Tìm nhanh giá trị…";
+    search.autocomplete = "off";
+    panel.appendChild(search);
+
+    // Quick row + count badge
+    var quick = document.createElement("div");
+    quick.className = "pr-cf-quick";
+    var selAllBtn = document.createElement("button");
+    selAllBtn.type = "button";
+    selAllBtn.className = "pr-link-btn";
+    selAllBtn.textContent = "Chọn tất cả (đang hiện)";
+    var dot = document.createElement("span");
+    dot.className = "muted";
+    dot.textContent = "·";
+    var selNoneBtn = document.createElement("button");
+    selNoneBtn.type = "button";
+    selNoneBtn.className = "pr-link-btn";
+    selNoneBtn.textContent = "Bỏ chọn";
+    var countBadge = document.createElement("span");
+    countBadge.className = "pr-cf-count";
+    quick.appendChild(selAllBtn);
+    quick.appendChild(dot);
+    quick.appendChild(selNoneBtn);
+    quick.appendChild(countBadge);
+    panel.appendChild(quick);
+
+    // Scrollable checkbox list
+    var list = document.createElement("div");
+    list.className = "pr-cf-list";
+
+    function addOption(val, display, isItalic) {
+      var lbl = document.createElement("label");
+      lbl.className = "pr-cf-opt";
+      lbl.setAttribute("data-cf-text", display);
+      var chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.className = "pr-cf-chk";
+      chk.value = val;
+      chk.checked = existing.has(val);
+      chk.addEventListener("change", syncCount);
+      var sp = document.createElement("span");
+      if (isItalic) {
+        var em = document.createElement("em");
+        em.className = "muted";
+        em.textContent = display;
+        sp.appendChild(em);
+      } else {
+        sp.textContent = display;
+      }
+      lbl.appendChild(chk);
+      lbl.appendChild(sp);
+      list.appendChild(lbl);
+    }
+
+    if (hasEmpty) addOption("__EMPTY__", "(Trống)", true);
+    distinctVals.forEach(function (v) { addOption(v, v, false); });
+    panel.appendChild(list);
+
+    function syncCount() {
+      var n = 0;
+      list.querySelectorAll(".pr-cf-chk").forEach(function (c) { if (c.checked) n += 1; });
+      countBadge.textContent = n + " đã chọn";
+    }
+    syncCount();
+
+    search.addEventListener("input", function () {
+      var q = normText(search.value);
+      list.querySelectorAll(".pr-cf-opt").forEach(function (opt) {
+        var hay = normText(opt.getAttribute("data-cf-text"));
+        opt.hidden = Boolean(q) && hay.indexOf(q) === -1;
+      });
+    });
+
+    selAllBtn.addEventListener("click", function () {
+      list.querySelectorAll(".pr-cf-opt").forEach(function (opt) {
+        var chk = opt.querySelector(".pr-cf-chk");
+        if (chk && !opt.hidden) chk.checked = true;
+      });
+      syncCount();
+    });
+    selNoneBtn.addEventListener("click", function () {
+      list.querySelectorAll(".pr-cf-chk").forEach(function (chk) { chk.checked = false; });
+      syncCount();
+    });
+
+    // Footer actions
+    var actions = document.createElement("div");
+    actions.className = "pr-cf-actions";
+    var clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "btn pr-btn-xs";
+    clearBtn.textContent = "Xoá lọc cột";
+    clearBtn.addEventListener("click", function () {
+      delete st.filters[colIdx];
+      applyFiltersAndSort(table);
+      closePopup();
+    });
+    var applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-primary pr-btn-xs";
+    applyBtn.textContent = "✓ Áp dụng";
+    applyBtn.addEventListener("click", function () {
+      var chosen = new Set();
+      list.querySelectorAll(".pr-cf-chk").forEach(function (c) {
+        if (c.checked) chosen.add(c.value);
+      });
+      if (chosen.size > 0) {
+        st.filters[colIdx] = chosen;
+      } else {
+        delete st.filters[colIdx];
+      }
+      applyFiltersAndSort(table);
+      closePopup();
+    });
+    actions.appendChild(clearBtn);
+    actions.appendChild(applyBtn);
+    panel.appendChild(actions);
+
+    document.body.appendChild(panel);
+    activeState = { table: table, colIdx: colIdx, btn: btn, panel: panel };
+    positionPopup(btn, panel);
+    setTimeout(function () { search.focus(); }, 0);
+  }
+
+  function positionPopup(btn, panel) {
+    var rect = btn.getBoundingClientRect();
+    var pw = Math.min(290, window.innerWidth - 16);
+    panel.style.width = pw + "px";
+    var ph = panel.offsetHeight || 330;
+    var left = rect.left;
+    if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+    if (left < 8) left = 8;
+    var top = rect.bottom + 6;
+    if (top + ph > window.innerHeight - 8) {
+      var above = rect.top - ph - 6;
+      top = above >= 8 ? above : Math.max(8, window.innerHeight - ph - 8);
+    }
+    panel.style.left = Math.round(left) + "px";
+    panel.style.top = Math.round(top) + "px";
+  }
+
+  function enhanceTable(table) {
+    if (shouldSkip(table)) return;
+    table.setAttribute("data-hr-grid-init", "1");
+    table.classList.add("hr-grid-table");
+
+    var ths = table.querySelectorAll("thead tr th");
+    ths.forEach(function (th, colIdx) {
+      if (th.querySelector("input[type='checkbox']") && !th.textContent.trim()) return;
+      var labelText = (th.textContent || "").replace(/\s+/g, " ").trim();
+      if (!labelText) return;
+      // Skip action columns with no filterable data
+      if (/^(thao tác|hành động|quyết định)/i.test(labelText)) return;
+
+      var hasExistingLink = Boolean(th.querySelector("a, button"));
+      var wrap = document.createElement("div");
+      wrap.className = "hr-grid-th-inner";
+
+      if (hasExistingLink) {
+        while (th.firstChild) wrap.appendChild(th.firstChild);
+      } else {
+        var sortBtn = document.createElement("button");
+        sortBtn.type = "button";
+        sortBtn.className = "hr-grid-sort-btn";
+        sortBtn.title = "Sắp xếp theo " + labelText;
+        var spanTxt = document.createElement("span");
+        spanTxt.textContent = labelText;
+        var arrow = document.createElement("span");
+        arrow.className = "hr-grid-sort-arrow";
+        arrow.textContent = "⇅";
+        sortBtn.appendChild(spanTxt);
+        sortBtn.appendChild(arrow);
+        sortBtn.addEventListener("click", function () {
+          var st = getTableState(table);
+          if (st.sortCol === colIdx) {
+            st.sortDir = st.sortDir === "asc" ? "desc" : "asc";
+          } else {
+            st.sortCol = colIdx;
+            st.sortDir = "asc";
+          }
+          applyFiltersAndSort(table);
+        });
+        while (th.firstChild) th.removeChild(th.firstChild);
+        wrap.appendChild(sortBtn);
+      }
+
+      var fbtn = document.createElement("button");
+      fbtn.type = "button";
+      fbtn.className = "hr-grid-cf-btn";
+      fbtn.title = "Lọc cột " + labelText;
+      fbtn.setAttribute("aria-label", "Lọc cột " + labelText);
+      fbtn.textContent = "▾";
+      fbtn.addEventListener("click", function (evt) {
+        evt.stopPropagation();
+        openFilterPopup(table, colIdx, labelText, fbtn);
+      });
+      wrap.appendChild(fbtn);
+      th.appendChild(wrap);
+    });
+  }
+
+  function enhanceAll(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll("table").forEach(enhanceTable);
+  }
+
+  document.addEventListener("click", function (evt) {
+    if (!activeState) return;
+    if (!activeState.panel.contains(evt.target) && !activeState.btn.contains(evt.target)) {
+      closePopup();
+    }
+  });
+  document.addEventListener("keydown", function (evt) {
+    if (evt.key === "Escape" && activeState) closePopup();
+  });
+  window.addEventListener("resize", function () {
+    if (activeState) positionPopup(activeState.btn, activeState.panel);
+  });
+  window.addEventListener("scroll", function () {
+    if (activeState) positionPopup(activeState.btn, activeState.panel);
+  }, true);
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { enhanceAll(document); });
+  } else {
+    enhanceAll(document);
+  }
+  document.addEventListener("htmx:afterSwap", function (evt) {
+    enhanceAll(evt.detail && evt.detail.elt ? evt.detail.elt : document);
+  });
+})();

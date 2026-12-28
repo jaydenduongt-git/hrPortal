@@ -3307,6 +3307,85 @@ body.page-wide .container {
   padding-top: 4px;
   border-top: 1px solid #e2e8f0;
 }
+
+/* Unified PMK World-Class Grid (.hr-grid-table) applied automatically across all data grids */
+.hr-grid-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.hr-grid-table thead tr th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #f1f5f9;
+  border-bottom: 1.5px solid #cbd5e1;
+  border-right: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+.hr-grid-table tbody tr td {
+  border-bottom: 1px solid #e2e8f0;
+  border-right: 1px solid #f1f5f9;
+}
+.hr-grid-table tbody tr:hover td {
+  background: #f8fafc;
+}
+.hr-grid-th-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.hr-grid-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  text-align: left;
+}
+.hr-grid-sort-btn:hover {
+  color: #0f766e;
+}
+.hr-grid-sort-arrow {
+  font-size: 10px;
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+.hr-grid-sort-arrow.is-active {
+  color: #0f766e;
+  opacity: 1;
+}
+.hr-grid-cf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.hr-grid-cf-btn:hover {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+.hr-grid-cf-btn.is-filtered {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
 .pr-clear-cf {
   display: inline-flex;
   align-items: center;

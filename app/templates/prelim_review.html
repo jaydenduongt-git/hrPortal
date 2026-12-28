@@ -154,7 +154,7 @@
     {% endif %}
   </form>
   <div class="table-wrap pr-nowrap-wrap{% if is_wide_cols %} is-wide-cols{% endif %}">
-    <table class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
+    <table data-grid="server" class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
         <tr class="pr-head-row">
           <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
