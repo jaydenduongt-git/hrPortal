@@ -67,6 +67,9 @@ from app.db import (
     approve_attendance_decision,
     bulk_approve_attendance_decisions,
     fetch_pending_decision_ids,
+    PRELIM_COLUMNS,
+    DEFAULT_PRELIM_COL_KEYS,
+    parse_prelim_columns,
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
@@ -2824,6 +2827,10 @@ def create_app() -> FastAPI:
             date_to=d1,
             query=q,
         )
+        selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
+        selected_col_keys = [c["key"] for c in selected_columns]
+        is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
+        cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="prelim_review.html",
@@ -2833,6 +2840,10 @@ def create_app() -> FastAPI:
                 "active_nav": "prelim_review",
                 "page_title": "Sơ duyệt Chấm công (Prelim Review)",
                 "review": review,
+                "all_columns": PRELIM_COLUMNS,
+                "selected_columns": selected_columns,
+                "selected_col_keys": set(selected_col_keys),
+                "cols_csv": cols_csv,
                 "msg": msg,
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),

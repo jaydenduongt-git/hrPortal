@@ -3335,6 +3335,62 @@ def generate_weeks_from_anchor(
         return [dict(r) for r in rows]
 
 
+PRELIM_COLUMNS: tuple[dict[str, Any], ...] = (
+    {"key": "employeeCode", "label": "Mã Nhân Viên", "default": False},
+    {"key": "displayName", "label": "Tên Nhân Viên", "default": False},
+    {"key": "employeeNickName", "label": "Tên Thường Gọi", "default": True},
+    {"key": "attendanceDate", "label": "Ngày Làm Việc", "default": True},
+    {"key": "branchCode", "label": "Chi Nhánh Mặc Định", "default": True},
+    {"key": "deptName", "label": "Phòng Ban", "default": False},
+    {"key": "workBranchCode", "label": "Chi Nhánh làm việc", "default": False},
+    {"key": "branchWarning", "label": "Cảnh Báo Chi Nhánh", "default": False},
+    {"key": "shiftCode", "label": "Ca Làm Việc", "default": True},
+    {"key": "positionCode", "label": "Vị Trí Làm Việc", "default": False},
+    {"key": "startLocal", "label": "Giờ Bắt Đầu Vào", "default": False},
+    {"key": "endLocal", "label": "Giờ Kết Thúc Ca", "default": False},
+    {"key": "punch1", "label": "Chấm Lần 1", "default": True},
+    {"key": "punch2", "label": "Chấm Lần 2", "default": True},
+    {"key": "punch3", "label": "Chấm Lần 3", "default": True},
+    {"key": "punch4", "label": "Chấm Lần 4", "default": True},
+    {"key": "lateInMin", "label": "Số Phút Vào Trễ", "default": False},
+    {"key": "earlyOutMin", "label": "Số Phút Ra Sớm", "default": False},
+    {"key": "lateOutMin", "label": "Số Phút Ra Trễ", "default": False},
+    {"key": "punchStatusFlag", "label": "Trạng Thái Chấm Công", "default": True},
+    {"key": "deviceEmployeeCode", "label": "deviceEmployeeCode", "default": False},
+    {"key": "shiftLabel", "label": "Tên Ca Làm Việc", "default": False},
+    {"key": "weekDayLabel", "label": "Thứ", "default": False},
+    {"key": "shiftCountDay", "label": "Số Ca Làm Việc", "default": False},
+    {"key": "totalWorkingMin", "label": "Tổng Phút Làm", "default": True},
+    {"key": "nightMin", "label": "Tổng Phút Ca Đêm", "default": False},
+    {"key": "dayMin", "label": "Tổng Phút Ca Ngày", "default": False},
+    {"key": "otMin", "label": "Tổng Phút OT", "default": False},
+    {"key": "totalManDay", "label": "Công", "default": False},
+    {"key": "exceptionReview", "label": "Exception Review", "default": False},
+    {"key": "scheduleStatus", "label": "Trạng Thái Lịch Làm Việc", "default": False},
+    {"key": "extraShiftFlag", "label": "Ca Phát Sinh", "default": False},
+)
+_PRELIM_COL_KEYS: frozenset[str] = frozenset(c["key"] for c in PRELIM_COLUMNS)
+DEFAULT_PRELIM_COL_KEYS: tuple[str, ...] = tuple(c["key"] for c in PRELIM_COLUMNS if c["default"])
+
+
+def parse_prelim_columns(raw_values: list[str] | str | None) -> list[dict[str, Any]]:
+    """Return validated PRELIM_COLUMNS entries in canonical sheet order."""
+    tokens: set[str] = set()
+    if isinstance(raw_values, str):
+        parts = raw_values.split(",")
+    elif raw_values:
+        parts = [p for item in raw_values for p in str(item).split(",")]
+    else:
+        parts = []
+    for part in parts:
+        k = part.strip()
+        if k in _PRELIM_COL_KEYS:
+            tokens.add(k)
+    if not tokens:
+        tokens = set(DEFAULT_PRELIM_COL_KEYS)
+    return [c for c in PRELIM_COLUMNS if c["key"] in tokens]
+
+
 def fetch_prelim_review(
     engine: Engine,
     *,

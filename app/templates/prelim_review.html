@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 {% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
+{% set cols_qs = ('&cols=' ~ (cols_csv | urlencode)) if cols_csv else '' %}
+{% set is_wide_cols = (selected_columns | length) > 12 %}
 <div class="lich-rules-header pr-head-compact">
   <div>
     <h1>Sơ duyệt Chấm công (Prelim Review)</h1>
@@ -17,24 +19,25 @@
 
 <section class="card pr-toolbar">
   <nav class="lich-seg" aria-label="Chọn bộ phận">
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total }})</a>
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total }})</a>
   </nav>
 
   <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
-    <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
-    <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
   </nav>
 
   <form method="get" action="/duyet-cong/so-bo" class="pr-filter-form">
     <input type="hidden" name="tab" value="{{ review.tab }}">
     <input type="hidden" name="group" value="{{ review.group }}">
+    {% if cols_csv %}<input type="hidden" name="cols" value="{{ cols_csv }}">{% endif %}
     <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
       <option value="">Tất cả CN</option>
       {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
@@ -46,6 +49,43 @@
     <input type="search" name="q" value="{{ review.query }}" placeholder="Mã NV / Tên / Ca / Cờ..." class="pr-search" aria-label="Tìm nhân viên">
     <button type="submit" class="btn lich-ctl-btn">Lọc</button>
   </form>
+
+  <details class="pr-col-picker">
+    <summary class="btn lich-ctl-btn">⚙ Cột ({{ selected_columns | length }}/{{ all_columns | length }})</summary>
+    <form method="get" action="/duyet-cong/so-bo" class="pr-col-picker-panel">
+      <input type="hidden" name="tab" value="{{ review.tab }}">
+      <input type="hidden" name="group" value="{{ review.group }}">
+      {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+      {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
+      {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+      {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
+      <div class="pr-col-picker-head">
+        <strong>Chọn cột hiển thị (32 cột)</strong>
+        <div class="pr-col-picker-quick">
+          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="default">Mặc định</button>
+          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="all">Tất cả 32</button>
+          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="none">Bỏ chọn</button>
+        </div>
+      </div>
+      <div class="pr-col-picker-grid">
+        {% for col in all_columns %}
+          <label class="pr-col-picker-item">
+            <input type="checkbox"
+                   class="pr-col-chk-input"
+                   name="cols"
+                   value="{{ col.key }}"
+                   data-default="{{ '1' if col.default else '0' }}"
+                   {% if col.key in selected_col_keys %} checked{% endif %}>
+            <span>{{ col.label }}</span>
+          </label>
+        {% endfor %}
+      </div>
+      <div class="pr-col-picker-foot">
+        <span class="muted pr-sub">Gợi ý: ≤ 12 cột để vừa màn hình không cần cuộn ngang.</span>
+        <button type="submit" class="btn btn-primary pr-btn-xs">Áp dụng</button>
+      </div>
+    </form>
+  </details>
 
   <div class="pr-kpi-strip">
     <span class="lich-status-pill is-pub">Đạt: {{ review.counts.good }}</span>
@@ -70,18 +110,14 @@
 </section>
 
 <section class="card pr-table-card">
-  <div class="table-wrap pr-nowrap-wrap">
-    <table class="data-table pr-table pr-table-fixed">
+  <div class="table-wrap pr-nowrap-wrap{% if is_wide_cols %} is-wide-cols{% endif %}">
+    <table class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
         <tr>
           <th class="pr-col-chk">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
-          <th class="pr-col-date">Ngày ↓</th>
-          <th class="pr-col-cn">CN ↑</th>
-          <th class="pr-col-emp">Nhân viên ↑</th>
-          <th class="pr-col-shift">Ca / Giờ</th>
-          <th class="pr-col-punch">Chấm 1–4</th>
-          <th class="pr-col-min">Phút</th>
-          <th class="pr-col-flag">Cờ BRD</th>
+          {% for col in selected_columns %}
+            <th class="pr-dyn-col pr-col-{{ col.key }}">{{ col.label }}</th>
+          {% endfor %}
           <th class="pr-col-act">Quyết định HR (Lưu → Duyệt)</th>
         </tr>
       </thead>
@@ -93,38 +129,43 @@
               <input type="checkbox" name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form" class="pr-bulk-chk" aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
             {% endif %}
           </td>
-          <td><strong>{{ r.attendanceDate.strftime('%d/%m') }}</strong></td>
-          <td><code>{{ r.branchCode }}</code></td>
-          <td>
-            <div class="pr-emp-name">{{ r.employeeNickName }}</div>
-            <div class="muted pr-sub"><code>{{ r.employeeCode }}</code></div>
-          </td>
-          <td>
-            <code class="pr-code-sm">{{ r.shiftCode }}</code>
-            {% if r.startLocal and r.endLocal %}
-              <div class="muted pr-sub">{{ r.startLocal | string | truncate(5, True, '') }}–{{ r.endLocal | string | truncate(5, True, '') }}</div>
-            {% endif %}
-          </td>
-          <td class="pr-punches">
-            {% set ps = [r.punch1, r.punch2, r.punch3, r.punch4] | select | list %}
-            {{ ps | join(' ') if ps else '—' }}
-          </td>
-          <td>
-            <strong>{{ r.totalWorkingMin }}p</strong>
-            {% if r.otMin > 0 %}<div class="pr-ot">+{{ r.otMin }} OT</div>{% endif %}
-          </td>
-          <td>
-            <span class="lich-status-pill pr-pill-sm{% if r.punchStatusFlag in ('Paired Punches', '4 Punches', 'OK', 'Valid') %} is-pub{% elif r.punchStatusFlag == 'No Name on Calendar' %} is-lock{% else %} is-draft{% endif %}">
-              {{ r.punchStatusFlag or 'OK' }}
-            </span>
-            {% if r.decisionStatus != 'UNREVIEWED' %}
-              <div class="pr-sub">
-                <span class="lich-status-pill pr-pill-sm{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% else %} is-lock{% endif %}">
-                  {{ r.decisionStatus }}
-                </span>
-              </div>
-            {% endif %}
-          </td>
+          {% for col in selected_columns %}
+            {% set val = r.get(col.key) %}
+            <td class="pr-dyn-td pr-col-{{ col.key }}">
+              {% if col.key == 'attendanceDate' %}
+                <strong>{{ val.strftime('%d/%m') if val else '—' }}</strong>
+              {% elif col.key in ('branchCode', 'workBranchCode', 'employeeCode', 'deviceEmployeeCode', 'positionCode') %}
+                <code class="pr-code-sm">{{ val if val is not none and val != '' else '—' }}</code>
+              {% elif col.key == 'shiftCode' %}
+                <code class="pr-code-sm">{{ val or '—' }}</code>
+              {% elif col.key in ('startLocal', 'endLocal') %}
+                {{ val | string | truncate(5, True, '') if val else '—' }}
+              {% elif col.key in ('punch1', 'punch2', 'punch3', 'punch4') %}
+                <span class="pr-punches">{{ val or '—' }}</span>
+              {% elif col.key == 'employeeNickName' %}
+                <div class="pr-emp-name">{{ val or '—' }}</div>
+              {% elif col.key in ('totalWorkingMin', 'nightMin', 'dayMin', 'otMin', 'lateInMin', 'earlyOutMin', 'lateOutMin') %}
+                {% if val is none %}—{% elif col.key == 'otMin' and val > 0 %}<span class="pr-ot">+{{ val }}p</span>{% elif col.key in ('lateInMin', 'earlyOutMin') and val > 0 %}<span class="pr-warn-num">{{ val }}p</span>{% else %}{{ val }}p{% endif %}
+              {% elif col.key == 'branchWarning' %}
+                {% if val %}<span class="lich-status-pill pr-pill-sm is-draft">{{ val }}</span>{% else %}—{% endif %}
+              {% elif col.key == 'punchStatusFlag' %}
+                <span class="lich-status-pill pr-pill-sm{% if val in ('Paired Punches', '4 Punches', 'OK', 'Valid') %} is-pub{% elif val == 'No Name on Calendar' %} is-lock{% else %} is-draft{% endif %}">{{ val or 'OK' }}</span>
+                {% if r.decisionStatus != 'UNREVIEWED' %}
+                  <div class="pr-sub">
+                    <span class="lich-status-pill pr-pill-sm{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% else %} is-lock{% endif %}">{{ r.decisionStatus }}</span>
+                  </div>
+                {% endif %}
+              {% elif col.key == 'scheduleStatus' %}
+                <span class="lich-status-pill pr-pill-sm{% if val == 'Approved' %} is-pub{% elif val == 'Unscheduled' %} is-lock{% else %} is-pending{% endif %}">{{ val or '—' }}</span>
+              {% elif col.key == 'extraShiftFlag' %}
+                {% if val %}<span class="lich-status-pill pr-pill-sm is-draft">PS</span>{% else %}—{% endif %}
+              {% elif col.key == 'exceptionReview' %}
+                {% if val == 1 %}<span class="lich-status-pill pr-pill-sm is-draft">1</span>{% else %}0{% endif %}
+              {% else %}
+                {{ val if val is not none and val != '' else '—' }}
+              {% endif %}
+            </td>
+          {% endfor %}
           <td>
             {% if can_write %}
               <div class="pr-action-cell">
@@ -147,7 +188,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
                     <input type="hidden" name="action" value="APPROVE">
-                    <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}">
+                    <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}{{ cols_qs }}">
                     <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
                   </form>
                 {% endif %}
@@ -158,7 +199,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="muted lich-empty-row">🎉 Không còn dòng nào cần xử lý.</td></tr>
+        <tr><td colspan="{{ (selected_columns | length) + 2 }}" class="muted lich-empty-row">🎉 Không còn dòng nào cần xử lý.</td></tr>
         {% endfor %}
       </tbody>
     </table>

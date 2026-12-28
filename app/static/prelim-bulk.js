@@ -1,4 +1,4 @@
-/* CSP-safe Select All & live selected count for Prelim Review bulk approval */
+/* CSP-safe Select All, bulk count & column picker helpers for Prelim Review */
 (function () {
   "use strict";
 
@@ -31,6 +31,22 @@
     }
     if (el.classList && el.classList.contains("pr-bulk-chk")) {
       updateCount();
+    }
+  });
+
+  document.addEventListener("click", function (evt) {
+    var btn = evt.target.closest("[data-pr-cols-action]");
+    if (!btn) return;
+    var action = btn.getAttribute("data-pr-cols-action");
+    var boxes = document.querySelectorAll(".pr-col-chk-input");
+    if (action === "all") {
+      boxes.forEach(function (b) { b.checked = true; });
+    } else if (action === "none") {
+      boxes.forEach(function (b) { b.checked = false; });
+    } else if (action === "default") {
+      boxes.forEach(function (b) {
+        b.checked = b.getAttribute("data-default") === "1";
+      });
     }
   });
 })();

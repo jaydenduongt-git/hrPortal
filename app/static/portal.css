@@ -2861,3 +2861,93 @@ body.page-wide .container {
   line-height: 1.25;
   font-size: 10.5px;
 }
+
+/* Column picker dropdown (CSP-safe native <details>) */
+.pr-col-picker {
+  position: relative;
+  display: inline-block;
+}
+.pr-col-picker > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.pr-col-picker > summary::-webkit-details-marker {
+  display: none;
+}
+.pr-col-picker-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  width: min(640px, 92vw);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+  padding: 10px 12px;
+}
+.pr-col-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12.5px;
+}
+.pr-col-picker-quick {
+  display: inline-flex;
+  gap: 4px;
+}
+.pr-col-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 10px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.pr-col-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pr-col-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+}
+.pr-nowrap-wrap.is-wide-cols {
+  overflow-x: auto;
+}
+.pr-table-wide {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+.pr-table-wide th,
+.pr-table-wide td {
+  white-space: nowrap;
+  padding: 4px 7px;
+}
+.pr-warn-num {
+  color: #b45309;
+  font-weight: 700;
+}
+.pr-col-attendanceDate { width: 52px; }
+.pr-col-branchCode, .pr-col-workBranchCode { width: 46px; }
+.pr-col-punch1, .pr-col-punch2, .pr-col-punch3, .pr-col-punch4 { width: 48px; }
+.pr-col-totalWorkingMin { width: 58px; }
+.pr-col-shiftCode { width: 112px; }
+.pr-col-employeeNickName { width: 114px; }
+.pr-col-punchStatusFlag { width: 128px; }

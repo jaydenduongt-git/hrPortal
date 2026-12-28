@@ -398,6 +398,23 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_prelim_column_picker_allowlist(self) -> None:
+        from app.db import DEFAULT_PRELIM_COL_KEYS, PRELIM_COLUMNS, parse_prelim_columns
+
+        self.assertEqual(len(PRELIM_COLUMNS), 32)
+        # Empty / invalid input falls back to defaults
+        self.assertEqual(
+            tuple(c["key"] for c in parse_prelim_columns("")),
+            DEFAULT_PRELIM_COL_KEYS,
+        )
+        self.assertEqual(
+            tuple(c["key"] for c in parse_prelim_columns("DROP TABLE x; --,invalidCol")),
+            DEFAULT_PRELIM_COL_KEYS,
+        )
+        # Mixed CSV + repeated query params keep canonical sheet order and drop unknown keys
+        picked = parse_prelim_columns(["lateInMin,badCol", "employeeCode", "deptName"])
+        self.assertEqual([c["key"] for c in picked], ["employeeCode", "deptName", "lateInMin"])
+
 
 if __name__ == "__main__":
     unittest.main()
