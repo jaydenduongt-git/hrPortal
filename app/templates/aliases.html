@@ -38,51 +38,6 @@
 </section>
 {% endif %}
 
-<section class="card u-mb-16">
-  <h2>Hàng đợi cần xử lý (<code>UNKNOWN</code> / <code>AMBIGUOUS</code> / <code>CODE_CONFLICT</code>)</h2>
-  <div class="table-wrap">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Tên gốc</th>
-          <th>Key chuẩn hóa</th>
-          <th>Chi nhánh</th>
-          <th>Lý do</th>
-          <th>Trạng thái</th>
-          <th>Người xử lý / Gán mã NV</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for q in data.queue %}
-        <tr>
-          <td>#{{ q.queueId }}</td>
-          <td><strong>{{ q.aliasRaw }}</strong></td>
-          <td><code>{{ q.aliasKey }}</code></td>
-          <td>{{ q.branchCode or 'Toàn CT' }}</td>
-          <td><strong>{{ q.reasonCode }}</strong></td>
-          <td>{{ q.statusCode }}</td>
-          <td>
-            {% if q.statusCode == 'OPEN' and can_edit %}
-              <form method="post" action="/api/aliases/queue/{{ q.queueId }}/resolve" class="pr-inline-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <input type="text" name="employee_code" placeholder="PMK00001" class="alias-code-input" required>
-                <label class="pr-chk"><input type="checkbox" name="is_preferred" value="1"> ★</label>
-                <button type="submit" class="btn btn-primary pr-btn-xs">Gán mã NV</button>
-              </form>
-            {% else %}
-              {{ q.resolvedBy or '—' }}
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7" class="muted">✓ Không có alias nào bị trùng hoặc chưa rõ.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
 <section class="card">
   <div class="u-flex-between u-mb-8">
     <h2 class="u-m-0">Danh sách Alias (<code>hr."coreEmployeeAlias"</code>)</h2>
