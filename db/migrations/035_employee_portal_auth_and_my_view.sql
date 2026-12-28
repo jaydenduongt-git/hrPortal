@@ -23,7 +23,7 @@ SELECT
     p."deptName",
     p."attendanceDate",
     date_trunc('month', p."attendanceDate")::DATE AS "periodMonth",
-    p."dayOfWeek",
+    p."weekDayLabel" AS "dayOfWeek",
     p."shiftCode",
     p."shiftLabel",
     p."startLocal",
