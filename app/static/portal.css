@@ -3573,16 +3573,31 @@ body.page-wide .container {
 .alias-table th,
 .alias-table td {
   white-space: nowrap;
-  padding: 5px 8px;
-  font-size: 12px;
+  padding: 7px 11px;
+  font-size: 12.5px;
   vertical-align: middle;
+}
+.alias-card-top {
+  border-top: 3px solid #0f766e;
+  padding: 14px 16px;
+}
+.alias-code-col code,
+.alias-cn-col code {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.alias-name-col {
+  color: #334155;
+}
+.alias-nick-col strong {
+  color: #0f172a;
 }
 .alias-filter-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 
 /* World-class /sync observability dashboard */
