@@ -91,6 +91,9 @@ from app.db import (
     fetch_shift_template_options,
     is_schedule_day_locked,
     learn_employee_alias,
+    update_employee_alias,
+    retire_employee_alias,
+    resolve_alias_queue,
     search_schedule_employee_aliases,
     set_preferred_display_alias,
     toggle_schedule_day_lock,
@@ -2023,6 +2026,120 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             raise _map_pg_error(exc) from exc
         msg = f"Đã đặt ★ '{res['aliasRaw']}' làm tên hiển thị ưu tiên trên /lich."
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/aliases/{alias_id}/update")
+    async def api_update_alias(
+        alias_id: int,
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        eff_from_raw = form.get("effective_from", "").strip()
+        eff_to_raw = form.get("effective_to", "").strip()
+        try:
+            eff_from = datetime.date.fromisoformat(eff_from_raw) if eff_from_raw else None
+            eff_to = datetime.date.fromisoformat(eff_to_raw) if eff_to_raw else None
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày hiệu lực không hợp lệ.",
+            ) from exc
+        try:
+            res = update_employee_alias(
+                get_write_engine(),
+                alias_id=alias_id,
+                new_alias_raw=form.get("alias_raw", ""),
+                branch_code=form.get("branch_code", ""),
+                effective_from=eff_from,
+                effective_to=eff_to,
+                is_preferred=(form.get("is_preferred", "") == "1"),
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            action_vn = "Đã xoay SCD2 (giữ lịch sử cũ)" if res["actionTaken"] == "SCD2_ROTATED" else "Đã cập nhật"
+            msg = f"✓ {action_vn}: alias #{res['aliasId']} ('{res['aliasRaw']}')."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật alias: {orig_msg}"
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/aliases/{alias_id}/retire")
+    async def api_retire_alias(
+        alias_id: int,
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        end_raw = form.get("end_date", "").strip()
+        try:
+            end_dt = datetime.date.fromisoformat(end_raw) if end_raw else None
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày kết thúc không hợp lệ.",
+            ) from exc
+        try:
+            res = retire_employee_alias(
+                get_write_engine(),
+                alias_id=alias_id,
+                end_date=end_dt,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã ngừng hiệu lực alias #{res['aliasId']} tại ngày {res['effectiveTo']} (giữ nguyên lịch sử SCD2)."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể ngừng hiệu lực alias: {orig_msg}"
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/aliases/queue/{queue_id}/resolve")
+    async def api_resolve_alias_queue(
+        queue_id: int,
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        eff_raw = form.get("effective_from", "").strip()
+        try:
+            eff_from = datetime.date.fromisoformat(eff_raw) if eff_raw else None
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày hiệu lực không hợp lệ.",
+            ) from exc
+        try:
+            res = resolve_alias_queue(
+                get_write_engine(),
+                queue_id=queue_id,
+                employee_code=form.get("employee_code", ""),
+                effective_from=eff_from,
+                is_preferred=(form.get("is_preferred", "") == "1"),
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã xử lý hàng đợi #{res['queueId']} → alias #{res['aliasId']}."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể xử lý hàng đợi: {orig_msg}"
         return RedirectResponse(
             url=f"/aliases?{urlencode({'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,

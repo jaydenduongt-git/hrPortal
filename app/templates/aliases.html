@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
+{% set can_edit = (writes_enabled and user.role_code in ('FOUNDER', 'HR')) %}
 <section class="card u-mb-16">
-  <h1 class="u-m-0">Hộp thư Alias nhân sự (Tự học · Fail-closed)</h1>
+  <h1 class="u-m-0">Hộp thư Alias nhân sự (SCD2 · Chỉnh sửa an toàn)</h1>
   <p class="muted u-mt-4 u-mb-0">
-    Thay thế file Google Sheet cũ. Giữ nguyên dấu tiếng Việt (<code>Thu ≠ Thư</code>) và <strong>không tự cắt đuôi <code>TC</code></strong> để tránh gộp nhầm lương.
+    Đã đồng bộ từ Google Sheet (<code>gid=213127040</code>). Giữ nguyên dấu tiếng Việt (<code>Thu ≠ Thư</code>), <strong>không tự cắt đuôi <code>TC</code></strong>, và <strong>mọi chỉnh sửa đều giữ lịch sử SCD2</strong> (không xoá cứng).
   </p>
   {% if msg %}
     <div class="banner banner-info u-mt-12">{{ msg }}</div>
@@ -16,20 +17,24 @@
     <div class="kpi-val">{{ '⚠ ' ~ data.openCount if data.openCount > 0 else '✓ 0' }}</div>
   </div>
   <div class="card">
-    <div class="muted">Alias đã xác nhận</div>
+    <div class="muted">Tổng Alias trong PG</div>
     <div class="kpi-val">{{ data.aliases | length }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">★ Tên ưu tiên hiển thị</div>
+    <div class="kpi-val">{{ data.aliases | selectattr('isPreferredDisplay') | list | length }}</div>
   </div>
 </section>
 
 {% if user.role_code in ('FOUNDER', 'HR') %}
 <section class="card u-mb-16">
   <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
-  <form method="post" action="/api/aliases/learn" class="u-flex-wrap-end">
+  <form method="post" action="/api/aliases/learn" class="u-flex-wrap-end filter-bar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK00001" required></label>
     <label>Tên viết tắt / Alias<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
     <label>Hiệu lực từ<br><input type="date" name="effective_from" value="2026-12-01" required></label>
-    <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>Lưu &amp; Ghi nhớ</button>
+    <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>+ Lưu &amp; Ghi nhớ</button>
   </form>
 </section>
 {% endif %}
@@ -37,7 +42,7 @@
 <section class="card u-mb-16">
   <h2>Hàng đợi cần xử lý (<code>UNKNOWN</code> / <code>AMBIGUOUS</code> / <code>CODE_CONFLICT</code>)</h2>
   <div class="table-wrap">
-    <table>
+    <table class="data-table">
       <thead>
         <tr>
           <th>ID</th>
@@ -46,7 +51,7 @@
           <th>Chi nhánh</th>
           <th>Lý do</th>
           <th>Trạng thái</th>
-          <th>Người xử lý</th>
+          <th>Người xử lý / Gán mã NV</th>
         </tr>
       </thead>
       <tbody>
@@ -58,7 +63,18 @@
           <td>{{ q.branchCode or 'Toàn CT' }}</td>
           <td><strong>{{ q.reasonCode }}</strong></td>
           <td>{{ q.statusCode }}</td>
-          <td>{{ q.resolvedBy or '—' }}</td>
+          <td>
+            {% if q.statusCode == 'OPEN' and can_edit %}
+              <form method="post" action="/api/aliases/queue/{{ q.queueId }}/resolve" class="pr-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="text" name="employee_code" placeholder="PMK00001" class="alias-code-input" required>
+                <label class="pr-chk"><input type="checkbox" name="is_preferred" value="1"> ★</label>
+                <button type="submit" class="btn btn-primary pr-btn-xs">Gán mã NV</button>
+              </form>
+            {% else %}
+              {{ q.resolvedBy or '—' }}
+            {% endif %}
+          </td>
         </tr>
         {% else %}
         <tr><td colspan="7" class="muted">✓ Không có alias nào bị trùng hoặc chưa rõ.</td></tr>
@@ -69,26 +85,30 @@
 </section>
 
 <section class="card">
-  <h2>Danh sách Alias đang hoạt động (<code>hr."vwEmployeeAliases"</code>)</h2>
+  <h2>Danh sách Alias (<code>hr."vwEmployeeAliases"</code>)</h2>
   <div class="table-wrap">
-    <table>
+    <table class="data-table">
       <thead>
         <tr>
           <th>Mã NV</th>
           <th>Họ tên</th>
+          <th>Bộ phận</th>
           <th>Alias</th>
           <th>Chi nhánh</th>
           <th>Hiệu lực từ</th>
           <th>Đến ngày</th>
           <th>Nguồn</th>
           <th>Hiển thị /lich</th>
+          <th>Trạng thái</th>
+          <th>Thao tác</th>
         </tr>
       </thead>
       <tbody>
         {% for a in data.aliases %}
-        <tr>
+        <tr class="{% if not a.isActiveToday %}alias-row-retired{% endif %}">
           <td><code>{{ a.employeeCode }}</code></td>
           <td>{{ a.displayName }}</td>
+          <td>{{ a.deptName or '—' }}</td>
           <td><strong>{{ a.aliasRaw }}</strong></td>
           <td>{{ a.branchCode or 'Toàn CT' }}</td>
           <td>{{ a.effectiveFrom }}</td>
@@ -97,19 +117,72 @@
           <td>
             {% if a.isPreferredDisplay %}
               <span class="badge badge-ok">★ Ưu tiên</span>
-            {% elif not a.branchCode and user.role_code in ('FOUNDER', 'HR') %}
+            {% elif not a.branchCode and a.isActiveToday and user.role_code in ('FOUNDER', 'HR') %}
               <form method="post" action="/api/aliases/{{ a.aliasId }}/prefer">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="effective_from" value="{{ a.effectiveFrom }}">
-                <button type="submit" class="btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>☆ Chọn</button>
+                <button type="submit" class="btn pr-btn-xs" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>☆ Chọn</button>
               </form>
             {% else %}
               <span class="muted">—</span>
             {% endif %}
           </td>
+          <td>
+            {% if a.isActiveToday %}
+              <span class="lich-status-pill is-pub">Hiệu lực</span>
+            {% else %}
+              <span class="lich-status-pill is-lock">Hết hạn</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if can_edit %}
+              <div class="pr-action-cell">
+                <details class="alias-edit-pop">
+                  <summary class="btn pr-btn-xs">✎ Sửa</summary>
+                  <form method="post" action="/api/aliases/{{ a.aliasId }}/update" class="alias-edit-panel">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div class="alias-edit-title">Sửa Alias #{{ a.aliasId }} ({{ a.employeeCode }})</div>
+                    <label>Tên Alias
+                      <input type="text" name="alias_raw" value="{{ a.aliasRaw }}" required>
+                    </label>
+                    <label>Chi nhánh
+                      <select name="branch_code">
+                        <option value="ALL"{% if not a.branchCode %} selected{% endif %}>Toàn CT</option>
+                        {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+                          <option value="{{ bc }}"{% if a.branchCode == bc %} selected{% endif %}>{{ bc }}</option>
+                        {% endfor %}
+                      </select>
+                    </label>
+                    <label>Hiệu lực từ
+                      <input type="date" name="effective_from" value="{{ a.effectiveFrom }}" required>
+                    </label>
+                    <label>Đến ngày
+                      <input type="date" name="effective_to" value="{{ a.effectiveTo if a.effectiveTo|string != '9999-12-31' else '' }}">
+                    </label>
+                    <label class="pr-chk">
+                      <input type="checkbox" name="is_preferred" value="1"{% if a.isPreferredDisplay %} checked{% endif %}>
+                      ★ Tên hiển thị ưu tiên trên /lich
+                    </label>
+                    <div class="alias-edit-actions">
+                      <span class="muted pr-sub">Đổi tên/CN sẽ tự xoay SCD2 (giữ lịch sử cũ).</span>
+                      <button type="submit" class="btn btn-primary pr-btn-xs">✓ Lưu</button>
+                    </div>
+                  </form>
+                </details>
+                {% if a.isActiveToday %}
+                  <form method="post" action="/api/aliases/{{ a.aliasId }}/retire" class="lich-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="btn pr-btn-xs" title="Đóng ngày hiệu lực (không xoá cứng)">⏹ Ngừng</button>
+                  </form>
+                {% endif %}
+              </div>
+            {% else %}
+              <span class="muted">Chỉ đọc</span>
+            {% endif %}
+          </td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="muted">Chưa có alias nào.</td></tr>
+        <tr><td colspan="11" class="muted">Chưa có alias nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>

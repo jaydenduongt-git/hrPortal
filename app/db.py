@@ -2136,6 +2136,120 @@ def set_preferred_display_alias(
         return dict(row)
 
 
+def update_employee_alias(
+    write_engine: Engine,
+    *,
+    alias_id: int,
+    new_alias_raw: str,
+    branch_code: str,
+    effective_from: datetime.date | None,
+    effective_to: datetime.date | None,
+    is_preferred: bool,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """SCD2-safe alias edit via hr.\"fnUpdateEmployeeAlias\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnUpdateEmployeeAlias"(
+            CAST(:alias_id AS BIGINT),
+            CAST(:new_alias_raw AS VARCHAR),
+            CAST(:branch_code AS VARCHAR),
+            CAST(:effective_from AS DATE),
+            CAST(:effective_to AS DATE),
+            CAST(:is_preferred AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "alias_id": int(alias_id),
+                "new_alias_raw": new_alias_raw.strip(),
+                "branch_code": branch_code.strip().upper(),
+                "effective_from": effective_from,
+                "effective_to": effective_to,
+                "is_preferred": bool(is_preferred),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def retire_employee_alias(
+    write_engine: Engine,
+    *,
+    alias_id: int,
+    end_date: datetime.date | None,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Close effectivePeriod on an alias (no hard DELETE) via hr.\"fnRetireEmployeeAlias\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnRetireEmployeeAlias"(
+            CAST(:alias_id AS BIGINT),
+            CAST(:end_date AS DATE),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "alias_id": int(alias_id),
+                "end_date": end_date,
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def resolve_alias_queue(
+    write_engine: Engine,
+    *,
+    queue_id: int,
+    employee_code: str,
+    effective_from: datetime.date | None,
+    is_preferred: bool,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Resolve an OPEN queue row by assigning an employeeCode via hr.\"fnResolveAliasQueue\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnResolveAliasQueue"(
+            CAST(:queue_id AS BIGINT),
+            CAST(:employee_code AS VARCHAR),
+            CAST(:effective_from AS DATE),
+            CAST(:is_preferred AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "queue_id": int(queue_id),
+                "employee_code": employee_code.strip().upper(),
+                "effective_from": effective_from,
+                "is_preferred": bool(is_preferred),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def fetch_schedule_matrix_unified(
     engine: Engine,
     *,

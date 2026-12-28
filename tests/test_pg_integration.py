@@ -1304,6 +1304,59 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone(), (2, 0))
 
+    def test_alias_edit_scd2_retire_and_rbac(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" ORDER BY "employeeId" LIMIT 1')
+            emp_code = cur.fetchone()[0]
+
+            # Create alias via fnLearnEmployeeAlias
+            cur.execute(
+                """
+                SELECT "aliasId" FROM hr."fnLearnEmployeeAlias"(
+                    %s, 'CI Alias Old', NULL, DATE '2026-12-01', 'hr1@ci.pmk', 'HR'
+                )
+                """,
+                (emp_code,),
+            )
+            aid = cur.fetchone()[0]
+
+            # Non-HR/FOUNDER MUST be rejected (42501)
+            cur.execute("SAVEPOINT sp_alias_rbac")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    """
+                    SELECT * FROM hr."fnUpdateEmployeeAlias"(
+                        %s, 'CI Alias Hack', 'ALL', DATE '2026-12-01', NULL, FALSE, 'ops@ci.pmk', 'OPS_PAYROLL'
+                    )
+                    """,
+                    (aid,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_alias_rbac")
+
+            # Changing aliasRaw rotates SCD2 (closes old row, creates new row)
+            cur.execute(
+                """
+                SELECT "aliasId", "actionTaken" FROM hr."fnUpdateEmployeeAlias"(
+                    %s, 'CI Alias New', 'ALL', DATE '2026-12-05', NULL, FALSE, 'hr1@ci.pmk', 'HR'
+                )
+                """,
+                (aid,),
+            )
+            new_aid, action = cur.fetchone()
+            self.assertEqual(action, "SCD2_ROTATED")
+            self.assertNotEqual(new_aid, aid)
+
+            # Old row still exists (zero hard delete)
+            cur.execute('SELECT COUNT(*) FROM hr."coreEmployeeAlias" WHERE "aliasId" IN (%s, %s)', (aid, new_aid))
+            self.assertEqual(cur.fetchone()[0], 2)
+
+            # Retire closes effectivePeriod cleanly
+            cur.execute(
+                'SELECT "effectiveTo" FROM hr."fnRetireEmployeeAlias"(%s, DATE \'2026-12-20\', \'hr1@ci.pmk\', \'HR\')',
+                (new_aid,),
+            )
+            self.assertEqual(str(cur.fetchone()[0]), "2026-12-20")
+
 
 if __name__ == "__main__":
     unittest.main()
