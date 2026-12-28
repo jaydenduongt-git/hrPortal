@@ -16,15 +16,25 @@
 {% endif %}
 
 <section class="card pr-toolbar">
+  <nav class="lich-seg" aria-label="Chọn bộ phận">
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+       class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+       class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total }})</a>
+    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+       class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total }})</a>
+  </nav>
+
   <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
-    <a href="/duyet-cong/so-bo?tab=attention&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
        class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
-    <a href="/duyet-cong/so-bo?tab=all&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+    <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
        class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
   </nav>
 
   <form method="get" action="/duyet-cong/so-bo" class="pr-filter-form">
     <input type="hidden" name="tab" value="{{ review.tab }}">
+    <input type="hidden" name="group" value="{{ review.group }}">
     <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
       <option value="">Tất cả CN</option>
       {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
@@ -45,11 +55,13 @@
       <form id="pr-bulk-form" method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="tab" value="{{ review.tab }}">
+        <input type="hidden" name="group" value="{{ review.group }}">
         <button id="pr-bulk-submit" type="submit" class="btn btn-primary lich-ctl-btn" disabled>✓ Duyệt đã chọn (0)</button>
       </form>
       <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="tab" value="{{ review.tab }}">
+        <input type="hidden" name="group" value="{{ review.group }}">
         <input type="hidden" name="approve_all_pending" value="1">
         <button type="submit" class="btn lich-ctl-btn">✓ Duyệt tất cả ({{ review.counts.pending }})</button>
       </form>
@@ -63,9 +75,9 @@
       <thead>
         <tr>
           <th class="pr-col-chk">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
-          <th class="pr-col-date">Ngày</th>
-          <th class="pr-col-cn">CN</th>
-          <th class="pr-col-emp">Nhân viên</th>
+          <th class="pr-col-date">Ngày ↓</th>
+          <th class="pr-col-cn">CN ↑</th>
+          <th class="pr-col-emp">Nhân viên ↑</th>
           <th class="pr-col-shift">Ca / Giờ</th>
           <th class="pr-col-punch">Chấm 1–4</th>
           <th class="pr-col-min">Phút</th>
@@ -123,6 +135,7 @@
                   <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
                   <input type="hidden" name="expected_rev" value="{{ r.revision }}">
                   <input type="hidden" name="tab" value="{{ review.tab }}">
+                  <input type="hidden" name="group" value="{{ review.group }}">
                   <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if r.allowEarly %} checked{% endif %}> Sớm</label>
                   <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if r.allowLate %} checked{% endif %}> Trễ</label>
                   <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
@@ -134,7 +147,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
                     <input type="hidden" name="action" value="APPROVE">
-                    <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}">
+                    <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}">
                     <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
                   </form>
                 {% endif %}

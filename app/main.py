@@ -2793,6 +2793,7 @@ def create_app() -> FastAPI:
     def prelim_review_page(
         request: Request,
         tab: str = Query(default="attention"),
+        group: str = Query(default="ALL"),
         branch: str = Query(default=""),
         date_from: str = Query(default=""),
         date_to: str = Query(default=""),
@@ -2817,6 +2818,7 @@ def create_app() -> FastAPI:
         review = fetch_prelim_review(
             engine,
             tab=tab,
+            group=group,
             branch_code=branch,
             date_from=d0,
             date_to=d1,
@@ -2897,6 +2899,7 @@ def create_app() -> FastAPI:
         extra_shift = form.get("extra_shift", "") == "1"
         note = form.get("note", "").strip()
         tab = form.get("tab", "attention").strip()
+        grp = form.get("group", "ALL").strip().upper()
         try:
             res = record_attendance_decision(
                 get_write_engine(),
@@ -2916,7 +2919,7 @@ def create_app() -> FastAPI:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"
         return RedirectResponse(
-            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'msg': msg})}",
+            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
@@ -2939,6 +2942,7 @@ def create_app() -> FastAPI:
                 if s.isdigit():
                     ids.append(int(s))
         tab = str(form_data.get("tab", "attention")).strip()
+        grp = str(form_data.get("group", "ALL")).strip().upper()
         try:
             res = bulk_approve_attendance_decisions(
                 get_write_engine(),
@@ -2954,7 +2958,7 @@ def create_app() -> FastAPI:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể duyệt hàng loạt: {orig_msg}"
         return RedirectResponse(
-            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'msg': msg})}",
+            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

@@ -3339,22 +3339,32 @@ def fetch_prelim_review(
     engine: Engine,
     *,
     tab: str = "attention",
+    group: str = "ALL",
     branch_code: str = "",
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
     query: str = "",
-    limit: int = 250,
+    limit: int = 300,
 ) -> dict[str, Any]:
-    """Read-only Prelim Review queue from hr.\"vwPrelimReview\"."""
+    """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
+
+    Ordered strictly by Chi Nhánh ASC, Date DESC, Name ASC.
+    """
     safe_tab = "all" if tab == "all" else "attention"
+    safe_group = group.strip().upper()
+    if safe_group not in ("KHO_HANG", "BAN_HANG"):
+        safe_group = "ALL"
     bc = branch_code.strip().upper()
     q_norm = query.strip()
-    safe_limit = max(1, min(int(limit), 500))
+    safe_limit = max(1, min(int(limit), 600))
 
     clauses = ["1=1"]
     params: dict[str, Any] = {"lim": safe_limit}
     if safe_tab == "attention":
         clauses.append('"needsAttention" = TRUE')
+    if safe_group in ("KHO_HANG", "BAN_HANG"):
+        clauses.append('"scheduleGroup" = :sg')
+        params["sg"] = safe_group
     if bc:
         clauses.append('"branchCode" = :bc')
         params["bc"] = bc
@@ -3367,7 +3377,8 @@ def fetch_prelim_review(
     if q_norm:
         clauses.append(
             '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
-            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q)'
+            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q '
+            'OR UPPER(COALESCE("punchStatusFlag", \'\')) LIKE :q)'
         )
         params["q"] = f"%{q_norm.upper()}%"
 
@@ -3380,6 +3391,10 @@ def fetch_prelim_review(
                     COUNT(*)::INTEGER AS total,
                     SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention,
                     SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good,
+                    SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_attn,
+                    SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_attn,
+                    SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_total,
+                    SUM(CASE WHEN "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_total,
                     SUM(CASE WHEN "decisionStatus" = 'PENDING' THEN 1 ELSE 0 END)::INTEGER AS pending,
                     SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
                 FROM hr."vwPrelimReview"
@@ -3393,7 +3408,10 @@ def fetch_prelim_review(
                     f"""
                     SELECT * FROM hr."vwPrelimReview"
                     WHERE {where_sql}
-                    ORDER BY "attendanceDate" DESC, "needsAttention" DESC, "employeeCode" ASC, "shiftCode" ASC
+                    ORDER BY "branchCode" ASC,
+                             "attendanceDate" DESC,
+                             LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC,
+                             "shiftCode" ASC
                     LIMIT :lim
                     """
                 ),
@@ -3404,6 +3422,7 @@ def fetch_prelim_review(
         "rows": rows,
         "counts": {k: int(v or 0) for k, v in counts.items()},
         "tab": safe_tab,
+        "group": safe_group,
         "branch_code": bc,
         "date_from": date_from,
         "date_to": date_to,
