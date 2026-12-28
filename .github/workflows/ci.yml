@@ -83,14 +83,14 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
           python -m pip install --upgrade pip && pip install -r requirements/dev.txt
-      - name: Apply migrations 001..031 (with 007..031 idempotency rerun)
+      - name: Apply migrations 001..032 (with 007..032 idempotency rerun)
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: postgres
           PGDATABASE: pmk_hr_local
         run: |
-          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql db/migrations/010_*.sql db/migrations/011_*.sql db/migrations/012_*.sql db/migrations/013_*.sql db/migrations/014_*.sql db/migrations/015_*.sql db/migrations/016_*.sql db/migrations/017_*.sql db/migrations/018_*.sql db/migrations/019_*.sql db/migrations/020_*.sql db/migrations/021_*.sql db/migrations/022_*.sql db/migrations/023_*.sql db/migrations/024_*.sql db/migrations/025_*.sql db/migrations/026_*.sql db/migrations/027_*.sql db/migrations/028_*.sql db/migrations/029_*.sql db/migrations/030_*.sql db/migrations/031_*.sql; do
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003_*.sql db/migrations/004_*.sql db/migrations/005_*.sql db/migrations/006_*.sql db/migrations/007_*.sql db/migrations/008_*.sql db/migrations/009_*.sql db/migrations/010_*.sql db/migrations/011_*.sql db/migrations/012_*.sql db/migrations/013_*.sql db/migrations/014_*.sql db/migrations/015_*.sql db/migrations/016_*.sql db/migrations/017_*.sql db/migrations/018_*.sql db/migrations/019_*.sql db/migrations/020_*.sql db/migrations/021_*.sql db/migrations/022_*.sql db/migrations/023_*.sql db/migrations/024_*.sql db/migrations/025_*.sql db/migrations/026_*.sql db/migrations/027_*.sql db/migrations/028_*.sql db/migrations/029_*.sql db/migrations/030_*.sql db/migrations/031_*.sql db/migrations/032_*.sql; do
             echo "Applying $f"
             psql -v ON_ERROR_STOP=1 -f "$f"
             case "$f" in
