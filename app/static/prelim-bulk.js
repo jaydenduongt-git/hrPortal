@@ -111,4 +111,38 @@
       if (picker) picker.removeAttribute("open");
     }
   });
+
+  function applyFrozenOffsets() {
+    var table = document.querySelector(".pr-table");
+    if (!table) return;
+    var headerRow = table.querySelector("thead tr");
+    if (!headerRow) return;
+    var ths = headerRow.children;
+    var leftPx = 0;
+    var offsets = [];
+    for (var i = 0; i < ths.length; i++) {
+      var th = ths[i];
+      if (!th.classList.contains("is-frozen")) continue;
+      offsets.push({ idx: i, left: leftPx });
+      th.style.left = leftPx + "px";
+      leftPx += Math.round(th.getBoundingClientRect().width);
+    }
+    if (!offsets.length) return;
+    var rows = table.querySelectorAll("tbody tr");
+    rows.forEach(function (tr) {
+      offsets.forEach(function (o) {
+        var td = tr.children[o.idx];
+        if (td && td.classList.contains("is-frozen")) {
+          td.style.left = o.left + "px";
+        }
+      });
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyFrozenOffsets);
+  } else {
+    applyFrozenOffsets();
+  }
+  window.addEventListener("resize", applyFrozenOffsets);
 })();

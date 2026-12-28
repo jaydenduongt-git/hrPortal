@@ -3,6 +3,9 @@
 {% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
 {% set cols_qs = ('&cols=' ~ (cols_csv | urlencode)) if cols_csv else '' %}
 {% set is_wide_cols = (selected_columns | length) > 12 %}
+{% set frozen_keys = ('employeeCode', 'displayName', 'employeeNickName', 'attendanceDate', 'branchCode', 'deptName', 'workBranchCode') %}
+{% set visible_frozen = selected_columns | selectattr('key', 'in', frozen_keys) | map(attribute='key') | list %}
+{% set last_frozen_key = visible_frozen[-1] if visible_frozen else '__chk__' %}
 <div class="lich-rules-header pr-head-compact">
   <div>
     <h1>Sơ duyệt Chấm công (Prelim Review)</h1>
@@ -140,9 +143,9 @@
     <table class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
         <tr>
-          <th class="pr-col-chk">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
+          <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
           {% for col in selected_columns %}
-            <th class="pr-dyn-col pr-col-{{ col.key }}">{{ col.label }}</th>
+            <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">{{ col.label }}</th>
           {% endfor %}
           <th class="pr-col-act">Quyết định HR (Lưu → Duyệt)</th>
         </tr>
@@ -150,14 +153,14 @@
       <tbody>
         {% for r in review.rows %}
         <tr class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
-          <td class="pr-col-chk">
+          <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write and r.decisionId and r.decisionStatus == 'PENDING' %}
               <input type="checkbox" name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form" class="pr-bulk-chk" aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
             {% endif %}
           </td>
           {% for col in selected_columns %}
             {% set val = r.get(col.key) %}
-            <td class="pr-dyn-td pr-col-{{ col.key }}">
+            <td class="pr-dyn-td pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
               {% if col.key == 'attendanceDate' %}
                 <strong>{{ val.strftime('%d/%m') if val else '—' }}</strong>
               {% elif col.key in ('branchCode', 'workBranchCode', 'employeeCode', 'deviceEmployeeCode', 'positionCode') %}
