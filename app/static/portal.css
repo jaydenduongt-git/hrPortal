@@ -3051,15 +3051,57 @@ body.page-wide .container {
 .pr-col-employeeNickName { width: 114px; }
 .pr-col-punchStatusFlag { width: 128px; }
 
-/* Frozen left columns up to "Chi Nhánh làm việc" (C01..C07) */
-.pr-table .is-frozen {
+/* Frozen left columns up to "Chi Nhánh làm việc" (C01..C07) + sticky headers */
+.pr-nowrap-wrap {
+  max-height: 76vh;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+.pr-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.pr-table th,
+.pr-table td {
+  border-bottom: 1px solid #e2e8f0;
+  border-right: 1px solid #f1f5f9;
+}
+.pr-table thead tr th {
   position: sticky;
-  z-index: 3;
+  top: 0;
+  z-index: 4;
+  background: #f1f5f9;
+}
+.pr-table thead tr.pr-filter-row th {
+  background: #f8fafc;
+  padding: 3px 4px;
+}
+.pr-table tbody td {
+  position: relative;
+  z-index: 1;
   background: #ffffff;
 }
-.pr-table thead th.is-frozen {
-  z-index: 6;
+.pr-table tbody tr.pr-row-attn td {
+  background: #fffbeb;
+}
+.pr-table tbody tr.pr-row-approved td {
+  background: #f0fdf4;
+}
+.pr-table tbody tr.pr-row-unsched td {
+  background: #eef2ff;
+}
+.pr-table .is-frozen {
+  position: sticky;
+  z-index: 5;
+  background: #ffffff;
+}
+.pr-table thead tr th.is-frozen {
+  position: sticky;
+  z-index: 12;
   background: #f1f5f9;
+}
+.pr-table thead tr.pr-filter-row th.is-frozen {
+  background: #f8fafc;
 }
 .pr-table tbody tr.pr-row-attn td.is-frozen {
   background: #fffbeb;
@@ -3071,6 +3113,60 @@ body.page-wide .container {
   background: #eef2ff;
 }
 .pr-table .is-frozen-edge {
-  border-right: 1px solid #cbd5e1;
-  box-shadow: 3px 0 6px -2px rgba(15, 23, 42, 0.14);
+  border-right: 2px solid #cbd5e1;
+  box-shadow: 4px 0 8px -3px rgba(15, 23, 42, 0.16);
+}
+
+/* Sort links & per-column filter row */
+.pr-sort-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  color: #0f172a;
+  text-decoration: none;
+  font-weight: 700;
+}
+.pr-sort-link:hover,
+.pr-sort-link.is-active {
+  color: #0f766e;
+}
+.pr-sort-arrow {
+  font-size: 10px;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+.pr-sort-link.is-active .pr-sort-arrow {
+  opacity: 1;
+}
+.pr-col-filter-select,
+.pr-col-filter-input {
+  width: 100%;
+  min-width: 42px;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  font-size: 10.5px;
+  color: #0f172a;
+}
+.pr-col-filter-select:focus,
+.pr-col-filter-input:focus {
+  outline: none;
+  border-color: #0f766e;
+}
+.pr-clear-cf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
 }

@@ -68,6 +68,7 @@ from app.db import (
     bulk_approve_attendance_decisions,
     fetch_pending_decision_ids,
     PRELIM_COLUMNS,
+    PRELIM_DROPDOWN_FILTER_COLS,
     DEFAULT_PRELIM_COL_KEYS,
     prelim_columns_by_group,
     parse_prelim_columns,
@@ -2801,6 +2802,8 @@ def create_app() -> FastAPI:
         branch: str = Query(default=""),
         date_from: str = Query(default=""),
         date_to: str = Query(default=""),
+        sort: str = Query(default=""),
+        sort_dir: str = Query(default="", alias="dir"),
         q: str = Query(default=""),
         msg: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
@@ -2819,6 +2822,9 @@ def create_app() -> FastAPI:
                 d1 = datetime.date.fromisoformat(date_to.strip())
             except ValueError:
                 d1 = None
+        raw_cf: dict[str, str] = {
+            k[3:]: v for k, v in request.query_params.items() if k.startswith("cf_") and v.strip()
+        }
         review = fetch_prelim_review(
             engine,
             tab=tab,
@@ -2827,11 +2833,15 @@ def create_app() -> FastAPI:
             date_from=d0,
             date_to=d1,
             query=q,
+            sort_by=sort,
+            sort_dir=sort_dir,
+            col_filters=raw_cf,
         )
         selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
         selected_col_keys = [c["key"] for c in selected_columns]
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
+        cf_qs = urlencode({f"cf_{k}": v for k, v in review["col_filters"].items()})
         return TEMPLATES.TemplateResponse(
             request=request,
             name="prelim_review.html",
@@ -2843,9 +2853,11 @@ def create_app() -> FastAPI:
                 "review": review,
                 "all_columns": PRELIM_COLUMNS,
                 "column_groups": prelim_columns_by_group(),
+                "dropdown_filter_cols": PRELIM_DROPDOWN_FILTER_COLS,
                 "selected_columns": selected_columns,
                 "selected_col_keys": set(selected_col_keys),
                 "cols_csv": cols_csv,
+                "cf_qs": f"&{cf_qs}" if cf_qs else "",
                 "msg": msg,
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),

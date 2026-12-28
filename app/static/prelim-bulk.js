@@ -59,6 +59,11 @@
     }
     if (el.classList && el.classList.contains("pr-col-chk-input")) {
       updateColCount();
+      return;
+    }
+    if (el.classList && el.classList.contains("pr-col-filter-select")) {
+      var form = document.getElementById("pr-col-filter-form");
+      if (form) form.submit();
     }
   });
 
@@ -115,9 +120,10 @@
   function applyFrozenOffsets() {
     var table = document.querySelector(".pr-table");
     if (!table) return;
-    var headerRow = table.querySelector("thead tr");
-    if (!headerRow) return;
-    var ths = headerRow.children;
+    var headerRows = table.querySelectorAll("thead tr");
+    if (!headerRows.length) return;
+    var firstRow = headerRows[0];
+    var ths = firstRow.children;
     var leftPx = 0;
     var offsets = [];
     for (var i = 0; i < ths.length; i++) {
@@ -128,6 +134,19 @@
       leftPx += Math.round(th.getBoundingClientRect().width);
     }
     if (!offsets.length) return;
+    var topPx = 0;
+    headerRows.forEach(function (tr) {
+      for (var j = 0; j < tr.children.length; j++) {
+        tr.children[j].style.top = topPx + "px";
+      }
+      offsets.forEach(function (o) {
+        var cell = tr.children[o.idx];
+        if (cell && cell.classList.contains("is-frozen")) {
+          cell.style.left = o.left + "px";
+        }
+      });
+      topPx += Math.round(tr.getBoundingClientRect().height);
+    });
     var rows = table.querySelectorAll("tbody tr");
     rows.forEach(function (tr) {
       offsets.forEach(function (o) {
@@ -144,5 +163,6 @@
   } else {
     applyFrozenOffsets();
   }
+  window.addEventListener("load", applyFrozenOffsets);
   window.addEventListener("resize", applyFrozenOffsets);
 })();

@@ -3411,6 +3411,23 @@ def parse_prelim_columns(raw_values: list[str] | str | None) -> list[dict[str, A
     return [c for c in PRELIM_COLUMNS if c["key"] in tokens]
 
 
+PRELIM_DROPDOWN_FILTER_COLS: frozenset[str] = frozenset(
+    {
+        "branchCode",
+        "workBranchCode",
+        "deptName",
+        "positionCode",
+        "branchWarning",
+        "punchStatusFlag",
+        "weekDayLabel",
+        "scheduleStatus",
+        "extraShiftFlag",
+        "exceptionReview",
+        "shiftLabel",
+    }
+)
+
+
 def fetch_prelim_review(
     engine: Engine,
     *,
@@ -3420,11 +3437,15 @@ def fetch_prelim_review(
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
     query: str = "",
+    sort_by: str = "",
+    sort_dir: str = "",
+    col_filters: dict[str, str] | None = None,
     limit: int = 300,
 ) -> dict[str, Any]:
     """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
 
-    Ordered strictly by Chi Nhánh ASC, Date DESC, Name ASC.
+    Default order: Chi Nhánh ASC, Date DESC, Name ASC.
+    Supports allowlisted column sort and per-column selection/text filters.
     """
     safe_tab = "all" if tab == "all" else "attention"
     safe_group = group.strip().upper()
@@ -3433,6 +3454,9 @@ def fetch_prelim_review(
     bc = branch_code.strip().upper()
     q_norm = query.strip()
     safe_limit = max(1, min(int(limit), 600))
+    safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS else ""
+    safe_dir = "desc" if sort_dir.strip().lower() == "desc" else "asc"
+    active_cf: dict[str, str] = {}
 
     clauses = ["1=1"]
     params: dict[str, Any] = {"lim": safe_limit}
@@ -3458,7 +3482,39 @@ def fetch_prelim_review(
         )
         params["q"] = f"%{q_norm.upper()}%"
 
+    if col_filters:
+        for idx, (col_key, raw_val) in enumerate(col_filters.items()):
+            if col_key not in _PRELIM_COL_KEYS:
+                continue
+            val = (raw_val or "").strip()
+            if not val:
+                continue
+            active_cf[col_key] = val
+            pname = f"cf_{idx}"
+            if val == "__EMPTY__":
+                clauses.append(f'("{col_key}" IS NULL OR CAST("{col_key}" AS TEXT) = \'\')')
+            elif col_key in PRELIM_DROPDOWN_FILTER_COLS:
+                clauses.append(f'CAST("{col_key}" AS TEXT) = :{pname}')
+                params[pname] = val
+            else:
+                clauses.append(f'UPPER(COALESCE(CAST("{col_key}" AS TEXT), \'\')) LIKE :{pname}')
+                params[pname] = f"%{val.upper()}%"
+
+    if safe_sort:
+        dir_sql = "DESC" if safe_dir == "desc" else "ASC"
+        order_sql = (
+            f'"{safe_sort}" {dir_sql} NULLS LAST, '
+            '"branchCode" ASC, "attendanceDate" DESC, '
+            'LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC, "shiftCode" ASC'
+        )
+    else:
+        order_sql = (
+            '"branchCode" ASC, "attendanceDate" DESC, '
+            'LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC, "shiftCode" ASC'
+        )
+
     where_sql = " AND ".join(clauses)
+    filter_options: dict[str, list[str]] = {}
     with engine.connect() as conn:
         counts = conn.execute(
             text(
@@ -3477,6 +3533,16 @@ def fetch_prelim_review(
                 """
             )
         ).mappings().one()
+        for col_key in sorted(PRELIM_DROPDOWN_FILTER_COLS):
+            vals = conn.execute(
+                text(
+                    f'SELECT DISTINCT CAST("{col_key}" AS TEXT) AS v '
+                    f'FROM hr."vwPrelimReview" '
+                    f'WHERE "{col_key}" IS NOT NULL AND CAST("{col_key}" AS TEXT) <> \'\' '
+                    f'ORDER BY 1 ASC LIMIT 100'
+                )
+            ).scalars().all()
+            filter_options[col_key] = [str(v) for v in vals]
         rows = [
             dict(r)
             for r in conn.execute(
@@ -3484,10 +3550,7 @@ def fetch_prelim_review(
                     f"""
                     SELECT * FROM hr."vwPrelimReview"
                     WHERE {where_sql}
-                    ORDER BY "branchCode" ASC,
-                             "attendanceDate" DESC,
-                             LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC,
-                             "shiftCode" ASC
+                    ORDER BY {order_sql}
                     LIMIT :lim
                     """
                 ),
@@ -3503,6 +3566,10 @@ def fetch_prelim_review(
         "date_from": date_from,
         "date_to": date_to,
         "query": q_norm,
+        "sort_by": safe_sort,
+        "sort_dir": safe_dir if safe_sort else "",
+        "col_filters": active_cf,
+        "filter_options": filter_options,
     }
 
 

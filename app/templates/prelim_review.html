@@ -2,6 +2,7 @@
 {% block content %}
 {% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
 {% set cols_qs = ('&cols=' ~ (cols_csv | urlencode)) if cols_csv else '' %}
+{% set sort_qs = ('&sort=' ~ review.sort_by ~ '&dir=' ~ review.sort_dir) if review.sort_by else '' %}
 {% set is_wide_cols = (selected_columns | length) > 12 %}
 {% set frozen_keys = ('employeeCode', 'displayName', 'employeeNickName', 'attendanceDate', 'branchCode', 'deptName', 'workBranchCode') %}
 {% set visible_frozen = selected_columns | selectattr('key', 'in', frozen_keys) | map(attribute='key') | list %}
@@ -139,15 +140,70 @@
 </section>
 
 <section class="card pr-table-card">
+  <form id="pr-col-filter-form" method="get" action="/duyet-cong/so-bo">
+    <input type="hidden" name="tab" value="{{ review.tab }}">
+    <input type="hidden" name="group" value="{{ review.group }}">
+    {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+    {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
+    {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+    {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
+    {% if cols_csv %}<input type="hidden" name="cols" value="{{ cols_csv }}">{% endif %}
+    {% if review.sort_by %}
+      <input type="hidden" name="sort" value="{{ review.sort_by }}">
+      <input type="hidden" name="dir" value="{{ review.sort_dir }}">
+    {% endif %}
+  </form>
   <div class="table-wrap pr-nowrap-wrap{% if is_wide_cols %} is-wide-cols{% endif %}">
     <table class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
-        <tr>
+        <tr class="pr-head-row">
           <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
           {% for col in selected_columns %}
-            <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">{{ col.label }}</th>
+            {% set is_sorted = (review.sort_by == col.key) %}
+            {% set next_dir = 'desc' if (is_sorted and review.sort_dir == 'asc') else 'asc' %}
+            <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
+              <a class="pr-sort-link{% if is_sorted %} is-active{% endif %}"
+                 href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ cf_qs }}&amp;sort={{ col.key }}&amp;dir={{ next_dir }}"
+                 title="Sắp xếp theo {{ col.label }}">
+                <span>{{ col.label }}</span>
+                <span class="pr-sort-arrow">{% if is_sorted %}{{ '↑' if review.sort_dir == 'asc' else '↓' }}{% else %}⇅{% endif %}</span>
+              </a>
+            </th>
           {% endfor %}
           <th class="pr-col-act">Quyết định HR (Lưu → Duyệt)</th>
+        </tr>
+        <tr class="pr-filter-row">
+          <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
+            {% if review.col_filters %}
+              <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ sort_qs }}"
+                 class="pr-clear-cf" title="Xoá tất cả lọc cột">✕</a>
+            {% endif %}
+          </th>
+          {% for col in selected_columns %}
+            {% set cf_val = review.col_filters.get(col.key, '') %}
+            <th class="pr-cf-cell pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
+              {% if col.key in dropdown_filter_cols %}
+                <select name="cf_{{ col.key }}" form="pr-col-filter-form" class="pr-col-filter-select" aria-label="Lọc {{ col.label }}">
+                  <option value="">Tất cả</option>
+                  <option value="__EMPTY__"{% if cf_val == '__EMPTY__' %} selected{% endif %}>(Trống)</option>
+                  {% for opt in review.filter_options.get(col.key, []) %}
+                    <option value="{{ opt }}"{% if cf_val == opt %} selected{% endif %}>{{ opt }}</option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                <input type="search"
+                       name="cf_{{ col.key }}"
+                       value="{{ cf_val }}"
+                       form="pr-col-filter-form"
+                       class="pr-col-filter-input"
+                       placeholder="Lọc…"
+                       aria-label="Lọc {{ col.label }}">
+              {% endif %}
+            </th>
+          {% endfor %}
+          <th class="pr-cf-cell pr-col-act">
+            <button type="submit" form="pr-col-filter-form" class="btn pr-btn-xs">Lọc cột</button>
+          </th>
         </tr>
       </thead>
       <tbody>
