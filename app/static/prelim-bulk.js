@@ -272,4 +272,21 @@
     repositionOpenCf();
   });
   window.addEventListener("scroll", repositionOpenCf, true);
+
+  // Persist last-used column selection in localStorage as a mirror of the server cookie.
+  var COL_STORE_KEY = "pmk_cols:" + window.location.pathname;
+  document.addEventListener("submit", function (evt) {
+    var form = evt.target;
+    if (!form || !form.classList || !form.classList.contains("pr-col-picker-panel")) return;
+    var chosen = [];
+    form.querySelectorAll(".pr-col-chk-input:checked").forEach(function (inp) {
+      chosen.push(inp.value);
+    });
+    if (!chosen.length) return;
+    try {
+      window.localStorage.setItem(COL_STORE_KEY, chosen.join(","));
+    } catch (_err) {
+      // Ignore storage quota/privacy mode errors; cookie still persists selection.
+    }
+  });
 })();

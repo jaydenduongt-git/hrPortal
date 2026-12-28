@@ -415,6 +415,28 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
         picked = parse_prelim_columns(["lateInMin,badCol", "employeeCode", "deptName"])
         self.assertEqual([c["key"] for c in picked], ["employeeCode", "deptName", "lateInMin"])
 
+    def test_resolve_saved_columns_persistence(self) -> None:
+        from app.db import PRELIM_COLUMNS
+        from app.main import _resolve_saved_columns
+
+        valid = {c["key"] for c in PRELIM_COLUMNS}
+        # 1. Explicit valid query param -> use it and persist cookie
+        raw, persist = _resolve_saved_columns(["employeeCode,lateInMin"], "deptName", valid)
+        self.assertEqual(raw, ["employeeCode,lateInMin"])
+        self.assertTrue(persist)
+        # 2. Returning to page without ?cols= -> restore saved cookie (never override with default)
+        raw, persist = _resolve_saved_columns([], "employeeCode,lateInMin", valid)
+        self.assertEqual(raw, ["employeeCode,lateInMin"])
+        self.assertFalse(persist)
+        # 3. Garbage/SQLi query param -> do not overwrite valid cookie
+        raw, persist = _resolve_saved_columns(["DROP TABLE x; --"], "employeeCode,lateInMin", valid)
+        self.assertEqual(raw, ["employeeCode,lateInMin"])
+        self.assertFalse(persist)
+        # 4. Neither query nor cookie -> empty (caller falls back to default)
+        raw, persist = _resolve_saved_columns([], "", valid)
+        self.assertEqual(raw, [])
+        self.assertFalse(persist)
+
 
 if __name__ == "__main__":
     unittest.main()

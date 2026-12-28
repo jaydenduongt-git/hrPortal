@@ -194,6 +194,29 @@ def _query_url(base_path: str, **params: Any) -> str:
     return f"{base_path}?{urlencode(clean, doseq=True)}" if clean else base_path
 
 
+def _resolve_saved_columns(
+    raw_param: list[str],
+    raw_cookie: str,
+    valid_keys: set[str] | frozenset[str],
+) -> tuple[list[str], bool]:
+    """Keep the user's last-used column selection across navigations & redirects.
+
+    Returns ``(raw_values_to_parse, should_persist_cookie)``.
+    Invalid query params (e.g. garbage/SQLi) never overwrite a valid saved cookie.
+    """
+    has_valid_param = any(
+        tok.strip() in valid_keys for item in raw_param for tok in item.split(",") if tok.strip()
+    )
+    if has_valid_param:
+        return raw_param, True
+    has_valid_cookie = any(
+        tok.strip() in valid_keys for tok in raw_cookie.split(",") if tok.strip()
+    )
+    if has_valid_cookie:
+        return [raw_cookie], False
+    return [], False
+
+
 ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
     {
         "/",
@@ -2987,7 +3010,13 @@ def create_app() -> FastAPI:
             except ValueError:
                 d1 = None
         branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
-        selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
+        raw_cols_param = request.query_params.getlist("cols")
+        valid_col_keys = {c["key"] for c in PRELIM_COLUMNS}
+        raw_cols_cookie = request.cookies.get("pmk_cols_prelim_review", "")
+        raw_cols, should_persist_cols = _resolve_saved_columns(
+            raw_cols_param, raw_cols_cookie, valid_col_keys
+        )
+        selected_columns = parse_prelim_columns(raw_cols)
         selected_col_keys = [c["key"] for c in selected_columns]
         raw_cf: dict[str, list[str]] = {}
         for k in request.query_params.keys():
@@ -3012,7 +3041,7 @@ def create_app() -> FastAPI:
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
         cf_pairs = [(f"cf_{k}", v) for k, vals in review["col_filters"].items() for v in vals]
         cf_qs = urlencode(cf_pairs)
-        return TEMPLATES.TemplateResponse(
+        resp = TEMPLATES.TemplateResponse(
             request=request,
             name="prelim_review.html",
             context={
@@ -3033,6 +3062,17 @@ def create_app() -> FastAPI:
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
+        if should_persist_cols:
+            resp.set_cookie(
+                key="pmk_cols_prelim_review",
+                value=",".join(selected_col_keys),
+                max_age=365 * 24 * 3600,
+                path="/duyet-cong/so-bo",
+                samesite="lax",
+                httponly=False,
+                secure=bool(request.url.scheme == "https"),
+            )
+        return resp
 
     @application.get("/duyet-cong/da-duyet", response_class=HTMLResponse)
     def reviewed_ledger_page(
