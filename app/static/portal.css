@@ -2876,10 +2876,12 @@ body.page-wide .container {
 }
 .pr-col-picker-panel {
   position: absolute;
-  left: 0;
+  right: 0;
+  left: auto;
   top: calc(100% + 4px);
-  z-index: 40;
-  width: min(640px, 92vw);
+  z-index: 60;
+  width: min(660px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
