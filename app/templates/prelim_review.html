@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="lich-rules-header">
+  <div>
+    <h1>Sơ duyệt Chấm công (Prelim Review)</h1>
+    <p class="muted">Dữ liệu trực tiếp từ PostgreSQL (chỉ đọc từ MITACOSQL) — tách riêng <strong>Cần xử lý</strong> và <strong>Đạt chuẩn</strong>, lưu quyết định SCD2.</p>
+  </div>
+  <div class="lich-rules-actions">
+    <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Xem Đã duyệt ({{ review.counts.approved }})</a>
+  </div>
+</div>
+
+{% if msg %}
+  <div class="banner banner-info lich-banner">{{ msg }}</div>
+{% endif %}
+
+<section class="card pr-toolbar">
+  <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
+    <a href="/duyet-cong/so-bo?tab=attention&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+       class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
+    <a href="/duyet-cong/so-bo?tab=all&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}"
+       class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
+  </nav>
+
+  <form method="get" action="/duyet-cong/so-bo" class="pr-filter-form">
+    <input type="hidden" name="tab" value="{{ review.tab }}">
+    <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
+      <option value="">Tất cả CN</option>
+      {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+        <option value="{{ bc }}"{% if review.branch_code == bc %} selected{% endif %}>{{ bc }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" aria-label="Từ ngày">
+    <input type="date" name="date_to" value="{{ review.date_to.isoformat() if review.date_to else '' }}" class="pr-date" aria-label="Đến ngày">
+    <input type="search" name="q" value="{{ review.query }}" placeholder="Mã NV / Tên / Ca..." class="pr-search" aria-label="Tìm nhân viên">
+    <button type="submit" class="btn lich-ctl-btn">Lọc</button>
+  </form>
+
+  <div class="pr-kpi-strip">
+    <span class="lich-status-pill is-pub">Đạt chuẩn: {{ review.counts.good }}</span>
+    <span class="lich-status-pill is-pending">Chờ duyệt: {{ review.counts.pending }}</span>
+    <span class="lich-status-pill is-lock">Đã duyệt: {{ review.counts.approved }}</span>
+  </div>
+</section>
+
+{% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
+<section class="card pr-table-card">
+  <div class="table-wrap">
+    <table class="data-table pr-table">
+      <thead>
+        <tr>
+          <th>Ngày</th>
+          <th>CN</th>
+          <th>Nhân viên</th>
+          <th>Ca / Giờ</th>
+          <th>Chấm 1–4</th>
+          <th>Phút (Làm/OT)</th>
+          <th>Cờ trạng thái</th>
+          <th>Quyết định HR (Vào sớm · Về trễ · Phát sinh · Ghi chú)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in review.rows %}
+        <tr class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.needsAttention %}pr-row-attn{% endif %}">
+          <td><strong>{{ r.attendanceDate.strftime('%d/%m') }}</strong></td>
+          <td><code>{{ r.branchCode }}</code></td>
+          <td>
+            <strong>{{ r.employeeNickName }}</strong>
+            <div class="muted pr-sub"><code>{{ r.employeeCode }}</code></div>
+          </td>
+          <td>
+            <code>{{ r.shiftCode }}</code>
+            {% if r.startLocal and r.endLocal %}
+              <div class="muted pr-sub">{{ r.startLocal | string | truncate(5, True, '') }}–{{ r.endLocal | string | truncate(5, True, '') }}</div>
+            {% endif %}
+          </td>
+          <td class="pr-punches">
+            {% set ps = [r.punch1, r.punch2, r.punch3, r.punch4] | select | list %}
+            {{ ps | join(' · ') if ps else '—' }}
+          </td>
+          <td>
+            <strong>{{ r.totalWorkingMin }}p</strong>
+            {% if r.otMin > 0 %}<span class="pr-ot">+{{ r.otMin }}p OT</span>{% endif %}
+          </td>
+          <td>
+            <span class="lich-status-pill{% if r.punchStatusFlag in ('Paired Punches', '4 Punches', 'OK', 'Valid') %} is-pub{% else %} is-draft{% endif %}">
+              {{ r.punchStatusFlag or 'OK' }}
+            </span>
+            {% if r.decisionStatus != 'UNREVIEWED' %}
+              <div class="pr-sub">
+                <span class="lich-status-pill{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% else %} is-lock{% endif %}">
+                  {{ r.decisionStatus }}
+                </span>
+              </div>
+            {% endif %}
+          </td>
+          <td>
+            {% if can_write %}
+              <div class="pr-action-cell">
+                <form method="post" action="/api/duyet-cong/record" class="pr-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                  <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                  <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                  <input type="hidden" name="expected_rev" value="{{ r.revision }}">
+                  <input type="hidden" name="tab" value="{{ review.tab }}">
+                  <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if r.allowEarly %} checked{% endif %}> Sớm</label>
+                  <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if r.allowLate %} checked{% endif %}> Trễ</label>
+                  <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
+                  <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú..." class="pr-note">
+                  <button type="submit" class="btn lich-ctl-btn">Lưu</button>
+                </form>
+                {% if r.decisionId and r.decisionStatus == 'PENDING' %}
+                  <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
+                    <input type="hidden" name="action" value="APPROVE">
+                    <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}">
+                    <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt</button>
+                  </form>
+                {% endif %}
+              </div>
+            {% else %}
+              <span class="muted">Chỉ đọc</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="muted lich-empty-row">Không có dòng nào phù hợp bộ lọc.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

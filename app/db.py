@@ -3335,6 +3335,208 @@ def generate_weeks_from_anchor(
         return [dict(r) for r in rows]
 
 
+def fetch_prelim_review(
+    engine: Engine,
+    *,
+    tab: str = "attention",
+    branch_code: str = "",
+    date_from: datetime.date | None = None,
+    date_to: datetime.date | None = None,
+    query: str = "",
+    limit: int = 250,
+) -> dict[str, Any]:
+    """Read-only Prelim Review queue from hr.\"vwPrelimReview\"."""
+    safe_tab = "all" if tab == "all" else "attention"
+    bc = branch_code.strip().upper()
+    q_norm = query.strip()
+    safe_limit = max(1, min(int(limit), 500))
+
+    clauses = ["1=1"]
+    params: dict[str, Any] = {"lim": safe_limit}
+    if safe_tab == "attention":
+        clauses.append('"needsAttention" = TRUE')
+    if bc:
+        clauses.append('"branchCode" = :bc')
+        params["bc"] = bc
+    if date_from:
+        clauses.append('"attendanceDate" >= :d0')
+        params["d0"] = date_from
+    if date_to:
+        clauses.append('"attendanceDate" <= :d1')
+        params["d1"] = date_to
+    if q_norm:
+        clauses.append(
+            '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
+            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q)'
+        )
+        params["q"] = f"%{q_norm.upper()}%"
+
+    where_sql = " AND ".join(clauses)
+    with engine.connect() as conn:
+        counts = conn.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*)::INTEGER AS total,
+                    SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention,
+                    SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good,
+                    SUM(CASE WHEN "decisionStatus" = 'PENDING' THEN 1 ELSE 0 END)::INTEGER AS pending,
+                    SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
+                FROM hr."vwPrelimReview"
+                """
+            )
+        ).mappings().one()
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    f"""
+                    SELECT * FROM hr."vwPrelimReview"
+                    WHERE {where_sql}
+                    ORDER BY "attendanceDate" DESC, "needsAttention" DESC, "employeeCode" ASC, "shiftCode" ASC
+                    LIMIT :lim
+                    """
+                ),
+                params,
+            ).mappings().all()
+        ]
+    return {
+        "rows": rows,
+        "counts": {k: int(v or 0) for k, v in counts.items()},
+        "tab": safe_tab,
+        "branch_code": bc,
+        "date_from": date_from,
+        "date_to": date_to,
+        "query": q_norm,
+    }
+
+
+def fetch_reviewed_ledger(
+    engine: Engine,
+    *,
+    status_filter: str = "",
+    branch_code: str = "",
+    query: str = "",
+    limit: int = 300,
+) -> list[dict[str, Any]]:
+    """Read-only Reviewed ledger from hr.\"vwAttendanceDecisionCurrent\"."""
+    st = status_filter.strip().upper()
+    bc = branch_code.strip().upper()
+    q_norm = query.strip()
+    safe_limit = max(1, min(int(limit), 1000))
+
+    clauses = ["1=1"]
+    params: dict[str, Any] = {"lim": safe_limit}
+    if st in ("PENDING", "APPROVED", "REVOKED"):
+        clauses.append('"decisionStatus" = :st')
+        params["st"] = st
+    if bc:
+        clauses.append('"branchCode" = :bc')
+        params["bc"] = bc
+    if q_norm:
+        clauses.append(
+            '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
+            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q)'
+        )
+        params["q"] = f"%{q_norm.upper()}%"
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT * FROM hr."vwAttendanceDecisionCurrent"
+                WHERE {' AND '.join(clauses)}
+                ORDER BY "attendanceDate" DESC, "employeeCode" ASC, "shiftCode" ASC
+                LIMIT :lim
+                """
+            ),
+            params,
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def record_attendance_decision(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    expected_rev: int | None,
+    allow_early: bool,
+    allow_late: bool,
+    extra_shift: bool,
+    note: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Record or update an SCD2 attendance review decision via hr.\"fnRecordAttendanceDecision\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnRecordAttendanceDecision"(
+            CAST(:employee_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:shift_code AS VARCHAR),
+            CAST(:expected_rev AS INTEGER),
+            CAST(:allow_early AS BOOLEAN),
+            CAST(:allow_late AS BOOLEAN),
+            CAST(:extra_shift AS BOOLEAN),
+            CAST(:note AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "employee_code": employee_code.strip().upper(),
+                "attendance_date": attendance_date,
+                "shift_code": shift_code.strip(),
+                "expected_rev": expected_rev,
+                "allow_early": bool(allow_early),
+                "allow_late": bool(allow_late),
+                "extra_shift": bool(extra_shift),
+                "note": note.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def approve_attendance_decision(
+    write_engine: Engine,
+    *,
+    decision_id: int,
+    action: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Approve or revoke an active SCD2 decision via hr.\"fnApproveAttendanceDecision\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnApproveAttendanceDecision"(
+            CAST(:decision_id AS BIGINT),
+            CAST(:action AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "decision_id": int(decision_id),
+                "action": action.strip().upper(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def generate_rotation_draft(
     write_engine: Engine,
     *,

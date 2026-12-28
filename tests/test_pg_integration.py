@@ -1182,6 +1182,64 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], 2)
 
+    def test_attendance_review_scd2_and_rbac(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwPrelimReview"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwAttendanceDecisionCurrent"', 'SELECT')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True))
+
+            cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" ORDER BY "employeeId" LIMIT 1')
+            emp_code = cur.fetchone()[0]
+
+            # Record decision with extraShiftFlag=TRUE by HR
+            cur.execute(
+                """
+                SELECT "decisionId", "revision", "decisionStatus"
+                FROM hr."fnRecordAttendanceDecision"(
+                    %s, DATE '2026-12-22', 'CI_SHIFT_1', NULL,
+                    TRUE, FALSE, TRUE, 'CI extra shift test', 'hr1@ci.pmk', 'HR'
+                )
+                """,
+                (emp_code,),
+            )
+            did, rev, st = cur.fetchone()
+            self.assertEqual((rev, st), (1, "PENDING"))
+
+            # Self-approval on extraShiftFlag by non-FOUNDER MUST raise 42501
+            cur.execute("SAVEPOINT sp_extra_self")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnApproveAttendanceDecision"(%s, \'APPROVE\', \'hr1@ci.pmk\', \'HR\')',
+                    (did,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_extra_self")
+
+            # Stale revision update MUST raise 40001
+            cur.execute("SAVEPOINT sp_stale_rev")
+            with self.assertRaises(psycopg2.errors.SerializationFailure):
+                cur.execute(
+                    """
+                    SELECT * FROM hr."fnRecordAttendanceDecision"(
+                        %s, DATE '2026-12-22', 'CI_SHIFT_1', 99,
+                        TRUE, FALSE, TRUE, 'stale', 'hr2@ci.pmk', 'HR'
+                    )
+                    """,
+                    (emp_code,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_stale_rev")
+
+            # Second approver succeeds -> revision 2, APPROVED
+            cur.execute(
+                'SELECT "decisionStatus" FROM hr."fnApproveAttendanceDecision"(%s, \'APPROVE\', \'ops@ci.pmk\', \'OPS_PAYROLL\')',
+                (did,),
+            )
+            self.assertEqual(cur.fetchone()[0], "APPROVED")
+
 
 if __name__ == "__main__":
     unittest.main()

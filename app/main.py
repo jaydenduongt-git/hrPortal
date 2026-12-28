@@ -64,7 +64,11 @@ from app.db import (
     fetch_periods,
     fetch_punch_day_detail,
     fetch_schedule_cell,
+    approve_attendance_decision,
+    fetch_prelim_review,
+    fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    record_attendance_decision,
     fetch_schedule_dashboard,
     fetch_schedule_matrix,
     fetch_schedule_matrix_unified,
@@ -2780,6 +2784,174 @@ def create_app() -> FastAPI:
             dest_week = form.get("source_week", target_monday.isoformat()).strip()
         return RedirectResponse(
             url=f"/lich?{urlencode({'group': grp, 'branch': branch_code, 'week': dest_week, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/duyet-cong/so-bo", response_class=HTMLResponse)
+    def prelim_review_page(
+        request: Request,
+        tab: str = Query(default="attention"),
+        branch: str = Query(default=""),
+        date_from: str = Query(default=""),
+        date_to: str = Query(default=""),
+        q: str = Query(default=""),
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        d0: datetime.date | None = None
+        d1: datetime.date | None = None
+        if date_from.strip():
+            try:
+                d0 = datetime.date.fromisoformat(date_from.strip())
+            except ValueError:
+                d0 = None
+        if date_to.strip():
+            try:
+                d1 = datetime.date.fromisoformat(date_to.strip())
+            except ValueError:
+                d1 = None
+        review = fetch_prelim_review(
+            engine,
+            tab=tab,
+            branch_code=branch,
+            date_from=d0,
+            date_to=d1,
+            query=q,
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="prelim_review.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "prelim_review",
+                "page_title": "Sơ duyệt Chấm công (Prelim Review)",
+                "review": review,
+                "msg": msg,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.get("/duyet-cong/da-duyet", response_class=HTMLResponse)
+    def reviewed_ledger_page(
+        request: Request,
+        status_filter: str = Query(default="", alias="status"),
+        branch: str = Query(default=""),
+        q: str = Query(default=""),
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        rows = fetch_reviewed_ledger(
+            engine,
+            status_filter=status_filter,
+            branch_code=branch,
+            query=q,
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="reviewed_ledger.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "reviewed_ledger",
+                "page_title": "Sổ Đã duyệt (Reviewed Ledger)",
+                "rows": rows,
+                "status_filter": status_filter.strip().upper(),
+                "branch_code": branch.strip().upper(),
+                "query": q.strip(),
+                "msg": msg,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/duyet-cong/record")
+    async def api_record_attendance_decision(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+            exp_rev_raw = form.get("expected_rev", "").strip()
+            exp_rev = int(exp_rev_raw) if exp_rev_raw and int(exp_rev_raw) > 0 else None
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Dữ liệu quyết định chấm công không hợp lệ.",
+            ) from exc
+        emp_code = form.get("employee_code", "").strip().upper()
+        shift_code = form.get("shift_code", "").strip()
+        allow_early = form.get("allow_early", "") == "1"
+        allow_late = form.get("allow_late", "") == "1"
+        extra_shift = form.get("extra_shift", "") == "1"
+        note = form.get("note", "").strip()
+        tab = form.get("tab", "attention").strip()
+        try:
+            res = record_attendance_decision(
+                get_write_engine(),
+                employee_code=emp_code,
+                attendance_date=adate,
+                shift_code=shift_code,
+                expected_rev=exp_rev,
+                allow_early=allow_early,
+                allow_late=allow_late,
+                extra_shift=extra_shift,
+                note=note,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã lưu quyết định SCD2 v{res['revision']} cho {emp_code} ({adate.strftime('%d/%m')} · {shift_code})."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể lưu quyết định: {orig_msg}"
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/duyet-cong/approve")
+    async def api_approve_attendance_decision(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            did = int(form.get("decision_id", "0"))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="decision_id không hợp lệ.",
+            ) from exc
+        action = form.get("action", "APPROVE").strip().upper()
+        raw_ret = form.get("return_to", "/duyet-cong/da-duyet").strip()
+        safe_ret = raw_ret if raw_ret.startswith("/duyet-cong/") else "/duyet-cong/da-duyet"
+        try:
+            res = approve_attendance_decision(
+                get_write_engine(),
+                decision_id=did,
+                action=action,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã cập nhật trạng thái quyết định #{res['decisionId']}: {res['decisionStatus']}."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể duyệt/thu hồi: {orig_msg}"
+        sep = "&" if "?" in safe_ret else "?"
+        return RedirectResponse(
+            url=f"{safe_ret}{sep}{urlencode({'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

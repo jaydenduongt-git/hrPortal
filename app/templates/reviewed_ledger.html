@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="lich-rules-header">
+  <div>
+    <h1>Sổ Đã duyệt (Reviewed Ledger)</h1>
+    <p class="muted">Lưu lịch sử SCD2 trong PostgreSQL — thay thế tab <code>Reviewed</code> của Google Sheets (0 Sync Errors, 0 lệch cột).</p>
+  </div>
+  <div class="lich-rules-actions">
+    <a href="/duyet-cong/so-bo" class="btn lich-ctl-btn">← Quay lại Sơ duyệt</a>
+  </div>
+</div>
+
+{% if msg %}
+  <div class="banner banner-info lich-banner">{{ msg }}</div>
+{% endif %}
+
+<section class="card pr-toolbar">
+  <form method="get" action="/duyet-cong/da-duyet" class="pr-filter-form">
+    <select name="status" class="lich-inline-select" aria-label="Trạng thái">
+      <option value="">Tất cả trạng thái</option>
+      <option value="PENDING"{% if status_filter == 'PENDING' %} selected{% endif %}>PENDING (Chờ duyệt)</option>
+      <option value="APPROVED"{% if status_filter == 'APPROVED' %} selected{% endif %}>APPROVED (Đã duyệt)</option>
+      <option value="REVOKED"{% if status_filter == 'REVOKED' %} selected{% endif %}>REVOKED (Thu hồi)</option>
+    </select>
+    <select name="branch" class="lich-inline-select" aria-label="Chi nhánh">
+      <option value="">Tất cả CN</option>
+      {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+        <option value="{{ bc }}"{% if branch_code == bc %} selected{% endif %}>{{ bc }}</option>
+      {% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ query }}" placeholder="Mã NV / Tên / Ca..." class="pr-search" aria-label="Tìm nhân viên">
+    <button type="submit" class="btn lich-ctl-btn">Lọc</button>
+  </form>
+  <span class="muted">{{ rows | length }} bản ghi đang hiệu lực</span>
+</section>
+
+{% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
+<section class="card pr-table-card">
+  <div class="table-wrap">
+    <table class="data-table pr-table">
+      <thead>
+        <tr>
+          <th>Ngày</th>
+          <th>CN</th>
+          <th>Nhân viên</th>
+          <th>Ca</th>
+          <th>Rev</th>
+          <th>Vào sớm</th>
+          <th>Về trễ</th>
+          <th>Ca PS</th>
+          <th>Ghi chú</th>
+          <th>Trạng thái</th>
+          <th>Người ghi nhận / Duyệt</th>
+          <th>Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td><strong>{{ r.attendanceDate.strftime('%d/%m/%Y') }}</strong></td>
+          <td><code>{{ r.branchCode }}</code></td>
+          <td>
+            <strong>{{ r.employeeNickName }}</strong>
+            <div class="muted pr-sub"><code>{{ r.employeeCode }}</code></div>
+          </td>
+          <td><code>{{ r.shiftCode }}</code></td>
+          <td>v{{ r.revision }}</td>
+          <td>{{ '✓' if r.allowEarly else '—' }}</td>
+          <td>{{ '✓' if r.allowLate else '—' }}</td>
+          <td>{{ '✓' if r.extraShiftFlag else '—' }}</td>
+          <td>{{ r.note or '—' }}</td>
+          <td>
+            <span class="lich-status-pill{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% else %} is-lock{% endif %}">
+              {{ r.decisionStatus }}
+            </span>
+          </td>
+          <td class="pr-sub">
+            <div>Ghi: {{ r.reviewedBy }}</div>
+            {% if r.approvedBy %}<div>Duyệt: {{ r.approvedBy }}</div>{% endif %}
+          </td>
+          <td>
+            {% if can_write %}
+              <div class="pr-action-cell">
+                {% if r.decisionStatus == 'PENDING' %}
+                  <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
+                    <input type="hidden" name="action" value="APPROVE">
+                    <input type="hidden" name="return_to" value="/duyet-cong/da-duyet">
+                    <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt</button>
+                  </form>
+                {% endif %}
+                {% if r.decisionStatus in ('PENDING', 'APPROVED') %}
+                  <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
+                    <input type="hidden" name="action" value="REVOKE">
+                    <input type="hidden" name="return_to" value="/duyet-cong/da-duyet">
+                    <button type="submit" class="btn lich-ctl-btn">↺ Thu hồi</button>
+                  </form>
+                {% endif %}
+              </div>
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="12" class="muted lich-empty-row">Chưa có quyết định nào được lưu. Vào <a href="/duyet-cong/so-bo">Sơ duyệt</a> để bắt đầu.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

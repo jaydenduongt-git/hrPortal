@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=17">
+  <link rel="stylesheet" href="/static/portal.css?v=18">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -43,8 +43,16 @@
     </details>
 
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
+      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
       <div class="nav-menu nav-menu-cascade">
+        <details class="nav-subgroup">
+          <summary class="{{ 'active' if active_nav in ('prelim_review', 'reviewed_ledger') else '' }}">Duyệt công <span class="nav-arrow">▸</span></summary>
+          <div class="nav-submenu">
+            <a href="/duyet-cong/so-bo" class="{{ 'active' if active_nav == 'prelim_review' else '' }}">Sơ duyệt (Prelim)</a>
+            <a href="/duyet-cong/da-duyet" class="{{ 'active' if active_nav == 'reviewed_ledger' else '' }}">Đã duyệt (Reviewed)</a>
+          </div>
+        </details>
+
         <details class="nav-subgroup">
           <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">Tổng quan <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
