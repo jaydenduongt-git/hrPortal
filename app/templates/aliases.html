@@ -108,6 +108,39 @@
                   </form>
                 </details>
                 {% if a.isActiveToday %}
+                  <details class="alias-edit-pop">
+                    <summary class="btn pr-btn-xs" title="Cấp / đặt lại PIN &amp; Email Google đăng nhập /my">🔑 TK</summary>
+                    <form method="post" action="/api/portal-users/pin" class="alias-edit-panel">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="employee_code" value="{{ a.employeeCode }}">
+                      <input type="hidden" name="return_to" value="/aliases">
+                      <div class="alias-edit-title">Tài khoản đăng nhập · {{ a.employeeCode }}</div>
+                      <label>Họ và Tên
+                        <input type="text" value="{{ a.displayName }}" readonly disabled>
+                      </label>
+                      <label>Email Google (đăng nhập /login)
+                        <input type="email" name="email" placeholder="ten@gmail.com">
+                      </label>
+                      <label>Mã PIN (4–32 ký tự)
+                        <input type="password" name="pin" minlength="4" maxlength="32" inputmode="numeric" placeholder="Để trống nếu chỉ gán Email">
+                      </label>
+                      <label>Vai trò
+                        <select name="role_code">
+                          <option value="EMPLOYEE" selected>EMPLOYEE (Nhân viên — chỉ /my)</option>
+                          <option value="HR">HR</option>
+                          <option value="OPS_PAYROLL">OPS_PAYROLL</option>
+                          <option value="AUDITOR">AUDITOR</option>
+                          {% if user.role_code == 'FOUNDER' %}
+                            <option value="FOUNDER">FOUNDER</option>
+                          {% endif %}
+                        </select>
+                      </label>
+                      <div class="alias-edit-actions">
+                        <span class="muted pr-sub">PIN được băm <code>scrypt</code> an toàn.</span>
+                        <button type="submit" class="btn btn-primary pr-btn-xs">✓ Cấp / Lưu</button>
+                      </div>
+                    </form>
+                  </details>
                   <form method="post" action="/api/aliases/{{ a.aliasId }}/retire" class="lich-inline-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="btn pr-btn-xs" title="Đóng ngày hiệu lực (không xoá cứng)">⏹ Ngừng</button>

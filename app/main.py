@@ -3567,6 +3567,13 @@ def create_app() -> FastAPI:
         raw_pin = form.get("pin", "").strip()
         email = form.get("email", "").strip().lower()
         role_code = form.get("role_code", "EMPLOYEE").strip().upper()
+        if role_code == "FOUNDER" and user.role_code != "FOUNDER":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ FOUNDER mới được cấp vai trò FOUNDER.",
+            )
+        return_to = form.get("return_to", "").strip()
+        safe_ret = return_to if return_to == "/aliases" else ""
         try:
             pin_hash_val = hash_pin(raw_pin) if raw_pin else ""
             res = set_portal_user_pin(
@@ -3579,10 +3586,26 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
         except (ValueError, DBAPIError) as exc:
+            err_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            if safe_ret:
+                return RedirectResponse(
+                    url=f"{safe_ret}?{urlencode({'msg': f'Không thể cấp tài khoản {emp_code}: {err_msg}'})}",
+                    status_code=status.HTTP_303_SEE_OTHER,
+                )
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=str(exc),
+                detail=err_msg,
             ) from exc
+        if safe_ret:
+            note_parts = [f"✓ Đã cập nhật tài khoản {res['employeeCode']} ({res['roleCode']})"]
+            if res.get("email"):
+                note_parts.append(f"Email: {res['email']}")
+            if raw_pin:
+                note_parts.append("PIN đã mã hóa scrypt.")
+            return RedirectResponse(
+                url=f"{safe_ret}?{urlencode({'msg': ' · '.join(note_parts)})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
         return JSONResponse({"ok": True, "user": res})
 
     return application
