@@ -1,26 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 {% set can_edit = (writes_enabled and user.role_code in ('FOUNDER', 'HR')) %}
-<section class="card u-mb-16">
-  <h1 class="u-m-0">Hộp thư Alias nhân sự (SCD2 · Chỉnh sửa an toàn)</h1>
-  <p class="muted u-mt-4 u-mb-0">
-    Đã đồng bộ từ Google Sheet (<code>gid=213127040</code>). Giữ nguyên dấu tiếng Việt (<code>Thu ≠ Thư</code>), <strong>không tự cắt đuôi <code>TC</code></strong>, và <strong>mọi chỉnh sửa đều giữ lịch sử SCD2</strong> (không xoá cứng).
-  </p>
-  {% if msg %}
-    <div class="banner banner-info u-mt-12">{{ msg }}</div>
-  {% endif %}
-</section>
-
-{% if user.role_code in ('FOUNDER', 'HR') %}
-<section class="card u-mb-16">
-  <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
-  <form method="post" action="/api/aliases/learn" class="u-flex-wrap-end filter-bar">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK000xxx" required></label>
-    <label>Tên Trên Lịch<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
-    <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>+ Lưu &amp; Ghi nhớ</button>
-  </form>
-</section>
+{% if msg %}
+  <div class="banner banner-info u-mb-12">{{ msg }}</div>
 {% endif %}
 
 <section class="card">
