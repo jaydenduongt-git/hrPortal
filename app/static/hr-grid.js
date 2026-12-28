@@ -40,10 +40,6 @@
     if (!thead || !tbody) return true;
     var headRows = thead.querySelectorAll("tr");
     if (headRows.length !== 1) return true;
-    var dataRows = Array.from(tbody.querySelectorAll("tr")).filter(function (r) {
-      return r.children.length > 1;
-    });
-    if (dataRows.length < 2) return true;
     return false;
   }
 
