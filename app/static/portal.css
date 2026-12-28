@@ -2796,31 +2796,25 @@ body.page-wide .container {
 }
 
 .pr-nowrap-wrap {
-  overflow-x: visible;
+  overflow-x: auto;
 }
 
 .pr-table-fixed {
-  table-layout: fixed;
+  table-layout: auto;
   width: 100%;
-  min-width: 0;
+  min-width: max-content;
 }
 
 .pr-table-fixed th,
 .pr-table-fixed td {
-  padding: 4px 5px;
-  font-size: 11px;
-  overflow-wrap: anywhere;
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
-.pr-col-chk { width: 28px; text-align: center; }
-.pr-col-date { width: 50px; }
-.pr-col-cn { width: 44px; }
-.pr-col-emp { width: 118px; }
-.pr-col-shift { width: 116px; }
-.pr-col-punch { width: 132px; }
-.pr-col-min { width: 58px; }
-.pr-col-flag { width: 132px; }
-.pr-col-act { width: auto; }
+.pr-col-chk { width: 34px; min-width: 34px; text-align: center; }
+.pr-col-act { min-width: 290px; }
 
 .pr-emp-name {
   font-weight: 700;
@@ -2866,6 +2860,7 @@ body.page-wide .container {
 .pr-col-picker {
   position: relative;
   display: inline-block;
+  margin-left: auto;
 }
 .pr-col-picker > summary {
   list-style: none;
@@ -3043,13 +3038,7 @@ body.page-wide .container {
   color: #b45309;
   font-weight: 700;
 }
-.pr-col-attendanceDate { width: 52px; }
-.pr-col-branchCode, .pr-col-workBranchCode { width: 46px; }
-.pr-col-punch1, .pr-col-punch2, .pr-col-punch3, .pr-col-punch4 { width: 48px; }
-.pr-col-totalWorkingMin { width: 58px; }
-.pr-col-shiftCode { width: 112px; }
-.pr-col-employeeNickName { width: 114px; }
-.pr-col-punchStatusFlag { width: 128px; }
+.pr-col-note-spacer { width: auto; }
 
 /* Frozen left columns up to "Chi Nhánh làm việc" (C01..C07) + sticky headers */
 .pr-nowrap-wrap {
