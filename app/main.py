@@ -2017,8 +2017,9 @@ def create_app() -> FastAPI:
         form = await _read_form_dict(request)
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        eff_raw = form.get("effective_from", "").strip()
         try:
-            eff_from = datetime.date.fromisoformat(form.get("effective_from", "").strip())
+            eff_from = datetime.date.fromisoformat(eff_raw) if eff_raw else datetime.date.today()
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -2088,8 +2089,8 @@ def create_app() -> FastAPI:
         eff_from_raw = form.get("effective_from", "").strip()
         eff_to_raw = form.get("effective_to", "").strip()
         try:
-            eff_from = datetime.date.fromisoformat(eff_from_raw) if eff_from_raw else None
-            eff_to = datetime.date.fromisoformat(eff_to_raw) if eff_to_raw else None
+            eff_from = datetime.date.fromisoformat(eff_from_raw) if eff_from_raw else datetime.date.today()
+            eff_to = datetime.date.fromisoformat(eff_to_raw) if eff_to_raw else datetime.date(9999, 12, 31)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -31,9 +31,8 @@
   <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
   <form method="post" action="/api/aliases/learn" class="u-flex-wrap-end filter-bar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK00001" required></label>
-    <label>Tên viết tắt / Alias<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
-    <label>Hiệu lực từ<br><input type="date" name="effective_from" value="2026-12-01" required></label>
+    <label>Mã NV<br><input type="text" name="employee_code" placeholder="PMK000xxx" required></label>
+    <label>Tên Trên Lịch<br><input type="text" name="alias_raw" placeholder="A Châu TC" required></label>
     <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>+ Lưu &amp; Ghi nhớ</button>
   </form>
 </section>
@@ -103,12 +102,10 @@
           <th>ID</th>
           <th>Mã NV</th>
           <th>Họ tên</th>
-          <th>Bộ phận</th>
-          <th>Alias</th>
+          <th>Bộ Phận</th>
+          <th>Tên Trên Lịch</th>
           <th>Key chuẩn hóa</th>
           <th>Chi nhánh</th>
-          <th>Hiệu lực từ</th>
-          <th>Đến ngày</th>
           <th>Nguồn</th>
           <th>Hiển thị /lich</th>
           <th>Trạng thái</th>
@@ -128,8 +125,6 @@
           <td><strong>{{ a.aliasRaw }}</strong></td>
           <td><code>{{ a.aliasKey }}</code></td>
           <td>{{ a.branchCode or 'Toàn CT' }}</td>
-          <td>{{ a.effectiveFrom }}</td>
-          <td>{{ a.effectiveTo }}</td>
           <td><code>{{ a.aliasSource }}</code></td>
           <td>
             {% if a.isPreferredDisplay %}
@@ -159,16 +154,17 @@
                   <form method="post" action="/api/aliases/{{ a.aliasId }}/update" class="alias-edit-panel">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <div class="alias-edit-title">Sửa Alias #{{ a.aliasId }}</div>
-                    <label>Bộ Phận (<code>deptName</code>)
+                    <label>Bộ Phận
                       <input type="text" name="dept_name" value="{{ a.deptName or '' }}" list="alias-dept-list" placeholder="Kho Hàng / Bán Hàng / ...">
                     </label>
-                    <label>employeeNum (Mã NV)
-                      <input type="text" value="{{ a.employeeCode }}" readonly disabled>
+                    <label>Mã NV
+                      <input type="text" value="{{ a.employeeCode }}" placeholder="PMK000xxx" readonly disabled>
+                      <span class="muted pr-sub">Định dạng: <code>PMK000xxx</code></span>
                     </label>
                     <label>employeeName (Họ tên)
                       <input type="text" value="{{ a.displayName }}" readonly disabled>
                     </label>
-                    <label>employeeNickName (Tên Alias)
+                    <label>Tên Trên Lịch
                       <input type="text" name="alias_raw" value="{{ a.aliasRaw }}" required>
                     </label>
                     <label>Chi nhánh
@@ -179,18 +175,12 @@
                         {% endfor %}
                       </select>
                     </label>
-                    <label>Hiệu lực từ
-                      <input type="date" name="effective_from" value="{{ a.effectiveFrom }}" required>
-                    </label>
-                    <label>Đến ngày
-                      <input type="date" name="effective_to" value="{{ a.effectiveTo if a.effectiveTo|string != '9999-12-31' else '' }}">
-                    </label>
                     <label class="pr-chk">
                       <input type="checkbox" name="is_preferred" value="1"{% if a.isPreferredDisplay %} checked{% endif %}>
                       ★ Tên hiển thị ưu tiên trên /lich
                     </label>
                     <div class="alias-edit-actions">
-                      <span class="muted pr-sub">Đổi tên/CN sẽ tự xoay SCD2 (giữ lịch sử cũ).</span>
+                      <span class="muted pr-sub">Tự động gán hiệu lực từ hôm nay → 9999-12-31.</span>
                       <button type="submit" class="btn btn-primary pr-btn-xs">✓ Lưu</button>
                     </div>
                   </form>
@@ -208,7 +198,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="13" class="muted">Chưa có alias nào.</td></tr>
+        <tr><td colspan="11" class="muted">Chưa có alias nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>
