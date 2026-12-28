@@ -17,7 +17,7 @@
     <div class="kpi-val">{{ '⚠ ' ~ data.openCount if data.openCount > 0 else '✓ 0' }}</div>
   </div>
   <div class="card">
-    <div class="muted">Tổng Alias trong PG</div>
+    <div class="muted">Tổng Alias (<code>coreEmployeeAlias</code>)</div>
     <div class="kpi-val">{{ data.aliases | length }}</div>
   </div>
   <div class="card">
@@ -90,26 +90,30 @@
     <table class="data-table">
       <thead>
         <tr>
+          <th>ID</th>
           <th>Mã NV</th>
           <th>Họ tên</th>
           <th>Bộ phận</th>
           <th>Alias</th>
+          <th>Key chuẩn hóa</th>
           <th>Chi nhánh</th>
           <th>Hiệu lực từ</th>
           <th>Đến ngày</th>
           <th>Nguồn</th>
           <th>Hiển thị /lich</th>
           <th>Trạng thái</th>
-          <th>Thao tác</th>
+          <th>Thao tác (SCD2)</th>
         </tr>
       </thead>
       <tbody>
         {% for a in data.aliases %}
         <tr class="{% if not a.isActiveToday %}alias-row-retired{% endif %}">
+          <td><code>#{{ a.aliasId }}</code></td>
           <td><code>{{ a.employeeCode }}</code></td>
           <td>{{ a.displayName }}</td>
           <td>{{ a.deptName or '—' }}</td>
           <td><strong>{{ a.aliasRaw }}</strong></td>
+          <td><code>{{ a.aliasKey }}</code></td>
           <td>{{ a.branchCode or 'Toàn CT' }}</td>
           <td>{{ a.effectiveFrom }}</td>
           <td>{{ a.effectiveTo }}</td>
@@ -182,7 +186,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="11" class="muted">Chưa có alias nào.</td></tr>
+        <tr><td colspan="13" class="muted">Chưa có alias nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>

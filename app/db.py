@@ -2058,7 +2058,7 @@ def request_mita_sync(
 def fetch_alias_dashboard(engine: Engine) -> dict[str, Any]:
     """Read-only alias lookup & review queue strictly from hr.\"vw*\" views."""
     queue_sql = text('SELECT * FROM hr."vwAliasReviewQueue" LIMIT 100')
-    aliases_sql = text('SELECT * FROM hr."vwEmployeeAliases" LIMIT 200')
+    aliases_sql = text('SELECT * FROM hr."vwEmployeeAliases" LIMIT 2000')
     with engine.connect() as conn:
         queue = [dict(r) for r in conn.execute(queue_sql).mappings().all()]
         aliases = [dict(r) for r in conn.execute(aliases_sql).mappings().all()]
