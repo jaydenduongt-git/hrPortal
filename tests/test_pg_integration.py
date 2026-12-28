@@ -1357,6 +1357,22 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(str(cur.fetchone()[0]), "2026-12-20")
 
+    def test_branch_kiot_mapping(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                'SELECT "branchCode", "branchName", "kiotBranchId" FROM hr."coreBranch" ORDER BY "branchCode"'
+            )
+            rows = cur.fetchall()
+            self.assertEqual(
+                rows,
+                [
+                    ("CN1", "BUI VAN BINH - TDM", 23340),
+                    ("CN2", "CN - BẾN CÁT (TC4)", 281740),
+                    ("CN3", "CN - TÂN UYÊN", 1282047),
+                    ("CN4", "CN - DĨ AN", 1282239),
+                ],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
