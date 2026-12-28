@@ -36,10 +36,10 @@
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
     {% if user.role_code == 'EMPLOYEE' %}
-      <a href="/my" class="{{ 'active' if active_nav == 'my_attendance' else '' }}">Giờ làm của tôi</a>
-      <a href="/logout">Đăng xuất</a>
+      <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
+      <a href="/logout" class="nav-direct">Đăng xuất</a>
     {% else %}
-    <a href="/my" class="{{ 'active' if active_nav == 'my_attendance' else '' }}">Giờ làm NV</a>
+    <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
     <details class="nav-group">
       <summary class="{{ 'active' if active_nav in ('lich', 'lich_rules', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
       <div class="nav-menu">
