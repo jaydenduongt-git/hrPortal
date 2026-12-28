@@ -20,7 +20,7 @@
   <script src="/static/prelim-bulk.js?v=8" defer></script>
   {% endif %}
 </head>
-<body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger', 'aliases', 'sync') %} class="page-wide"{% endif %}>
+<body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger', 'chot_cong', 'aliases', 'sync') %} class="page-wide"{% endif %}>
   <div class="app-header">
   <header class="topbar">
     <div class="brand">PMK Foods · Cổng Nhân Sự (Chỉ đọc)</div>
@@ -52,13 +52,14 @@
     </details>
 
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
+      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'chot_cong', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
       <div class="nav-menu nav-menu-cascade">
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('prelim_review', 'reviewed_ledger') else '' }}">Duyệt công <span class="nav-arrow">▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('prelim_review', 'reviewed_ledger', 'chot_cong') else '' }}">Duyệt công <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/duyet-cong/so-bo" class="{{ 'active' if active_nav == 'prelim_review' else '' }}">Sơ duyệt (Prelim)</a>
             <a href="/duyet-cong/da-duyet" class="{{ 'active' if active_nav == 'reviewed_ledger' else '' }}">Đã duyệt (Reviewed)</a>
+            <a href="/chot-cong" class="{{ 'active' if active_nav == 'chot_cong' else '' }}">Chốt tháng (Final)</a>
           </div>
         </details>
 

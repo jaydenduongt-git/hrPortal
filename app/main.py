@@ -117,6 +117,11 @@ from app.db import (
     fetch_my_attendance_daily,
     fetch_attendance_day_locks,
     toggle_attendance_day_lock,
+    fetch_payroll_period_summary,
+    fetch_payroll_corrections,
+    close_payroll_period,
+    request_payroll_correction,
+    decide_payroll_correction,
     lookup_portal_login_by_code,
     lookup_portal_login_by_email,
     record_portal_login_result,
@@ -3653,6 +3658,126 @@ def create_app() -> FastAPI:
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
         return RedirectResponse(
             url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/chot-cong", response_class=HTMLResponse)
+    def chot_cong_page(
+        request: Request,
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="chot_cong.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "chot_cong",
+                "page_title": "Chốt tháng (Final) & Điều chỉnh sau chốt",
+                "periods": fetch_payroll_period_summary(engine),
+                "corrections": fetch_payroll_corrections(engine),
+                "msg": msg,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/chot-cong/period")
+    async def api_close_payroll_period(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        raw_month = form.get("period_month", "").strip()
+        action = form.get("action", "VERIFY").strip().upper()
+        reason = form.get("reason", "").strip()
+        try:
+            pm = datetime.date.fromisoformat(f"{raw_month[:7]}-01")
+            res = close_payroll_period(
+                get_write_engine(),
+                period_month=pm,
+                action=action,
+                reason=reason,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Kỳ {pm.strftime('%m/%Y')} → {res['periodStatus']} (v{res['lockVersion']})."
+        except (ValueError, DBAPIError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật kỳ lương: {orig_msg}"
+        return RedirectResponse(
+            url=f"/chot-cong?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/chot-cong/correction")
+    async def api_request_payroll_correction(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            pm = datetime.date.fromisoformat(f"{form.get('period_month', '')[:7]}-01")
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+            raw_spm = form.get("settlement_period_month", "").strip()
+            spm = datetime.date.fromisoformat(f"{raw_spm[:7]}-01") if raw_spm else None
+            res = request_payroll_correction(
+                get_write_engine(),
+                period_month=pm,
+                employee_code=form.get("employee_code", ""),
+                attendance_date=adate,
+                shift_code=form.get("shift_code", ""),
+                delta_working_min=int(form.get("delta_working_min", "0") or 0),
+                delta_ot_min=int(form.get("delta_ot_min", "0") or 0),
+                delta_man_day=float(form.get("delta_man_day", "0") or 0),
+                settlement_period_month=spm,
+                reason=form.get("reason", ""),
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã gửi yêu cầu điều chỉnh #{res['correctionId']} (chờ người khác duyệt)."
+        except (ValueError, DBAPIError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể gửi yêu cầu điều chỉnh: {orig_msg}"
+        return RedirectResponse(
+            url=f"/chot-cong?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/chot-cong/correction/decide")
+    async def api_decide_payroll_correction(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            cid = int(form.get("correction_id", "0"))
+            action = form.get("action", "APPROVE").strip().upper()
+            res = decide_payroll_correction(
+                get_write_engine(),
+                correction_id=cid,
+                action=action,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Yêu cầu #{res['correctionId']} → {res['status']}."
+        except (ValueError, DBAPIError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể duyệt yêu cầu: {orig_msg}"
+        return RedirectResponse(
+            url=f"/chot-cong?{urlencode({'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

@@ -4135,3 +4135,141 @@ def toggle_attendance_day_lock(
             },
         ).mappings().one()
     return dict(row)
+
+
+def fetch_payroll_period_summary(engine: Engine) -> list[dict[str, Any]]:
+    """Return monthly payroll close summaries from hr.\"vwPayrollPeriodSummary\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text('SELECT * FROM hr."vwPayrollPeriodSummary" ORDER BY "periodMonth" DESC LIMIT 24')
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def fetch_payroll_corrections(engine: Engine) -> list[dict[str, Any]]:
+    """Return post-close correction requests from hr.\"vwPayrollCorrection\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text('SELECT * FROM hr."vwPayrollCorrection" ORDER BY "correctionId" DESC LIMIT 200')
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def close_payroll_period(
+    write_engine: Engine,
+    *,
+    period_month: datetime.date,
+    action: str,
+    reason: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Verify, lock, or reopen a payroll month via hr.\"fnClosePayrollPeriod\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnClosePayrollPeriod"(
+            CAST(:pm AS DATE),
+            CAST(:act AS VARCHAR),
+            CAST(:reason AS TEXT),
+            CAST(:email AS VARCHAR),
+            CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "pm": period_month.replace(day=1),
+                "act": action.strip().upper(),
+                "reason": reason.strip(),
+                "email": actor_email.strip(),
+                "role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+    return dict(row)
+
+
+def request_payroll_correction(
+    write_engine: Engine,
+    *,
+    period_month: datetime.date,
+    employee_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    delta_working_min: int,
+    delta_ot_min: int,
+    delta_man_day: float,
+    settlement_period_month: datetime.date | None,
+    reason: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Submit a post-close correction request via hr.\"fnRequestPayrollCorrection\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnRequestPayrollCorrection"(
+            CAST(:pm AS DATE),
+            CAST(:code AS VARCHAR),
+            CAST(:adate AS DATE),
+            CAST(:scode AS VARCHAR),
+            CAST(:dwork AS INTEGER),
+            CAST(:dot AS INTEGER),
+            CAST(:dmd AS NUMERIC),
+            CAST(:spm AS DATE),
+            CAST(:reason AS TEXT),
+            CAST(:email AS VARCHAR),
+            CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "pm": period_month.replace(day=1),
+                "code": employee_code.strip().upper(),
+                "adate": attendance_date,
+                "scode": shift_code.strip(),
+                "dwork": int(delta_working_min),
+                "dot": int(delta_ot_min),
+                "dmd": delta_man_day,
+                "spm": settlement_period_month.replace(day=1) if settlement_period_month else None,
+                "reason": reason.strip(),
+                "email": actor_email.strip(),
+                "role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+    return dict(row)
+
+
+def decide_payroll_correction(
+    write_engine: Engine,
+    *,
+    correction_id: int,
+    action: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Approve/reject/settle a correction request via hr.\"fnDecidePayrollCorrection\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnDecidePayrollCorrection"(
+            CAST(:cid AS BIGINT),
+            CAST(:act AS VARCHAR),
+            CAST(:email AS VARCHAR),
+            CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "cid": int(correction_id),
+                "act": action.strip().upper(),
+                "email": actor_email.strip(),
+                "role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+    return dict(row)
