@@ -4080,3 +4080,58 @@ def fetch_my_attendance_daily(
             "days_count": len({r["attendanceDate"] for r in rows}),
         },
     }
+
+
+def fetch_attendance_day_locks(engine: Engine) -> list[dict[str, Any]]:
+    """Return attendance day lock rows from hr.\"vwAttendanceDayLock\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT "attendanceDate", "scheduleGroup", "isLocked", "lockedBy", "lockedRole", "lockedDate", "reason", "revision"
+                FROM hr."vwAttendanceDayLock"
+                WHERE "isLocked" = TRUE
+                ORDER BY "attendanceDate" DESC, "scheduleGroup"
+                LIMIT 90
+                """
+            )
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def toggle_attendance_day_lock(
+    write_engine: Engine,
+    *,
+    attendance_date: datetime.date,
+    schedule_group: str = "ALL",
+    is_locked: bool,
+    reason: str = "",
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Lock or unlock an attendance day via hr.\"fnToggleAttendanceDayLock\" (HR/FOUNDER only)."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnToggleAttendanceDayLock"(
+            CAST(:adate AS DATE),
+            CAST(:grp AS VARCHAR),
+            CAST(:locked AS BOOLEAN),
+            CAST(:reason AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "adate": attendance_date,
+                "grp": schedule_group.strip().upper() or "ALL",
+                "locked": bool(is_locked),
+                "reason": reason.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+    return dict(row)

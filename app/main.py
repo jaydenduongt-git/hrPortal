@@ -115,6 +115,8 @@ from app.db import (
     fetch_risk_tier_counts,
     fetch_tong_cong_matrix,
     fetch_my_attendance_daily,
+    fetch_attendance_day_locks,
+    toggle_attendance_day_lock,
     lookup_portal_login_by_code,
     lookup_portal_login_by_email,
     record_portal_login_result,
@@ -3051,6 +3053,8 @@ def create_app() -> FastAPI:
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
         cf_pairs = [(f"cf_{k}", v) for k, vals in review["col_filters"].items() for v in vals]
         cf_qs = urlencode(cf_pairs)
+        locked_days_list = fetch_attendance_day_locks(engine)
+        locked_dates_set = {r["attendanceDate"] for r in locked_days_list if r["scheduleGroup"] == "ALL"}
         resp = TEMPLATES.TemplateResponse(
             request=request,
             name="prelim_review.html",
@@ -3068,6 +3072,8 @@ def create_app() -> FastAPI:
                 "cols_csv": cols_csv,
                 "cf_qs": f"&{cf_qs}" if cf_qs else "",
                 "msg": msg,
+                "locked_days": locked_days_list,
+                "locked_dates": locked_dates_set,
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
             },
@@ -3607,6 +3613,48 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_303_SEE_OTHER,
             )
         return JSONResponse({"ok": True, "user": res})
+
+    @application.post("/api/duyet-cong/lock-day")
+    async def api_toggle_attendance_day_lock(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        raw_date = form.get("attendance_date", "").strip()
+        action = form.get("action", "LOCK").strip().upper()
+        reason = form.get("reason", "").strip()
+        tab = form.get("tab", "attention").strip()
+        grp = form.get("group", "ALL").strip().upper()
+        try:
+            adate = datetime.date.fromisoformat(raw_date)
+        except ValueError:
+            return RedirectResponse(
+                url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': 'Ngày khóa không hợp lệ.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        is_locked = action != "UNLOCK"
+        try:
+            res = toggle_attendance_day_lock(
+                get_write_engine(),
+                attendance_date=adate,
+                schedule_group="ALL",
+                is_locked=is_locked,
+                reason=reason,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            verb = "Đã KHÓA" if res["isLocked"] else "Đã MỞ KHÓA"
+            msg = f"🔒 {verb} ngày chấm công {adate.strftime('%d/%m/%Y')} (rev {res['revision']}). Sync MITA sẽ không ghi đè ngày đã khóa."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
 
     return application
 

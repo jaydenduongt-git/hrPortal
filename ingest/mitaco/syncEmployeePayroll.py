@@ -384,6 +384,47 @@ def sync_employees_and_payroll(
         pay_inserted = 0
         pay_updated = 0
         pay_missing = 0
+        pay_skipped_protected = 0
+
+        # Protect LOCKED attendance days & APPROVED review decisions from sync overwrites.
+        locked_dates: set[datetime.date] = set()
+        approved_keys: set[tuple[int, datetime.date, str]] = set()
+        try:
+            locked_dates = {
+                r[0]
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT DISTINCT "attendanceDate"
+                        FROM hr."coreAttendanceDayLock"
+                        WHERE "isLocked" = TRUE
+                          AND "scheduleGroup" = 'ALL'
+                          AND "attendanceDate" >= :start_date
+                          AND "attendanceDate" < :end_date
+                        """
+                    ),
+                    {"start_date": start_date, "end_date": end_date},
+                ).fetchall()
+            }
+            approved_keys = {
+                (int(r[0]), r[1], str(r[2]))
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT "employeeId", "attendanceDate", "shiftCode"
+                        FROM hr."coreAttendanceReviewDecision"
+                        WHERE "validToDate" IS NULL
+                          AND "status" = 'APPROVED'
+                          AND "attendanceDate" >= :start_date
+                          AND "attendanceDate" < :end_date
+                        """
+                    ),
+                    {"start_date": start_date, "end_date": end_date},
+                ).fetchall()
+            }
+        except Exception:
+            locked_dates = set()
+            approved_keys = set()
 
         # Load current SCD2 payroll rows in [start_date, end_date) for diff-based versioning
         existing_pay_rows = conn.execute(
@@ -447,6 +488,9 @@ def sync_employees_and_payroll(
             raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}|{int(a_early)}|{int(a_late)}|{int(x_shift)}"
             rhash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
             prev = existing_map.pop((eid, adate, scode), None)
+            if adate in locked_dates or (eid, adate, scode) in approved_keys:
+                pay_skipped_protected += 1
+                continue
             if prev is None:
                 conn.execute(
                     insert_payroll_sql,
@@ -498,8 +542,12 @@ def sync_employees_and_payroll(
                     },
                 )
                 pay_updated += 1
-        # Soft-close any row missing in source (never DELETE history!)
+        # Soft-close any row missing in source (never DELETE history, never touch LOCKED/APPROVED!)
         for leftover in existing_map.values():
+            lkey = (int(leftover["employeeId"]), leftover["attendanceDate"], str(leftover["shiftCode"]))
+            if leftover["attendanceDate"] in locked_dates or lkey in approved_keys:
+                pay_skipped_protected += 1
+                continue
             conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": leftover["payrollFinalId"]})
             pay_missing += 1
 
@@ -563,7 +611,7 @@ def sync_employees_and_payroll(
 
         if pg_emp_count != len(employees):
             raise RuntimeError(f"Employee count mismatch: pg={pg_emp_count} vs mssql={len(employees)}")
-        if pg_totals != src_totals:
+        if pay_skipped_protected == 0 and pg_totals != src_totals:
             raise RuntimeError(f"Payroll parity mismatch: pg={pg_totals} vs mssql={src_totals}")
         if post_punches != pre_punches:
             raise RuntimeError(f"Raw MITA punch count changed: pre={pre_punches} vs post={post_punches}")
@@ -571,6 +619,7 @@ def sync_employees_and_payroll(
     return {
         "employeeCount": pg_emp_count,
         "unchangedMitaPunches": post_punches,
+        "skippedProtected": pay_skipped_protected,
         "parity": {k: str(v) if isinstance(v, Decimal) else v for k, v in pg_totals.items()},
     }
 

@@ -13,9 +13,28 @@
     <p class="muted">Bao gồm: <code>Missed Clock…</code>, <code>Excess Punches</code>, <code>No Punch</code>, <code>No Name on Calendar</code> &amp; mọi cờ không đạt BRD. Bấm <strong>Lưu</strong> để ghi nhận, sau đó <strong>Duyệt</strong> (lẻ hoặc hàng loạt) để chuyển sang tab <strong>Đã duyệt</strong>.</p>
   </div>
   <div class="lich-rules-actions">
+    {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
+      <form method="post" action="/api/duyet-cong/lock-day" class="pr-filter-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="tab" value="{{ review.tab }}">
+        <input type="hidden" name="group" value="{{ review.group }}">
+        <input type="date" name="attendance_date" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" required aria-label="Ngày khóa chấm công">
+        <button type="submit" name="action" value="LOCK" class="btn lich-ctl-btn">🔒 Khóa ngày</button>
+        <button type="submit" name="action" value="UNLOCK" class="btn lich-ctl-btn">🔓 Mở khóa</button>
+      </form>
+    {% endif %}
     <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Xem Đã duyệt ({{ review.counts.approved }})</a>
   </div>
 </div>
+
+{% if locked_days %}
+  <div class="banner banner-warn lich-banner">
+    <strong>🔒 Ngày đang khóa (chặn sửa &amp; chặn Sync MITA ghi đè):</strong>
+    {% for ld in locked_days[:10] %}
+      <span class="lich-status-pill is-lock">{{ ld.attendanceDate.strftime('%d/%m/%Y') }}</span>
+    {% endfor %}
+  </div>
+{% endif %}
 
 {% if msg %}
   <div class="banner banner-info lich-banner">{{ msg }}</div>
