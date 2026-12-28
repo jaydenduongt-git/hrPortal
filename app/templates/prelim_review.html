@@ -59,30 +59,56 @@
       {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
       {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
       {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
+
       <div class="pr-col-picker-head">
-        <strong>Chọn cột hiển thị (32 cột)</strong>
-        <div class="pr-col-picker-quick">
-          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="default">Mặc định</button>
-          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="all">Tất cả 32</button>
-          <button type="button" class="btn pr-btn-xs" data-pr-cols-action="none">Bỏ chọn</button>
+        <div>
+          <strong>Chọn cột hiển thị</strong>
+          <span id="pr-col-selected-count" class="pr-col-badge">Đang chọn: {{ selected_columns | length }} / {{ all_columns | length }}</span>
         </div>
+        <input id="pr-col-search" type="search" class="pr-col-search" placeholder="🔍 Tìm tên cột..." autocomplete="off" aria-label="Tìm tên cột">
       </div>
-      <div class="pr-col-picker-grid">
-        {% for col in all_columns %}
-          <label class="pr-col-picker-item">
-            <input type="checkbox"
-                   class="pr-col-chk-input"
-                   name="cols"
-                   value="{{ col.key }}"
-                   data-default="{{ '1' if col.default else '0' }}"
-                   {% if col.key in selected_col_keys %} checked{% endif %}>
-            <span>{{ col.label }}</span>
-          </label>
+
+      <div class="pr-col-presets">
+        <span class="muted pr-sub">Mẫu nhanh:</span>
+        <button type="button" class="pr-preset-chip" data-pr-cols-action="default">Mặc định (10)</button>
+        <button type="button" class="pr-preset-chip" data-pr-cols-action="timing">Soát giờ / Trễ</button>
+        <button type="button" class="pr-preset-chip" data-pr-cols-action="payroll">Tính công</button>
+        <button type="button" class="pr-preset-chip" data-pr-cols-action="all">Tất cả 32</button>
+        <button type="button" class="pr-preset-chip is-muted" data-pr-cols-action="none">Bỏ chọn</button>
+      </div>
+
+      <div class="pr-col-groups">
+        {% for grp in column_groups %}
+          <fieldset class="pr-col-group">
+            <legend class="pr-col-group-head">
+              <span>{{ grp.title }} ({{ grp.columns | length }})</span>
+              <span class="pr-col-group-actions">
+                <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="all">Tất cả</button>
+                <span class="muted">·</span>
+                <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="none">Bỏ</button>
+              </span>
+            </legend>
+            <div class="pr-col-group-items">
+              {% for col in grp.columns %}
+                <label class="pr-col-picker-item" data-col-search="{{ col.label }} {{ col.key }}">
+                  <input type="checkbox"
+                         class="pr-col-chk-input"
+                         name="cols"
+                         value="{{ col.key }}"
+                         data-group="{{ grp.id }}"
+                         data-default="{{ '1' if col.default else '0' }}"
+                         {% if col.key in selected_col_keys %} checked{% endif %}>
+                  <span>{{ col.label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </fieldset>
         {% endfor %}
       </div>
+
       <div class="pr-col-picker-foot">
-        <span class="muted pr-sub">Gợi ý: ≤ 12 cột để vừa màn hình không cần cuộn ngang.</span>
-        <button type="submit" class="btn btn-primary pr-btn-xs">Áp dụng</button>
+        <span class="muted pr-sub">Mẹo: Nhấn <code>Esc</code> để đóng · ≤ 12 cột vừa 1 màn hình không cuộn ngang.</span>
+        <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Áp dụng</button>
       </div>
     </form>
   </details>

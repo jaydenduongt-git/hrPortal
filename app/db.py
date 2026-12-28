@@ -3335,42 +3335,62 @@ def generate_weeks_from_anchor(
         return [dict(r) for r in rows]
 
 
+PRELIM_COLUMN_GROUPS: tuple[dict[str, str], ...] = (
+    {"id": "emp", "title": "Nhân sự & Chi nhánh"},
+    {"id": "shift", "title": "Ca & Lịch làm việc"},
+    {"id": "punch", "title": "Chấm công & Trễ / Sớm"},
+    {"id": "hours", "title": "Công & Giờ làm"},
+    {"id": "status", "title": "Trạng thái & Ngoại lệ"},
+)
+
 PRELIM_COLUMNS: tuple[dict[str, Any], ...] = (
-    {"key": "employeeCode", "label": "Mã Nhân Viên", "default": False},
-    {"key": "displayName", "label": "Tên Nhân Viên", "default": False},
-    {"key": "employeeNickName", "label": "Tên Thường Gọi", "default": True},
-    {"key": "attendanceDate", "label": "Ngày Làm Việc", "default": True},
-    {"key": "branchCode", "label": "Chi Nhánh Mặc Định", "default": True},
-    {"key": "deptName", "label": "Phòng Ban", "default": False},
-    {"key": "workBranchCode", "label": "Chi Nhánh làm việc", "default": False},
-    {"key": "branchWarning", "label": "Cảnh Báo Chi Nhánh", "default": False},
-    {"key": "shiftCode", "label": "Ca Làm Việc", "default": True},
-    {"key": "positionCode", "label": "Vị Trí Làm Việc", "default": False},
-    {"key": "startLocal", "label": "Giờ Bắt Đầu Vào", "default": False},
-    {"key": "endLocal", "label": "Giờ Kết Thúc Ca", "default": False},
-    {"key": "punch1", "label": "Chấm Lần 1", "default": True},
-    {"key": "punch2", "label": "Chấm Lần 2", "default": True},
-    {"key": "punch3", "label": "Chấm Lần 3", "default": True},
-    {"key": "punch4", "label": "Chấm Lần 4", "default": True},
-    {"key": "lateInMin", "label": "Số Phút Vào Trễ", "default": False},
-    {"key": "earlyOutMin", "label": "Số Phút Ra Sớm", "default": False},
-    {"key": "lateOutMin", "label": "Số Phút Ra Trễ", "default": False},
-    {"key": "punchStatusFlag", "label": "Trạng Thái Chấm Công", "default": True},
-    {"key": "deviceEmployeeCode", "label": "deviceEmployeeCode", "default": False},
-    {"key": "shiftLabel", "label": "Tên Ca Làm Việc", "default": False},
-    {"key": "weekDayLabel", "label": "Thứ", "default": False},
-    {"key": "shiftCountDay", "label": "Số Ca Làm Việc", "default": False},
-    {"key": "totalWorkingMin", "label": "Tổng Phút Làm", "default": True},
-    {"key": "nightMin", "label": "Tổng Phút Ca Đêm", "default": False},
-    {"key": "dayMin", "label": "Tổng Phút Ca Ngày", "default": False},
-    {"key": "otMin", "label": "Tổng Phút OT", "default": False},
-    {"key": "totalManDay", "label": "Công", "default": False},
-    {"key": "exceptionReview", "label": "Exception Review", "default": False},
-    {"key": "scheduleStatus", "label": "Trạng Thái Lịch Làm Việc", "default": False},
-    {"key": "extraShiftFlag", "label": "Ca Phát Sinh", "default": False},
+    {"key": "employeeCode", "label": "Mã Nhân Viên", "default": False, "group": "emp"},
+    {"key": "displayName", "label": "Tên Nhân Viên", "default": False, "group": "emp"},
+    {"key": "employeeNickName", "label": "Tên Thường Gọi", "default": True, "group": "emp"},
+    {"key": "attendanceDate", "label": "Ngày Làm Việc", "default": True, "group": "shift"},
+    {"key": "branchCode", "label": "Chi Nhánh Mặc Định", "default": True, "group": "emp"},
+    {"key": "deptName", "label": "Phòng Ban", "default": False, "group": "emp"},
+    {"key": "workBranchCode", "label": "Chi Nhánh làm việc", "default": False, "group": "emp"},
+    {"key": "branchWarning", "label": "Cảnh Báo Chi Nhánh", "default": False, "group": "emp"},
+    {"key": "shiftCode", "label": "Ca Làm Việc", "default": True, "group": "shift"},
+    {"key": "positionCode", "label": "Vị Trí Làm Việc", "default": False, "group": "shift"},
+    {"key": "startLocal", "label": "Giờ Bắt Đầu Vào", "default": False, "group": "shift"},
+    {"key": "endLocal", "label": "Giờ Kết Thúc Ca", "default": False, "group": "shift"},
+    {"key": "punch1", "label": "Chấm Lần 1", "default": True, "group": "punch"},
+    {"key": "punch2", "label": "Chấm Lần 2", "default": True, "group": "punch"},
+    {"key": "punch3", "label": "Chấm Lần 3", "default": True, "group": "punch"},
+    {"key": "punch4", "label": "Chấm Lần 4", "default": True, "group": "punch"},
+    {"key": "lateInMin", "label": "Số Phút Vào Trễ", "default": False, "group": "punch"},
+    {"key": "earlyOutMin", "label": "Số Phút Ra Sớm", "default": False, "group": "punch"},
+    {"key": "lateOutMin", "label": "Số Phút Ra Trễ", "default": False, "group": "punch"},
+    {"key": "punchStatusFlag", "label": "Trạng Thái Chấm Công", "default": True, "group": "status"},
+    {"key": "deviceEmployeeCode", "label": "deviceEmployeeCode", "default": False, "group": "emp"},
+    {"key": "shiftLabel", "label": "Tên Ca Làm Việc", "default": False, "group": "shift"},
+    {"key": "weekDayLabel", "label": "Thứ", "default": False, "group": "shift"},
+    {"key": "shiftCountDay", "label": "Số Ca Làm Việc", "default": False, "group": "shift"},
+    {"key": "totalWorkingMin", "label": "Tổng Phút Làm", "default": True, "group": "hours"},
+    {"key": "nightMin", "label": "Tổng Phút Ca Đêm", "default": False, "group": "hours"},
+    {"key": "dayMin", "label": "Tổng Phút Ca Ngày", "default": False, "group": "hours"},
+    {"key": "otMin", "label": "Tổng Phút OT", "default": False, "group": "hours"},
+    {"key": "totalManDay", "label": "Công", "default": False, "group": "hours"},
+    {"key": "exceptionReview", "label": "Exception Review", "default": False, "group": "status"},
+    {"key": "scheduleStatus", "label": "Trạng Thái Lịch Làm Việc", "default": False, "group": "status"},
+    {"key": "extraShiftFlag", "label": "Ca Phát Sinh", "default": False, "group": "status"},
 )
 _PRELIM_COL_KEYS: frozenset[str] = frozenset(c["key"] for c in PRELIM_COLUMNS)
 DEFAULT_PRELIM_COL_KEYS: tuple[str, ...] = tuple(c["key"] for c in PRELIM_COLUMNS if c["default"])
+
+
+def prelim_columns_by_group() -> list[dict[str, Any]]:
+    """Return PRELIM_COLUMNS organized into ordered UI groups for the column picker."""
+    return [
+        {
+            "id": g["id"],
+            "title": g["title"],
+            "columns": [c for c in PRELIM_COLUMNS if c["group"] == g["id"]],
+        }
+        for g in PRELIM_COLUMN_GROUPS
+    ]
 
 
 def parse_prelim_columns(raw_values: list[str] | str | None) -> list[dict[str, Any]]:
