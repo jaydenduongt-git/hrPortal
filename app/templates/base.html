@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=35">
+  <link rel="stylesheet" href="/static/portal.css?v=36">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -31,10 +31,15 @@
          hx-trigger="load, every 30s"
          hx-swap="outerHTML"
          title="Trạng thái đồng bộ MITACOSQL (chỉ đọc)">● Đang kiểm tra…</a>
-      <div class="role-pill">{{ user.role_code }} · {{ user.auth_source }}</div>
+      <a href="/login" class="role-pill" title="Đăng nhập / Đổi tài khoản">{{ user.role_code }} · {{ user.auth_source }}</a>
     </div>
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
+    {% if user.role_code == 'EMPLOYEE' %}
+      <a href="/my" class="{{ 'active' if active_nav == 'my_attendance' else '' }}">Giờ làm của tôi</a>
+      <a href="/logout">Đăng xuất</a>
+    {% else %}
+    <a href="/my" class="{{ 'active' if active_nav == 'my_attendance' else '' }}">Giờ làm NV</a>
     <details class="nav-group">
       <summary class="{{ 'active' if active_nav in ('lich', 'lich_rules', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
       <div class="nav-menu">
@@ -94,6 +99,7 @@
         </details>
       </div>
     </details>
+    {% endif %}
   </nav>
   </div>
   <main class="container">

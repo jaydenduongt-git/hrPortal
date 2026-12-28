@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }}</title>
+  <meta name="theme-color" content="#0f766e">
+  <link rel="stylesheet" href="/static/portal.css?v=36">
+</head>
+<body class="auth-body">
+  <main class="auth-shell">
+    <section class="card auth-card">
+      <div class="auth-brand">
+        <span class="auth-mark">PMK</span>
+        <div>
+          <h1>PMK Foods · Cổng Nhân Sự</h1>
+          <p class="muted">Xem lịch ca &amp; giờ làm việc hàng ngày</p>
+        </div>
+      </div>
+
+      {% if msg %}
+        <div class="banner banner-warn">{{ msg }}</div>
+      {% endif %}
+
+      <nav class="lich-seg auth-tabs" aria-label="Chọn cách đăng nhập">
+        <a href="/login?mode=pin" class="lich-seg-btn{% if mode == 'pin' %} is-active{% endif %}">Mã NV + PIN</a>
+        <a href="/login?mode=google" class="lich-seg-btn{% if mode == 'google' %} is-active{% endif %}">Google / Email</a>
+      </nav>
+
+      {% if mode == 'pin' %}
+        <form method="post" action="/login/pin" class="auth-form">
+          <label class="auth-field">
+            <span>Mã nhân viên</span>
+            <input type="text" name="employee_code" placeholder="PMK000xxx" required autocomplete="username">
+          </label>
+          <label class="auth-field">
+            <span>Mã PIN</span>
+            <input type="password" name="pin" placeholder="••••••" required autocomplete="current-password" inputmode="numeric">
+          </label>
+          <button type="submit" class="btn btn-primary auth-submit">Đăng nhập</button>
+          <p class="muted auth-hint">Chưa có PIN hoặc quên PIN? Liên hệ HR để được cấp lại.</p>
+        </form>
+      {% else %}
+        <form method="post" action="/login/google" class="auth-form">
+          <label class="auth-field">
+            <span>Email Google đã đăng ký với HR</span>
+            <input type="email" name="email" placeholder="ten@gmail.com" required autocomplete="email">
+          </label>
+          <button type="submit" class="btn btn-primary auth-submit">Tiếp tục với Google Email</button>
+          <p class="muted auth-hint">
+            {% if auth_mode == 'dev' %}
+              Môi trường local: đối chiếu trực tiếp email trong <code>corePortalUser</code> (Cloud Run sẽ xác thực chữ ký Google IAP).
+            {% else %}
+              Môi trường production: xác thực qua Google IAP.
+            {% endif %}
+          </p>
+        </form>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

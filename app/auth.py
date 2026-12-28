@@ -2,15 +2,104 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
+import secrets
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request, status
 
 from app.config import RoleCode, Settings, get_settings
+
+SESSION_COOKIE_NAME = "pmk_session"
+SESSION_TTL_SECONDS = 12 * 3600
+_SCRYPT_N = 16384
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+
+
+def hash_pin(pin: str) -> str:
+    """Hash a 4-12 character PIN/passcode with stdlib scrypt (zero plaintext storage)."""
+    clean = (pin or "").strip()
+    if len(clean) < 4 or len(clean) > 32:
+        raise ValueError("PIN phải có từ 4 đến 32 ký tự.")
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(clean.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=32)
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt.hex()}${dk.hex()}"
+
+
+def verify_pin(pin: str, stored_hash: str | None) -> bool:
+    """Constant-time verification of a PIN against a scrypt hash (fail-closed)."""
+    if not stored_hash or not pin:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 6 or parts[0] != "scrypt":
+        return False
+    try:
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+        salt = bytes.fromhex(parts[4])
+        expected = bytes.fromhex(parts[5])
+        actual = hashlib.scrypt(pin.strip().encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=len(expected))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+def make_session_token(user: PortalUser, settings: Settings, ttl_seconds: int = SESSION_TTL_SECONDS) -> str:
+    """Create an HMAC-SHA256 signed session token bound to server secret & expiration."""
+    payload = {
+        "email": user.email,
+        "role": user.role_code,
+        "emp": user.employee_code,
+        "src": user.auth_source,
+        "exp": int(time.time()) + ttl_seconds,
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    key = settings.effective_csrf_secret().encode("utf-8")
+    sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def parse_session_token(token: str, settings: Settings) -> PortalUser | None:
+    """Verify HMAC signature and expiry; return None on any malformed/tampered/expired token."""
+    raw_tok = (token or "").strip()
+    if "." not in raw_tok:
+        return None
+    b64, sig = raw_tok.rsplit(".", 1)
+    if not b64 or not sig:
+        return None
+    key = settings.effective_csrf_secret().encode("utf-8")
+    expected_sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        return None
+    try:
+        pad = "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode((b64 + pad).encode("ascii")).decode("utf-8"))
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        email = str(data.get("email", "")).strip()
+        role = str(data.get("role", "")).strip().upper()
+        emp = str(data.get("emp", "")).strip().upper()
+        src = str(data.get("src", "SESSION")).strip().upper()
+        if not email or role not in VALID_ROLES:
+            return None
+        if role == "EMPLOYEE" and not emp:
+            return None
+        return PortalUser(
+            email=email,
+            role_code=cast(RoleCode, role),
+            auth_source=src,
+            employee_code=emp,
+        )
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
 
 VALID_ROLES: frozenset[str] = frozenset({"FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR", "EMPLOYEE"})
 
@@ -102,10 +191,16 @@ def get_current_user(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> PortalUser:
-    """Resolve the caller identity strictly from server-side config (DevAuth) or IAP JWT.
+    """Resolve the caller identity strictly from signed session cookie, DevAuth, or IAP JWT.
 
     Client-supplied identity headers (e.g. X-User-Email, X-Dev-Role) are intentionally ignored.
     """
+    session_tok = request.cookies.get(SESSION_COOKIE_NAME, "")
+    if session_tok:
+        session_user = parse_session_token(session_tok, settings)
+        if session_user is not None:
+            return session_user
+
     if settings.auth_mode == "dev":
         if not settings.dev_auth_enabled_user:
             raise HTTPException(

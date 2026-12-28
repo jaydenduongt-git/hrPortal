@@ -25,13 +25,18 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 
 from app.auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
     PortalUser,
     enforce_self_scope,
+    hash_pin,
     make_csrf_token,
+    make_session_token,
     require_permission,
     require_roles,
     require_writes_enabled,
     verify_csrf,
+    verify_pin,
 )
 from app.config import get_settings
 from app.db import (
@@ -109,6 +114,11 @@ from app.db import (
     fetch_risk_queue_page,
     fetch_risk_tier_counts,
     fetch_tong_cong_matrix,
+    fetch_my_attendance_daily,
+    lookup_portal_login_by_code,
+    lookup_portal_login_by_email,
+    record_portal_login_result,
+    set_portal_user_pin,
     get_engine,
     parse_open_paths,
 )
@@ -3390,6 +3400,190 @@ def create_app() -> FastAPI:
             url=f"/lich?{urlencode({'version_id': res['versionId'], 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
+
+    @application.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, msg: str = Query(default=""), mode: str = Query(default="pin")) -> HTMLResponse:
+        settings = get_settings()
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={
+                "request": request,
+                "page_title": "Đăng nhập · PMK HR Portal",
+                "msg": msg,
+                "mode": "google" if mode == "google" else "pin",
+                "auth_mode": settings.auth_mode,
+            },
+        )
+
+    @application.post("/login/pin")
+    async def login_pin_submit(request: Request) -> Response:
+        settings = get_settings()
+        form = await _read_form_dict(request)
+        emp_code = form.get("employee_code", "").strip().upper()
+        pin = form.get("pin", "").strip()
+        if not emp_code or not pin:
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'pin', 'msg': 'Vui lòng nhập Mã NV và mã PIN.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        write_eng = get_write_engine()
+        acct = lookup_portal_login_by_code(write_eng, emp_code)
+        if not acct:
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'pin', 'msg': 'Mã NV chưa được cấp tài khoản hoặc đã khóa.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        locked_until = acct.get("pinLockedUntilDate")
+        if locked_until and locked_until > datetime.datetime.now(datetime.timezone.utc):
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'pin', 'msg': 'Tài khoản tạm khóa 15 phút do nhập sai PIN nhiều lần.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        if not verify_pin(pin, acct.get("pinHash")):
+            record_portal_login_result(write_eng, int(acct["portalUserId"]), False, "PIN")
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'pin', 'msg': 'Mã PIN không đúng.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        record_portal_login_result(write_eng, int(acct["portalUserId"]), True, "PIN")
+        puser = PortalUser(
+            email=str(acct["email"]),
+            role_code=acct["roleCode"],
+            auth_source="PIN",
+            employee_code=str(acct["employeeCode"] or "").upper(),
+        )
+        target = "/my" if puser.role_code == "EMPLOYEE" else "/duyet-cong/so-bo"
+        resp = RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=make_session_token(puser, settings),
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=bool(request.url.scheme == "https"),
+            path="/",
+        )
+        return resp
+
+    @application.post("/login/google")
+    async def login_google_submit(request: Request) -> Response:
+        settings = get_settings()
+        if settings.auth_mode != "dev":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Trên môi trường production vui lòng đăng nhập qua Google IAP.",
+            )
+        form = await _read_form_dict(request)
+        email = form.get("email", "").strip().lower()
+        if not email or "@" not in email:
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'google', 'msg': 'Vui lòng nhập email Google hợp lệ.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        write_eng = get_write_engine()
+        acct = lookup_portal_login_by_email(write_eng, email)
+        if not acct:
+            return RedirectResponse(
+                url=f"/login?{urlencode({'mode': 'google', 'msg': 'Email này chưa được liên kết trong danh sách tài khoản HR.'})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        record_portal_login_result(write_eng, int(acct["portalUserId"]), True, "GOOGLE")
+        puser = PortalUser(
+            email=str(acct["email"]),
+            role_code=acct["roleCode"],
+            auth_source="GOOGLE",
+            employee_code=str(acct["employeeCode"] or "").upper(),
+        )
+        target = "/my" if puser.role_code == "EMPLOYEE" else "/duyet-cong/so-bo"
+        resp = RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=make_session_token(puser, settings),
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=bool(request.url.scheme == "https"),
+            path="/",
+        )
+        return resp
+
+    @application.get("/logout")
+    @application.post("/logout")
+    def logout_route() -> Response:
+        resp = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+        resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return resp
+
+    @application.get("/my", response_class=HTMLResponse)
+    def my_attendance_page(
+        request: Request,
+        month: str = Query(default=""),
+        emp: str = Query(default=""),
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("EMPLOYEE", "FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        target_code = enforce_self_scope(user, emp)
+        if not target_code:
+            # Staff previewing /my without ?emp= picks the first employee or shows selector prompt.
+            target_code = user.employee_code.strip().upper()
+        pm: datetime.date | None = None
+        if month.strip():
+            try:
+                pm = datetime.date.fromisoformat(f"{month.strip()[:7]}-01")
+            except ValueError:
+                pm = None
+        data = (
+            fetch_my_attendance_daily(engine, employee_code=target_code, period_month=pm)
+            if target_code
+            else None
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="my_attendance.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "my_attendance",
+                "page_title": "Giờ làm của tôi",
+                "data": data,
+                "target_code": target_code,
+                "is_staff": user.role_code != "EMPLOYEE",
+                "msg": msg,
+            },
+        )
+
+    @application.post("/api/portal-users/pin")
+    async def api_set_portal_user_pin(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        emp_code = form.get("employee_code", "").strip().upper()
+        raw_pin = form.get("pin", "").strip()
+        email = form.get("email", "").strip().lower()
+        role_code = form.get("role_code", "EMPLOYEE").strip().upper()
+        try:
+            pin_hash_val = hash_pin(raw_pin) if raw_pin else ""
+            res = set_portal_user_pin(
+                get_write_engine(),
+                employee_code=emp_code,
+                pin_hash=pin_hash_val,
+                email=email,
+                role_code=role_code,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except (ValueError, DBAPIError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        return JSONResponse({"ok": True, "user": res})
 
     return application
 

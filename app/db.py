@@ -3935,3 +3935,148 @@ def generate_rotation_draft(
             },
         ).mappings().one()
         return dict(row)
+
+
+def lookup_portal_login_by_email(write_engine: Engine, email: str) -> dict[str, Any] | None:
+    """Lookup active portal user by email via hr.\"fnLookupPortalLoginByEmail\"."""
+    sql = text('SELECT * FROM hr."fnLookupPortalLoginByEmail"(CAST(:email AS VARCHAR))')
+    with write_engine.connect() as conn:
+        row = conn.execute(sql, {"email": email.strip().lower()}).mappings().first()
+    return dict(row) if row else None
+
+
+def lookup_portal_login_by_code(write_engine: Engine, employee_code: str) -> dict[str, Any] | None:
+    """Lookup active portal user by employee code via hr.\"fnLookupPortalLoginByCode\"."""
+    sql = text('SELECT * FROM hr."fnLookupPortalLoginByCode"(CAST(:code AS VARCHAR))')
+    with write_engine.connect() as conn:
+        row = conn.execute(sql, {"code": employee_code.strip().upper()}).mappings().first()
+    return dict(row) if row else None
+
+
+def record_portal_login_result(
+    write_engine: Engine,
+    portal_user_id: int,
+    success: bool,
+    method: str,
+) -> None:
+    """Record login attempt result via hr.\"fnRecordPortalLoginResult\"."""
+    sql = text(
+        """
+        SELECT hr."fnRecordPortalLoginResult"(
+            CAST(:uid AS BIGINT),
+            CAST(:ok AS BOOLEAN),
+            CAST(:method AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        conn.execute(sql, {"uid": int(portal_user_id), "ok": bool(success), "method": method.strip().upper()})
+
+
+def set_portal_user_pin(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    pin_hash: str,
+    email: str,
+    role_code: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Provision or reset a portal user's PIN/email via hr.\"fnSetPortalUserPin\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnSetPortalUserPin"(
+            CAST(:emp_code AS VARCHAR),
+            CAST(:pin_hash AS TEXT),
+            CAST(:email AS VARCHAR),
+            CAST(:role_code AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "emp_code": employee_code.strip().upper(),
+                "pin_hash": pin_hash,
+                "email": email.strip().lower(),
+                "role_code": role_code.strip().upper(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+    return dict(row)
+
+
+def fetch_my_attendance_daily(
+    engine: Engine,
+    *,
+    employee_code: str,
+    period_month: datetime.date | None = None,
+) -> dict[str, Any]:
+    """Fetch self-service daily attendance rows & month KPIs from hr.\"vwMyAttendanceDaily\"."""
+    code = employee_code.strip().upper()
+    with engine.connect() as conn:
+        months = [
+            r[0]
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT "periodMonth"
+                    FROM hr."vwMyAttendanceDaily"
+                    WHERE "employeeCode" = :code
+                    ORDER BY "periodMonth" DESC
+                    LIMIT 12
+                    """
+                ),
+                {"code": code},
+            ).fetchall()
+        ]
+        chosen_month = period_month if (period_month and (not months or period_month in months)) else (
+            months[0] if months else datetime.date.today().replace(day=1)
+        )
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT *
+                    FROM hr."vwMyAttendanceDaily"
+                    WHERE "employeeCode" = :code
+                      AND "periodMonth" = :pm
+                    ORDER BY "attendanceDate" DESC, "startLocal" ASC NULLS LAST
+                    """
+                ),
+                {"code": code, "pm": chosen_month},
+            ).mappings().all()
+        ]
+    total_min = sum(int(r.get("totalWorkingMin") or 0) for r in rows)
+    ot_min = sum(int(r.get("otMin") or 0) for r in rows)
+    late_min = sum(int(r.get("lateInMin") or 0) for r in rows)
+    early_min = sum(int(r.get("earlyOutMin") or 0) for r in rows)
+    total_md = sum(float(r.get("totalManDay") or 0.0) for r in rows)
+    attn_cnt = sum(1 for r in rows if r.get("needsAttention"))
+    emp_info = {
+        "employeeCode": code,
+        "displayName": rows[0]["displayName"] if rows else code,
+        "employeeNickName": rows[0]["employeeNickName"] if rows else code,
+        "branchCode": rows[0]["branchCode"] if rows else "—",
+        "deptName": rows[0]["deptName"] if rows else "—",
+    }
+    return {
+        "employee": emp_info,
+        "period_month": chosen_month,
+        "months": months,
+        "rows": rows,
+        "kpis": {
+            "total_manday": round(total_md, 2),
+            "total_hours": round(total_min / 60.0, 1),
+            "ot_hours": round(ot_min / 60.0, 1),
+            "late_early_min": late_min + early_min,
+            "attention_count": attn_cnt,
+            "days_count": len({r["attendanceDate"] for r in rows}),
+        },
+    }

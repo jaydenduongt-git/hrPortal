@@ -437,6 +437,41 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
         self.assertEqual(raw, [])
         self.assertFalse(persist)
 
+    def test_pin_hash_and_session_token_security(self) -> None:
+        from app.auth import PortalUser, hash_pin, make_session_token, parse_session_token, verify_pin
+
+        hashed = hash_pin("246810")
+        self.assertTrue(hashed.startswith("scrypt$"))
+        self.assertNotIn("246810", hashed)
+        self.assertTrue(verify_pin("246810", hashed))
+        self.assertFalse(verify_pin("000000", hashed))
+        self.assertFalse(verify_pin("246810", "malformed$hash"))
+
+        settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", csrf_secret="unit-test-secret")
+        emp = PortalUser(email="nv1@local.pmk", role_code="EMPLOYEE", auth_source="PIN", employee_code="PMK000001")
+        tok = make_session_token(emp, settings)
+        parsed = parse_session_token(tok, settings)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed.employee_code, "PMK000001")
+        self.assertEqual(parsed.role_code, "EMPLOYEE")
+        # Tampered signature fails closed
+        self.assertIsNone(parse_session_token(tok + "a", settings))
+        # Expired token fails closed
+        expired = make_session_token(emp, settings, ttl_seconds=-10)
+        self.assertIsNone(parse_session_token(expired, settings))
+
+    def test_login_page_renders_without_inline_style(self) -> None:
+        settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1")
+        with patch.dict(os.environ, {}, clear=True):
+            app = create_app()
+        app.dependency_overrides[get_settings] = lambda: settings
+        client = TestClient(app)
+        for mode in ("pin", "google"):
+            r = client.get(f"/login?mode={mode}")
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn('style="', r.text)
+
 
 if __name__ == "__main__":
     unittest.main()
