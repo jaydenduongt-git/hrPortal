@@ -3199,31 +3199,113 @@ body.page-wide .container {
   z-index: 50;
 }
 .pr-cf-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 70;
-  width: 210px;
+  position: fixed;
+  left: 12px;
+  top: 90px;
+  z-index: 200;
+  width: 290px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.18);
-  padding: 8px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.24);
+  padding: 10px 11px;
   font-weight: 400;
   text-align: left;
   white-space: normal;
 }
+.pr-cf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .pr-cf-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: #0f172a;
-  margin-bottom: 5px;
+}
+.pr-cf-close {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.pr-cf-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.pr-cf-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.pr-cf-search:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+.pr-cf-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+}
+.pr-cf-count {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ecfeff;
+  color: #0f766e;
+  font-weight: 600;
+  font-size: 10.5px;
+}
+.pr-cf-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pr-cf-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #0f172a;
+  padding: 2px 3px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pr-cf-opt:hover {
+  background: #e2e8f0;
+}
+.pr-cf-opt[hidden] {
+  display: none;
 }
 .pr-cf-actions {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 6px;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid #e2e8f0;
 }
 .pr-clear-cf {
   display: inline-flex;

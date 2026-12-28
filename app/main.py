@@ -2822,9 +2822,14 @@ def create_app() -> FastAPI:
                 d1 = datetime.date.fromisoformat(date_to.strip())
             except ValueError:
                 d1 = None
-        raw_cf: dict[str, str] = {
-            k[3:]: v for k, v in request.query_params.items() if k.startswith("cf_") and v.strip()
-        }
+        selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
+        selected_col_keys = [c["key"] for c in selected_columns]
+        raw_cf: dict[str, list[str]] = {}
+        for k in request.query_params.keys():
+            if k.startswith("cf_"):
+                vals = [v.strip() for v in request.query_params.getlist(k) if v.strip()]
+                if vals:
+                    raw_cf[k[3:]] = vals
         review = fetch_prelim_review(
             engine,
             tab=tab,
@@ -2836,12 +2841,12 @@ def create_app() -> FastAPI:
             sort_by=sort,
             sort_dir=sort_dir,
             col_filters=raw_cf,
+            filter_col_keys=selected_col_keys,
         )
-        selected_columns = parse_prelim_columns(request.query_params.getlist("cols"))
-        selected_col_keys = [c["key"] for c in selected_columns]
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
-        cf_qs = urlencode({f"cf_{k}": v for k, v in review["col_filters"].items()})
+        cf_pairs = [(f"cf_{k}", v) for k, vals in review["col_filters"].items() for v in vals]
+        cf_qs = urlencode(cf_pairs)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="prelim_review.html",

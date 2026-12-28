@@ -1,4 +1,4 @@
-/* CSP-safe Select All, bulk count & grouped column picker for Prelim Review */
+/* CSP-safe Select All, bulk count, grouped column picker, frozen offsets & Excel-grade filter popups */
 (function () {
   "use strict";
 
@@ -14,6 +14,14 @@
       "totalManDay", "extraShiftFlag"
     ]
   };
+
+  function normText(s) {
+    return (s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d");
+  }
 
   function updateBulkCount() {
     var boxes = document.querySelectorAll(".pr-bulk-chk");
@@ -37,12 +45,43 @@
     if (out) out.textContent = "Đang chọn: " + checked + " / " + boxes.length;
   }
 
-  function normText(s) {
-    return (s || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d");
+  function updateCfCount(pop) {
+    if (!pop) return;
+    var checked = 0;
+    pop.querySelectorAll(".pr-cf-chk").forEach(function (b) {
+      if (b.checked) checked += 1;
+    });
+    var badge = pop.querySelector(".pr-cf-count");
+    if (badge) badge.textContent = checked + " đã chọn";
+  }
+
+  function positionCfPanel(pop) {
+    var summary = pop.querySelector("summary");
+    var panel = pop.querySelector(".pr-cf-panel");
+    if (!summary || !panel) return;
+    var rect = summary.getBoundingClientRect();
+    var pw = Math.min(290, window.innerWidth - 16);
+    panel.style.width = pw + "px";
+    var ph = panel.offsetHeight || 340;
+
+    var left = rect.left;
+    if (left + pw > window.innerWidth - 8) {
+      left = window.innerWidth - pw - 8;
+    }
+    if (left < 8) left = 8;
+
+    var top = rect.bottom + 6;
+    if (top + ph > window.innerHeight - 8) {
+      var above = rect.top - ph - 6;
+      top = above >= 8 ? above : Math.max(8, window.innerHeight - ph - 8);
+    }
+    panel.style.left = Math.round(left) + "px";
+    panel.style.top = Math.round(top) + "px";
+
+    var search = panel.querySelector(".pr-cf-search");
+    if (search) {
+      setTimeout(function () { search.focus(); }, 0);
+    }
   }
 
   document.addEventListener("change", function (evt) {
@@ -61,34 +100,66 @@
       updateColCount();
       return;
     }
-    if (el.classList && el.classList.contains("pr-col-filter-select")) {
-      var form = document.getElementById("pr-col-filter-form");
-      if (form) form.submit();
+    if (el.classList && el.classList.contains("pr-cf-chk")) {
+      updateCfCount(el.closest(".pr-cf-pop"));
     }
   });
 
   document.addEventListener("input", function (evt) {
     var el = evt.target;
-    if (!el || el.id !== "pr-col-search") return;
-    var q = normText(el.value.trim());
-    document.querySelectorAll(".pr-col-group").forEach(function (grp) {
-      var visible = 0;
-      grp.querySelectorAll(".pr-col-picker-item").forEach(function (item) {
-        var hay = normText(item.getAttribute("data-col-search") || item.textContent);
-        var show = !q || hay.indexOf(q) !== -1;
-        item.hidden = !show;
-        if (show) visible += 1;
+    if (!el) return;
+    if (el.id === "pr-col-search") {
+      var q = normText(el.value.trim());
+      document.querySelectorAll(".pr-col-group").forEach(function (grp) {
+        var visible = 0;
+        grp.querySelectorAll(".pr-col-picker-item").forEach(function (item) {
+          var hay = normText(item.getAttribute("data-col-search") || item.textContent);
+          var show = !q || hay.indexOf(q) !== -1;
+          item.hidden = !show;
+          if (show) visible += 1;
+        });
+        grp.hidden = visible === 0;
       });
-      grp.hidden = visible === 0;
-    });
+      return;
+    }
+    if (el.classList && el.classList.contains("pr-cf-search")) {
+      var pop = el.closest(".pr-cf-pop");
+      if (!pop) return;
+      var q2 = normText(el.value.trim());
+      pop.querySelectorAll(".pr-cf-opt").forEach(function (opt) {
+        var hay = normText(opt.getAttribute("data-cf-text") || opt.textContent);
+        opt.hidden = Boolean(q2) && hay.indexOf(q2) === -1;
+      });
+    }
   });
 
   document.addEventListener("click", function (evt) {
+    var closeBtn = evt.target.closest("[data-pr-cf-close]");
+    if (closeBtn) {
+      var p = closeBtn.closest(".pr-cf-pop");
+      if (p) p.removeAttribute("open");
+      return;
+    }
+    var selBtn = evt.target.closest("[data-pr-cf-select]");
+    if (selBtn) {
+      var pop = selBtn.closest(".pr-cf-pop");
+      if (!pop) return;
+      var mode = selBtn.getAttribute("data-pr-cf-select");
+      pop.querySelectorAll(".pr-cf-opt").forEach(function (opt) {
+        var chk = opt.querySelector(".pr-cf-chk");
+        if (!chk) return;
+        if (mode === "visible" && !opt.hidden) chk.checked = true;
+        if (mode === "none") chk.checked = false;
+      });
+      updateCfCount(pop);
+      return;
+    }
     var clearBtn = evt.target.closest("[data-pr-cf-clear]");
     if (clearBtn) {
       var fname = clearBtn.getAttribute("data-pr-cf-clear");
-      var inp = document.querySelector('[form="pr-col-filter-form"][name="' + fname + '"]');
-      if (inp) inp.value = "";
+      document.querySelectorAll('[form="pr-col-filter-form"][name="' + fname + '"]').forEach(function (inp) {
+        inp.checked = false;
+      });
       var cfForm = document.getElementById("pr-col-filter-form");
       if (cfForm) cfForm.submit();
       return;
@@ -96,27 +167,34 @@
     var groupBtn = evt.target.closest("[data-pr-group-toggle]");
     if (groupBtn) {
       var gid = groupBtn.getAttribute("data-pr-group-toggle");
-      var mode = groupBtn.getAttribute("data-mode");
-      var grpBoxes = document.querySelectorAll('.pr-col-chk-input[data-group="' + gid + '"]');
-      grpBoxes.forEach(function (b) { b.checked = (mode === "all"); });
+      var gmode = groupBtn.getAttribute("data-mode");
+      document.querySelectorAll('.pr-col-chk-input[data-group="' + gid + '"]').forEach(function (b) {
+        b.checked = (gmode === "all");
+      });
       updateColCount();
       return;
     }
     var btn = evt.target.closest("[data-pr-cols-action]");
-    if (!btn) return;
-    var action = btn.getAttribute("data-pr-cols-action");
-    var boxes = document.querySelectorAll(".pr-col-chk-input");
-    if (action === "all") {
-      boxes.forEach(function (b) { b.checked = true; });
-    } else if (action === "none") {
-      boxes.forEach(function (b) { b.checked = false; });
-    } else if (action === "default") {
-      boxes.forEach(function (b) { b.checked = b.getAttribute("data-default") === "1"; });
-    } else if (PRESETS[action]) {
-      var wanted = PRESETS[action];
-      boxes.forEach(function (b) { b.checked = wanted.indexOf(b.value) !== -1; });
+    if (btn) {
+      var action = btn.getAttribute("data-pr-cols-action");
+      var boxes = document.querySelectorAll(".pr-col-chk-input");
+      if (action === "all") {
+        boxes.forEach(function (b) { b.checked = true; });
+      } else if (action === "none") {
+        boxes.forEach(function (b) { b.checked = false; });
+      } else if (action === "default") {
+        boxes.forEach(function (b) { b.checked = b.getAttribute("data-default") === "1"; });
+      } else if (PRESETS[action]) {
+        var wanted = PRESETS[action];
+        boxes.forEach(function (b) { b.checked = wanted.indexOf(b.value) !== -1; });
+      }
+      updateColCount();
+      return;
     }
-    updateColCount();
+    // Click outside closes open filter popovers
+    document.querySelectorAll(".pr-cf-pop[open]").forEach(function (openPop) {
+      if (!openPop.contains(evt.target)) openPop.removeAttribute("open");
+    });
   });
 
   document.addEventListener("keydown", function (evt) {
@@ -127,14 +205,20 @@
     }
   });
 
-  // Close other column filter popovers when opening a new one
   document.addEventListener("toggle", function (evt) {
     var el = evt.target;
     if (!el || !el.classList || !el.classList.contains("pr-cf-pop") || !el.open) return;
     document.querySelectorAll(".pr-cf-pop[open]").forEach(function (other) {
       if (other !== el) other.removeAttribute("open");
     });
+    updateCfCount(el);
+    positionCfPanel(el);
   }, true);
+
+  function repositionOpenCf() {
+    var openPop = document.querySelector(".pr-cf-pop[open]");
+    if (openPop) positionCfPanel(openPop);
+  }
 
   function applyFrozenOffsets() {
     var table = document.querySelector(".pr-table");
@@ -183,5 +267,9 @@
     applyFrozenOffsets();
   }
   window.addEventListener("load", applyFrozenOffsets);
-  window.addEventListener("resize", applyFrozenOffsets);
+  window.addEventListener("resize", function () {
+    applyFrozenOffsets();
+    repositionOpenCf();
+  });
+  window.addEventListener("scroll", repositionOpenCf, true);
 })();

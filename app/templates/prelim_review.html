@@ -167,7 +167,8 @@
           {% for col in selected_columns %}
             {% set is_sorted = (review.sort_by == col.key) %}
             {% set next_dir = 'desc' if (is_sorted and review.sort_dir == 'asc') else 'asc' %}
-            {% set cf_val = review.col_filters.get(col.key, '') %}
+            {% set cf_vals = review.col_filters.get(col.key, []) %}
+            {% set opts = review.filter_options.get(col.key, []) %}
             <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
               <div class="pr-th-inner">
                 <a class="pr-sort-link{% if is_sorted %} is-active{% endif %}"
@@ -176,32 +177,49 @@
                   <span>{{ col.label }}</span>
                   <span class="pr-sort-arrow">{% if is_sorted %}{{ '↑' if review.sort_dir == 'asc' else '↓' }}{% else %}⇅{% endif %}</span>
                 </a>
-                <details class="pr-cf-pop{% if cf_val %} is-filtered{% endif %}">
-                  <summary class="pr-cf-btn{% if cf_val %} is-filtered{% endif %}" title="Lọc cột {{ col.label }}" aria-label="Lọc cột {{ col.label }}">▾</summary>
-                  <div class="pr-cf-panel">
-                    <div class="pr-cf-title">Lọc: {{ col.label }}</div>
-                    {% if col.key in dropdown_filter_cols %}
-                      <select name="cf_{{ col.key }}" form="pr-col-filter-form" class="pr-col-filter-select" aria-label="Lọc {{ col.label }}">
-                        <option value="">(Tất cả)</option>
-                        <option value="__EMPTY__"{% if cf_val == '__EMPTY__' %} selected{% endif %}>(Trống)</option>
-                        {% for opt in review.filter_options.get(col.key, []) %}
-                          <option value="{{ opt }}"{% if cf_val == opt %} selected{% endif %}>{{ opt }}</option>
-                        {% endfor %}
-                      </select>
-                    {% else %}
-                      <input type="search"
-                             name="cf_{{ col.key }}"
-                             value="{{ cf_val }}"
-                             form="pr-col-filter-form"
-                             class="pr-col-filter-input"
-                             placeholder="Nhập giá trị lọc…"
-                             aria-label="Lọc {{ col.label }}">
-                    {% endif %}
+                <details class="pr-cf-pop{% if cf_vals %} is-filtered{% endif %}" data-cf-col="{{ col.key }}">
+                  <summary class="pr-cf-btn{% if cf_vals %} is-filtered{% endif %}" title="Lọc cột {{ col.label }}" aria-label="Lọc cột {{ col.label }}">▾</summary>
+                  <div class="pr-cf-panel" role="dialog" aria-label="Bộ lọc {{ col.label }}">
+                    <div class="pr-cf-head">
+                      <span class="pr-cf-title">Lọc: {{ col.label }}</span>
+                      <button type="button" class="pr-cf-close" data-pr-cf-close aria-label="Đóng">✕</button>
+                    </div>
+                    <input type="search"
+                           class="pr-cf-search"
+                           placeholder="🔍 Tìm nhanh giá trị…"
+                           autocomplete="off"
+                           aria-label="Tìm giá trị trong {{ col.label }}">
+                    <div class="pr-cf-quick">
+                      <button type="button" class="pr-link-btn" data-pr-cf-select="visible">Chọn tất cả (đang hiện)</button>
+                      <span class="muted">·</span>
+                      <button type="button" class="pr-link-btn" data-pr-cf-select="none">Bỏ chọn</button>
+                      <span class="pr-cf-count">{{ cf_vals | length }} đã chọn</span>
+                    </div>
+                    <div class="pr-cf-list">
+                      <label class="pr-cf-opt" data-cf-text="(trong) rong empty blank">
+                        <input type="checkbox"
+                               class="pr-cf-chk"
+                               name="cf_{{ col.key }}"
+                               value="__EMPTY__"
+                               form="pr-col-filter-form"
+                               {% if '__EMPTY__' in cf_vals %} checked{% endif %}>
+                        <span class="muted"><em>(Trống)</em></span>
+                      </label>
+                      {% for opt in opts %}
+                        <label class="pr-cf-opt" data-cf-text="{{ opt }}">
+                          <input type="checkbox"
+                                 class="pr-cf-chk"
+                                 name="cf_{{ col.key }}"
+                                 value="{{ opt }}"
+                                 form="pr-col-filter-form"
+                                 {% if opt in cf_vals %} checked{% endif %}>
+                          <span>{{ opt }}</span>
+                        </label>
+                      {% endfor %}
+                    </div>
                     <div class="pr-cf-actions">
-                      <button type="submit" form="pr-col-filter-form" class="btn btn-primary pr-btn-xs">Áp dụng</button>
-                      {% if cf_val %}
-                        <button type="button" class="btn pr-btn-xs" data-pr-cf-clear="cf_{{ col.key }}">Xoá</button>
-                      {% endif %}
+                      <button type="button" class="btn pr-btn-xs" data-pr-cf-clear="cf_{{ col.key }}">Xoá lọc cột</button>
+                      <button type="submit" form="pr-col-filter-form" class="btn btn-primary pr-btn-xs">✓ Áp dụng</button>
                     </div>
                   </div>
                 </details>

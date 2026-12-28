@@ -3439,13 +3439,14 @@ def fetch_prelim_review(
     query: str = "",
     sort_by: str = "",
     sort_dir: str = "",
-    col_filters: dict[str, str] | None = None,
+    col_filters: dict[str, list[str] | str] | None = None,
+    filter_col_keys: list[str] | tuple[str, ...] | None = None,
     limit: int = 300,
 ) -> dict[str, Any]:
     """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
 
     Default order: Chi Nhánh ASC, Date DESC, Name ASC.
-    Supports allowlisted column sort and per-column selection/text filters.
+    Supports allowlisted column sort and Excel-style multi-select distinct column filters.
     """
     safe_tab = "all" if tab == "all" else "attention"
     safe_group = group.strip().upper()
@@ -3456,49 +3457,56 @@ def fetch_prelim_review(
     safe_limit = max(1, min(int(limit), 600))
     safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS else ""
     safe_dir = "desc" if sort_dir.strip().lower() == "desc" else "asc"
-    active_cf: dict[str, str] = {}
+    active_cf: dict[str, list[str]] = {}
 
-    clauses = ["1=1"]
-    params: dict[str, Any] = {"lim": safe_limit}
+    base_clauses = ["1=1"]
+    base_params: dict[str, Any] = {}
     if safe_tab == "attention":
-        clauses.append('"needsAttention" = TRUE')
+        base_clauses.append('"needsAttention" = TRUE')
     if safe_group in ("KHO_HANG", "BAN_HANG"):
-        clauses.append('"scheduleGroup" = :sg')
-        params["sg"] = safe_group
+        base_clauses.append('"scheduleGroup" = :sg')
+        base_params["sg"] = safe_group
     if bc:
-        clauses.append('"branchCode" = :bc')
-        params["bc"] = bc
+        base_clauses.append('"branchCode" = :bc')
+        base_params["bc"] = bc
     if date_from:
-        clauses.append('"attendanceDate" >= :d0')
-        params["d0"] = date_from
+        base_clauses.append('"attendanceDate" >= :d0')
+        base_params["d0"] = date_from
     if date_to:
-        clauses.append('"attendanceDate" <= :d1')
-        params["d1"] = date_to
+        base_clauses.append('"attendanceDate" <= :d1')
+        base_params["d1"] = date_to
     if q_norm:
-        clauses.append(
+        base_clauses.append(
             '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
             'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q '
             'OR UPPER(COALESCE("punchStatusFlag", \'\')) LIKE :q)'
         )
-        params["q"] = f"%{q_norm.upper()}%"
+        base_params["q"] = f"%{q_norm.upper()}%"
+
+    clauses = list(base_clauses)
+    params: dict[str, Any] = dict(base_params)
+    params["lim"] = safe_limit
 
     if col_filters:
-        for idx, (col_key, raw_val) in enumerate(col_filters.items()):
+        for idx, (col_key, raw_vals) in enumerate(col_filters.items()):
             if col_key not in _PRELIM_COL_KEYS:
                 continue
-            val = (raw_val or "").strip()
-            if not val:
+            vals_list = [raw_vals] if isinstance(raw_vals, str) else list(raw_vals or [])
+            cleaned = [str(v).strip() for v in vals_list if str(v).strip()]
+            if not cleaned:
                 continue
-            active_cf[col_key] = val
-            pname = f"cf_{idx}"
-            if val == "__EMPTY__":
-                clauses.append(f'("{col_key}" IS NULL OR CAST("{col_key}" AS TEXT) = \'\')')
-            elif col_key in PRELIM_DROPDOWN_FILTER_COLS:
-                clauses.append(f'CAST("{col_key}" AS TEXT) = :{pname}')
-                params[pname] = val
-            else:
-                clauses.append(f'UPPER(COALESCE(CAST("{col_key}" AS TEXT), \'\')) LIKE :{pname}')
-                params[pname] = f"%{val.upper()}%"
+            active_cf[col_key] = cleaned
+            want_empty = "__EMPTY__" in cleaned
+            non_empty = [v for v in cleaned if v != "__EMPTY__"]
+            or_parts: list[str] = []
+            if want_empty:
+                or_parts.append(f'("{col_key}" IS NULL OR CAST("{col_key}" AS TEXT) = \'\')')
+            if non_empty:
+                pname = f"cf_{idx}"
+                or_parts.append(f'CAST("{col_key}" AS TEXT) = ANY(:{pname})')
+                params[pname] = non_empty
+            if or_parts:
+                clauses.append("(" + " OR ".join(or_parts) + ")")
 
     if safe_sort:
         dir_sql = "DESC" if safe_dir == "desc" else "ASC"
@@ -3513,6 +3521,7 @@ def fetch_prelim_review(
             'LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC, "shiftCode" ASC'
         )
 
+    base_where_sql = " AND ".join(base_clauses)
     where_sql = " AND ".join(clauses)
     filter_options: dict[str, list[str]] = {}
     with engine.connect() as conn:
@@ -3533,16 +3542,24 @@ def fetch_prelim_review(
                 """
             )
         ).mappings().one()
-        for col_key in sorted(PRELIM_DROPDOWN_FILTER_COLS):
-            vals = conn.execute(
-                text(
-                    f'SELECT DISTINCT CAST("{col_key}" AS TEXT) AS v '
-                    f'FROM hr."vwPrelimReview" '
-                    f'WHERE "{col_key}" IS NOT NULL AND CAST("{col_key}" AS TEXT) <> \'\' '
-                    f'ORDER BY 1 ASC LIMIT 100'
-                )
-            ).scalars().all()
-            filter_options[col_key] = [str(v) for v in vals]
+        opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS]
+        if opt_keys:
+            select_cols_sql = ", ".join(f'"{k}"' for k in opt_keys)
+            opt_rows = conn.execute(
+                text(f'SELECT {select_cols_sql} FROM hr."vwPrelimReview" WHERE {base_where_sql}'),
+                base_params,
+            ).mappings().all()
+            seen_opts: dict[str, set[str]] = {k: set() for k in opt_keys}
+            for orow in opt_rows:
+                for k in opt_keys:
+                    val = orow.get(k)
+                    if val is None:
+                        continue
+                    sval = str(val).strip()
+                    if sval:
+                        seen_opts[k].add(sval)
+            for k in opt_keys:
+                filter_options[k] = sorted(seen_opts[k])[:200]
         rows = [
             dict(r)
             for r in conn.execute(
