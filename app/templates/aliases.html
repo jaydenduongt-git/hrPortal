@@ -11,21 +11,6 @@
   {% endif %}
 </section>
 
-<section class="kpi-grid u-mb-16">
-  <div class="card">
-    <div class="muted">Alias đang chờ duyệt</div>
-    <div class="kpi-val">{{ '⚠ ' ~ data.openCount if data.openCount > 0 else '✓ 0' }}</div>
-  </div>
-  <div class="card">
-    <div class="muted">Tổng Alias (<code>coreEmployeeAlias</code>)</div>
-    <div class="kpi-val">{{ data.aliases | length }}</div>
-  </div>
-  <div class="card">
-    <div class="muted">★ Tên ưu tiên hiển thị</div>
-    <div class="kpi-val">{{ data.aliases | selectattr('isPreferredDisplay') | list | length }}</div>
-  </div>
-</section>
-
 {% if user.role_code in ('FOUNDER', 'HR') %}
 <section class="card u-mb-16">
   <h2>Thêm alias mới (vd: <code>A Châu TC</code> → mã NV)</h2>
