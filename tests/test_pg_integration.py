@@ -1193,6 +1193,53 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone(), (True, True))
 
+            cur.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'hr' AND table_name = 'vwPrelimReview'
+                """
+            )
+            prelim_cols = {r[0] for r in cur.fetchall()}
+            expected_32_sheet_cols = {
+                "employeeCode",
+                "displayName",
+                "employeeNickName",
+                "attendanceDate",
+                "branchCode",
+                "deptName",
+                "workBranchCode",
+                "branchWarning",
+                "shiftCode",
+                "positionCode",
+                "startLocal",
+                "endLocal",
+                "punch1",
+                "punch2",
+                "punch3",
+                "punch4",
+                "lateInMin",
+                "earlyOutMin",
+                "lateOutMin",
+                "punchStatusFlag",
+                "deviceEmployeeCode",
+                "shiftLabel",
+                "weekDayLabel",
+                "shiftCountDay",
+                "totalWorkingMin",
+                "nightMin",
+                "dayMin",
+                "otMin",
+                "totalManDay",
+                "exceptionReview",
+                "scheduleStatus",
+                "extraShiftFlag",
+            }
+            self.assertTrue(
+                expected_32_sheet_cols.issubset(prelim_cols),
+                f"Missing columns: {sorted(expected_32_sheet_cols - prelim_cols)}",
+            )
+
             cur.execute('SELECT "employeeCode" FROM hr."vwEmployeeCurrent" ORDER BY "employeeId" LIMIT 1')
             emp_code = cur.fetchone()[0]
 
