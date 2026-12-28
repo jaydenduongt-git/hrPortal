@@ -157,53 +157,58 @@
     <table class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
         <tr class="pr-head-row">
-          <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">{% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}</th>
-          {% for col in selected_columns %}
-            {% set is_sorted = (review.sort_by == col.key) %}
-            {% set next_dir = 'desc' if (is_sorted and review.sort_dir == 'asc') else 'asc' %}
-            <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
-              <a class="pr-sort-link{% if is_sorted %} is-active{% endif %}"
-                 href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ cf_qs }}&amp;sort={{ col.key }}&amp;dir={{ next_dir }}"
-                 title="Sắp xếp theo {{ col.label }}">
-                <span>{{ col.label }}</span>
-                <span class="pr-sort-arrow">{% if is_sorted %}{{ '↑' if review.sort_dir == 'asc' else '↓' }}{% else %}⇅{% endif %}</span>
-              </a>
-            </th>
-          {% endfor %}
-          <th class="pr-col-act">Quyết định HR (Lưu → Duyệt)</th>
-        </tr>
-        <tr class="pr-filter-row">
           <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
+            {% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}
             {% if review.col_filters %}
               <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ sort_qs }}"
                  class="pr-clear-cf" title="Xoá tất cả lọc cột">✕</a>
             {% endif %}
           </th>
           {% for col in selected_columns %}
+            {% set is_sorted = (review.sort_by == col.key) %}
+            {% set next_dir = 'desc' if (is_sorted and review.sort_dir == 'asc') else 'asc' %}
             {% set cf_val = review.col_filters.get(col.key, '') %}
-            <th class="pr-cf-cell pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
-              {% if col.key in dropdown_filter_cols %}
-                <select name="cf_{{ col.key }}" form="pr-col-filter-form" class="pr-col-filter-select" aria-label="Lọc {{ col.label }}">
-                  <option value="">Tất cả</option>
-                  <option value="__EMPTY__"{% if cf_val == '__EMPTY__' %} selected{% endif %}>(Trống)</option>
-                  {% for opt in review.filter_options.get(col.key, []) %}
-                    <option value="{{ opt }}"{% if cf_val == opt %} selected{% endif %}>{{ opt }}</option>
-                  {% endfor %}
-                </select>
-              {% else %}
-                <input type="search"
-                       name="cf_{{ col.key }}"
-                       value="{{ cf_val }}"
-                       form="pr-col-filter-form"
-                       class="pr-col-filter-input"
-                       placeholder="Lọc…"
-                       aria-label="Lọc {{ col.label }}">
-              {% endif %}
+            <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
+              <div class="pr-th-inner">
+                <a class="pr-sort-link{% if is_sorted %} is-active{% endif %}"
+                   href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ cf_qs }}&amp;sort={{ col.key }}&amp;dir={{ next_dir }}"
+                   title="Sắp xếp theo {{ col.label }}">
+                  <span>{{ col.label }}</span>
+                  <span class="pr-sort-arrow">{% if is_sorted %}{{ '↑' if review.sort_dir == 'asc' else '↓' }}{% else %}⇅{% endif %}</span>
+                </a>
+                <details class="pr-cf-pop{% if cf_val %} is-filtered{% endif %}">
+                  <summary class="pr-cf-btn{% if cf_val %} is-filtered{% endif %}" title="Lọc cột {{ col.label }}" aria-label="Lọc cột {{ col.label }}">▾</summary>
+                  <div class="pr-cf-panel">
+                    <div class="pr-cf-title">Lọc: {{ col.label }}</div>
+                    {% if col.key in dropdown_filter_cols %}
+                      <select name="cf_{{ col.key }}" form="pr-col-filter-form" class="pr-col-filter-select" aria-label="Lọc {{ col.label }}">
+                        <option value="">(Tất cả)</option>
+                        <option value="__EMPTY__"{% if cf_val == '__EMPTY__' %} selected{% endif %}>(Trống)</option>
+                        {% for opt in review.filter_options.get(col.key, []) %}
+                          <option value="{{ opt }}"{% if cf_val == opt %} selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                      </select>
+                    {% else %}
+                      <input type="search"
+                             name="cf_{{ col.key }}"
+                             value="{{ cf_val }}"
+                             form="pr-col-filter-form"
+                             class="pr-col-filter-input"
+                             placeholder="Nhập giá trị lọc…"
+                             aria-label="Lọc {{ col.label }}">
+                    {% endif %}
+                    <div class="pr-cf-actions">
+                      <button type="submit" form="pr-col-filter-form" class="btn btn-primary pr-btn-xs">Áp dụng</button>
+                      {% if cf_val %}
+                        <button type="button" class="btn pr-btn-xs" data-pr-cf-clear="cf_{{ col.key }}">Xoá</button>
+                      {% endif %}
+                    </div>
+                  </div>
+                </details>
+              </div>
             </th>
           {% endfor %}
-          <th class="pr-cf-cell pr-col-act">
-            <button type="submit" form="pr-col-filter-form" class="btn pr-btn-xs">Lọc cột</button>
-          </th>
+          <th class="pr-col-act">Quyết định HR (Lưu → Duyệt)</th>
         </tr>
       </thead>
       <tbody>

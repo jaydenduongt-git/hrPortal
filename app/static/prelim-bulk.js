@@ -84,6 +84,15 @@
   });
 
   document.addEventListener("click", function (evt) {
+    var clearBtn = evt.target.closest("[data-pr-cf-clear]");
+    if (clearBtn) {
+      var fname = clearBtn.getAttribute("data-pr-cf-clear");
+      var inp = document.querySelector('[form="pr-col-filter-form"][name="' + fname + '"]');
+      if (inp) inp.value = "";
+      var cfForm = document.getElementById("pr-col-filter-form");
+      if (cfForm) cfForm.submit();
+      return;
+    }
     var groupBtn = evt.target.closest("[data-pr-group-toggle]");
     if (groupBtn) {
       var gid = groupBtn.getAttribute("data-pr-group-toggle");
@@ -112,10 +121,20 @@
 
   document.addEventListener("keydown", function (evt) {
     if (evt.key === "Escape") {
-      var picker = document.querySelector(".pr-col-picker[open]");
-      if (picker) picker.removeAttribute("open");
+      document.querySelectorAll(".pr-col-picker[open], .pr-cf-pop[open]").forEach(function (el) {
+        el.removeAttribute("open");
+      });
     }
   });
+
+  // Close other column filter popovers when opening a new one
+  document.addEventListener("toggle", function (evt) {
+    var el = evt.target;
+    if (!el || !el.classList || !el.classList.contains("pr-cf-pop") || !el.open) return;
+    document.querySelectorAll(".pr-cf-pop[open]").forEach(function (other) {
+      if (other !== el) other.removeAttribute("open");
+    });
+  }, true);
 
   function applyFrozenOffsets() {
     var table = document.querySelector(".pr-table");

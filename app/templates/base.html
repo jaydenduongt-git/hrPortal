@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=24">
+  <link rel="stylesheet" href="/static/portal.css?v=25">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -16,7 +16,7 @@
   <script src="/static/lich-autocomplete.js?v=2" defer></script>
   {% endif %}
   {% if active_nav == 'prelim_review' %}
-  <script src="/static/prelim-bulk.js?v=5" defer></script>
+  <script src="/static/prelim-bulk.js?v=6" defer></script>
   {% endif %}
 </head>
 <body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger') %} class="page-wide"{% endif %}>
