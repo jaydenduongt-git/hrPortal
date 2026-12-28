@@ -2106,6 +2106,7 @@ def create_app() -> FastAPI:
                 is_preferred=(form.get("is_preferred", "") == "1"),
                 actor_email=user.email,
                 actor_role=user.role_code,
+                dept_name=form.get("dept_name", ""),
             )
             action_vn = "Đã xoay SCD2 (giữ lịch sử cũ)" if res["actionTaken"] == "SCD2_ROTATED" else "Đã cập nhật"
             msg = f"✓ {action_vn}: alias #{res['aliasId']} ('{res['aliasRaw']}')."

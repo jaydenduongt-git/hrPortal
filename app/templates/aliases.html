@@ -158,8 +158,17 @@
                   <summary class="btn pr-btn-xs">✎ Sửa</summary>
                   <form method="post" action="/api/aliases/{{ a.aliasId }}/update" class="alias-edit-panel">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <div class="alias-edit-title">Sửa Alias #{{ a.aliasId }} ({{ a.employeeCode }})</div>
-                    <label>Tên Alias
+                    <div class="alias-edit-title">Sửa Alias #{{ a.aliasId }}</div>
+                    <label>Bộ Phận (<code>deptName</code>)
+                      <input type="text" name="dept_name" value="{{ a.deptName or '' }}" list="alias-dept-list" placeholder="Kho Hàng / Bán Hàng / ...">
+                    </label>
+                    <label>employeeNum (Mã NV)
+                      <input type="text" value="{{ a.employeeCode }}" readonly disabled>
+                    </label>
+                    <label>employeeName (Họ tên)
+                      <input type="text" value="{{ a.displayName }}" readonly disabled>
+                    </label>
+                    <label>employeeNickName (Tên Alias)
                       <input type="text" name="alias_raw" value="{{ a.aliasRaw }}" required>
                     </label>
                     <label>Chi nhánh
@@ -205,4 +214,13 @@
     </table>
   </div>
 </section>
+<datalist id="alias-dept-list">
+  <option value="Kho Hàng"></option>
+  <option value="Bán Hàng"></option>
+  <option value="Điều Phối"></option>
+  <option value="Thu Ngân"></option>
+  <option value="Tài Xế"></option>
+  <option value="Kế Toán"></option>
+  <option value="Quản Lý"></option>
+</datalist>
 {% endblock %}

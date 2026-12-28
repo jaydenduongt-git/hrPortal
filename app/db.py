@@ -2147,6 +2147,7 @@ def update_employee_alias(
     is_preferred: bool,
     actor_email: str,
     actor_role: str,
+    dept_name: str | None = None,
 ) -> dict[str, Any]:
     """SCD2-safe alias edit via hr.\"fnUpdateEmployeeAlias\"."""
     sql = text(
@@ -2159,7 +2160,8 @@ def update_employee_alias(
             CAST(:effective_to AS DATE),
             CAST(:is_preferred AS BOOLEAN),
             CAST(:actor_email AS VARCHAR),
-            CAST(:actor_role AS VARCHAR)
+            CAST(:actor_role AS VARCHAR),
+            CAST(:dept_name AS VARCHAR)
         )
         """
     )
@@ -2175,6 +2177,7 @@ def update_employee_alias(
                 "is_preferred": bool(is_preferred),
                 "actor_email": actor_email.strip(),
                 "actor_role": actor_role.strip().upper(),
+                "dept_name": dept_name.strip() if dept_name is not None else None,
             },
         ).mappings().one()
         return dict(row)
