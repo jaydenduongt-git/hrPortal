@@ -105,6 +105,18 @@ html, body {
   background: #fee2e2;
   color: #991b1b;
 }
+.sync-badge-form {
+  display: inline-flex;
+  margin: 0;
+}
+button.sync-badge {
+  border: none;
+  font: inherit;
+  cursor: pointer;
+}
+button.sync-badge:hover {
+  filter: brightness(0.95);
+}
 
 .lich-tabs {
   display: flex;

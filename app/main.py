@@ -7,6 +7,9 @@ import datetime
 import html
 import io
 import logging
+import os
+import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -1857,12 +1860,22 @@ def create_app() -> FastAPI:
     @application.get("/partials/sync-badge", response_class=HTMLResponse)
     def partial_sync_badge(
         request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
+        settings = get_settings()
+        can_trigger = bool(
+            settings.allow_local_dev_writes and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL")
+        )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/sync_badge.html",
-            context={"request": request, "sync": fetch_mita_sync_status(engine)},
+            context={
+                "request": request,
+                "sync": fetch_mita_sync_status(engine),
+                "can_trigger_sync": can_trigger,
+                "csrf_token": make_csrf_token(user, settings) if can_trigger else "",
+            },
         )
 
     @application.get("/partials/sync-panel", response_class=HTMLResponse)
@@ -1919,11 +1932,41 @@ def create_app() -> FastAPI:
             )
         except DBAPIError as exc:
             raise _map_pg_error(exc) from exc
+        triggered = False
+        if settings.allow_local_dev_writes and not os.environ.get("K_SERVICE"):
+            pg_url = (
+                os.environ.get("SYNC_PG_URL")
+                or os.environ.get("WRITE_DATABASE_URL")
+                or os.environ.get("DATABASE_URL")
+                or ""
+            )
+            log_path = Path("/tmp/hrportal_sync_once.log")
+            cmd = [sys.executable, "-m", "ingest.mitaco.syncDaemon", "--once"]
+            if pg_url:
+                cmd.extend(["--pg-url", pg_url])
+            try:
+                log_fh = log_path.open("a", encoding="utf-8")
+                subprocess.Popen(
+                    cmd,
+                    cwd=str(APP_DIR.parent),
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_fh,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+                log_fh.close()
+                triggered = True
+            except OSError:
+                logger.exception("Failed to spawn local syncDaemon --once")
+        msg_text = str(res["message"])
+        if triggered:
+            msg_text += " — Đã tự động kích hoạt đồng bộ MITACOSQL → PG chạy nền (chỉ đọc)."
         logger.info(
-            "mita_sync_request id=%s status=%s coalesced=%s actorRole=%s",
+            "mita_sync_request id=%s status=%s coalesced=%s triggered=%s actorRole=%s",
             res["requestId"],
             res["statusCode"],
             res["coalesced"],
+            triggered,
             user.role_code,
         )
         if "application/json" in request.headers.get("accept", ""):
@@ -1932,12 +1975,13 @@ def create_app() -> FastAPI:
                     "requestId": int(res["requestId"]),
                     "statusCode": res["statusCode"],
                     "coalesced": bool(res["coalesced"]),
+                    "triggered": triggered,
                     "requestedDate": res["requestedDate"].isoformat() if res.get("requestedDate") else None,
-                    "message": res["message"],
+                    "message": msg_text,
                 }
             )
         return RedirectResponse(
-            url=f"/sync?{urlencode({'msg': str(res['message'])})}",
+            url=f"/sync?{urlencode({'msg': msg_text})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
