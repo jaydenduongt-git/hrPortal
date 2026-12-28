@@ -73,7 +73,7 @@ payroll_rows AS (
         )::VARCHAR(20) AS "scheduleGroup"
     FROM hr."corePayrollFinal" pf
     JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = pf."employeeId"
-    LEFT JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
+    JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
     LEFT JOIN LATERAL (
         SELECT bs0."scheduleGroup"
         FROM hr."coreBranchShift" bs0
@@ -154,7 +154,7 @@ unscheduled_punches AS (
         )::VARCHAR(20) AS "scheduleGroup"
     FROM punch_agg pa
     JOIN hr."vwEmployeeCurrent" e ON e."employeeCode" = pa."employeeCode"
-    LEFT JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
+    JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
     LEFT JOIN LATERAL (
         SELECT
             CASE WHEN hr."fnShiftKey"(pf_last."shiftCode"::text) ~ '_(XLDH|TN)_' THEN 'BAN_HANG' ELSE 'KHO_HANG' END AS "scheduleGroup"
