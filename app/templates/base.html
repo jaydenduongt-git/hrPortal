@@ -7,11 +7,11 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=31">
+  <link rel="stylesheet" href="/static/portal.css?v=32">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
-  <script src="/static/hr-grid.js?v=3" defer></script>
+  <script src="/static/hr-grid.js?v=4" defer></script>
   {% if active_nav == 'lich' %}
   <script src="/static/lich-share.js" defer></script>
   <script src="/static/lich-autocomplete.js?v=2" defer></script>
@@ -20,7 +20,7 @@
   <script src="/static/prelim-bulk.js?v=7" defer></script>
   {% endif %}
 </head>
-<body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger') %} class="page-wide"{% endif %}>
+<body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger', 'aliases') %} class="page-wide"{% endif %}>
   <div class="app-header">
   <header class="topbar">
     <div class="brand">PMK Foods · Cổng Nhân Sự (Chỉ đọc)</div>

@@ -630,7 +630,44 @@
     }
   });
   document.addEventListener("keydown", function (evt) {
-    if (evt.key === "Escape" && activeState) closePopup();
+    if (evt.key === "Escape") {
+      if (activeState) closePopup();
+      document.querySelectorAll(".alias-edit-pop[open]").forEach(function (el) {
+        el.removeAttribute("open");
+      });
+    }
+  });
+  // Position .alias-edit-panel fixed inside viewport so table-wrap never clips it
+  document.addEventListener("toggle", function (evt) {
+    var pop = evt.target;
+    if (!pop || !pop.classList || !pop.classList.contains("alias-edit-pop") || !pop.open) return;
+    document.querySelectorAll(".alias-edit-pop[open]").forEach(function (other) {
+      if (other !== pop) other.removeAttribute("open");
+    });
+    var summary = pop.querySelector("summary");
+    var panel = pop.querySelector(".alias-edit-panel");
+    if (summary && panel) positionPopup(summary, panel);
+  }, true);
+  // Quick filter pills on /aliases (data-alias-filter)
+  document.addEventListener("click", function (evt) {
+    var pill = evt.target.closest("[data-alias-filter]");
+    if (!pill) return;
+    var mode = pill.getAttribute("data-alias-filter");
+    document.querySelectorAll("[data-alias-filter]").forEach(function (p) {
+      p.classList.toggle("is-active", p === pill);
+    });
+    document.querySelectorAll(".alias-table tbody tr").forEach(function (tr) {
+      if (tr.children.length <= 1) return;
+      var src = tr.getAttribute("data-alias-source") || "";
+      var pref = tr.getAttribute("data-alias-pref") === "1";
+      var act = tr.getAttribute("data-alias-active") === "1";
+      var show = true;
+      if (mode === "SHEET_SEED" || mode === "MITA_NICK" || mode === "MANUAL") show = (src === mode);
+      else if (mode === "PREFERRED") show = pref;
+      else if (mode === "ACTIVE") show = act;
+      else if (mode === "RETIRED") show = !act;
+      tr.hidden = !show;
+    });
   });
   window.addEventListener("resize", function () {
     if (activeState) positionPopup(activeState.btn, activeState.panel);

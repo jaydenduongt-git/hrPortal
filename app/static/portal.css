@@ -3540,22 +3540,37 @@ body.page-wide .container {
   display: none;
 }
 .alias-edit-panel {
-  position: absolute;
-  right: 0;
-  left: auto;
-  top: calc(100% + 4px);
-  z-index: 90;
-  width: 280px;
+  position: fixed;
+  left: 16px;
+  top: 90px;
+  z-index: 200;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px;
+  gap: 8px;
+  padding: 12px 14px;
   background: #ffffff;
   border: 1px solid #94a3b8;
   border-radius: 10px;
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.28);
   text-align: left;
   white-space: normal;
+}
+.alias-table th,
+.alias-table td {
+  white-space: nowrap;
+  padding: 5px 8px;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.alias-filter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 .alias-edit-title {
   font-size: 12px;
