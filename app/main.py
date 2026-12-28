@@ -65,6 +65,8 @@ from app.db import (
     fetch_punch_day_detail,
     fetch_schedule_cell,
     approve_attendance_decision,
+    bulk_approve_attendance_decisions,
+    fetch_pending_decision_ids,
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
@@ -2913,6 +2915,44 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/duyet-cong/approve-bulk")
+    async def api_bulk_approve_attendance_decisions(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form_data = await request.form()
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=str(form_data.get("csrf_token", "")))
+        approve_all = str(form_data.get("approve_all_pending", "")) == "1"
+        if approve_all:
+            ids = fetch_pending_decision_ids(get_engine())
+        else:
+            ids = []
+            for raw in form_data.getlist("decision_ids"):
+                s = str(raw).strip()
+                if s.isdigit():
+                    ids.append(int(s))
+        tab = str(form_data.get("tab", "attention")).strip()
+        try:
+            res = bulk_approve_attendance_decisions(
+                get_write_engine(),
+                decision_ids=ids,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = (
+                f"✓ Đã duyệt hàng loạt {res['approvedCount']} bản ghi và chuyển sang tab Đã duyệt"
+                + (f" (bỏ qua {res['skippedCount']})." if res["skippedCount"] else ".")
+            )
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể duyệt hàng loạt: {orig_msg}"
         return RedirectResponse(
             url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,

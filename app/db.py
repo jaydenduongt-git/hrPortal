@@ -3537,6 +3537,47 @@ def approve_attendance_decision(
         return dict(row)
 
 
+def bulk_approve_attendance_decisions(
+    write_engine: Engine,
+    *,
+    decision_ids: Sequence[int],
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, int]:
+    """Mass-approve PENDING SCD2 decisions via hr.\"fnBulkApproveAttendanceDecisions\"."""
+    clean_ids = [int(x) for x in decision_ids if int(x) > 0]
+    if not clean_ids:
+        return {"approvedCount": 0, "skippedCount": 0}
+    sql = text(
+        """
+        SELECT * FROM hr."fnBulkApproveAttendanceDecisions"(
+            CAST(:decision_ids AS BIGINT[]),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "decision_ids": clean_ids,
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return {"approvedCount": int(row["approvedCount"]), "skippedCount": int(row["skippedCount"])}
+
+
+def fetch_pending_decision_ids(engine: Engine) -> list[int]:
+    """Return all currently PENDING decisionIds from hr.\"vwAttendanceDecisionCurrent\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text('SELECT "decisionId" FROM hr."vwAttendanceDecisionCurrent" WHERE "decisionStatus" = \'PENDING\'')
+        ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
 def generate_rotation_draft(
     write_engine: Engine,
     *,

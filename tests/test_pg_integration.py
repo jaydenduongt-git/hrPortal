@@ -1240,6 +1240,23 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], "APPROVED")
 
+            # Bulk approve two new PENDING decisions
+            cur.execute(
+                'SELECT "decisionId" FROM hr."fnRecordAttendanceDecision"(%s, DATE \'2026-12-23\', \'CI_SHIFT_B1\', NULL, TRUE, FALSE, FALSE, \'b1\', \'hr1@ci.pmk\', \'HR\')',
+                (emp_code,),
+            )
+            d1 = cur.fetchone()[0]
+            cur.execute(
+                'SELECT "decisionId" FROM hr."fnRecordAttendanceDecision"(%s, DATE \'2026-12-24\', \'CI_SHIFT_B2\', NULL, FALSE, TRUE, FALSE, \'b2\', \'hr1@ci.pmk\', \'HR\')',
+                (emp_code,),
+            )
+            d2 = cur.fetchone()[0]
+            cur.execute(
+                'SELECT "approvedCount", "skippedCount" FROM hr."fnBulkApproveAttendanceDecisions"(ARRAY[%s, %s]::BIGINT[], \'ops@ci.pmk\', \'OPS_PAYROLL\')',
+                (d1, d2),
+            )
+            self.assertEqual(cur.fetchone(), (2, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
