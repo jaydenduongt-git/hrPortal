@@ -68,6 +68,9 @@ from app.db import (
     fetch_schedule_dashboard,
     fetch_schedule_matrix,
     fetch_schedule_matrix_unified,
+    fetch_schedule_rules_page,
+    generate_weeks_from_anchor,
+    transition_schedule_approval,
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
@@ -2777,6 +2780,127 @@ def create_app() -> FastAPI:
             dest_week = form.get("source_week", target_monday.isoformat()).strip()
         return RedirectResponse(
             url=f"/lich?{urlencode({'group': grp, 'branch': branch_code, 'week': dest_week, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/lich/nguyen-tac", response_class=HTMLResponse)
+    def schedule_rules_page(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        rules_data = fetch_schedule_rules_page(engine)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="schedule_rules.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "lich_rules",
+                "page_title": "Bảng Nguyên tắc Lịch",
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+                **rules_data,
+            },
+        )
+
+    @application.post("/api/schedule/approval")
+    async def api_schedule_approval(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            vid = int(form.get("version_id", "0"))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="version_id không hợp lệ.",
+            ) from exc
+        action = form.get("action", "").strip().upper()
+        reason = form.get("reason", "").strip()
+        branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        week = form.get("week", "").strip()
+        try:
+            res = transition_schedule_approval(
+                get_write_engine(),
+                version_id=vid,
+                action=action,
+                reason=reason,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã cập nhật trạng thái duyệt {res['branchCode']} tuần {res['periodStart']}: {res['approvalStatus']} ({res['versionStatus']})."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật trạng thái duyệt: {orig_msg}"
+        params = {"group": grp, "branch": branch_code, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/schedule/generate-12w")
+    async def api_generate_12w_from_anchor(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            anchor_monday = datetime.date.fromisoformat(form.get("anchor_monday", "2026-12-28").strip())
+            target_start = datetime.date.fromisoformat(form.get("target_start", "2027-01-04").strip())
+            weeks = max(1, min(int(form.get("weeks", "12")), 12))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số tạo lịch 12 tuần không hợp lệ.",
+            ) from exc
+        commit = form.get("commit", "0") == "1"
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        week = form.get("week", "").strip()
+        try:
+            rows = generate_weeks_from_anchor(
+                get_write_engine(),
+                anchor_monday=anchor_monday,
+                target_start=target_start,
+                weeks=weeks,
+                branch_codes=("CN1", "CN2", "CN3", "CN4"),
+                commit=commit,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            created_cnt = sum(1 for r in rows if r["actionStatus"] in ("CREATE", "CREATED"))
+            skipped_cnt = sum(1 for r in rows if r["actionStatus"] == "SKIP")
+            tet_cnt = sum(1 for r in rows if r.get("isTetWindow"))
+            total_ins = sum(int(r.get("insertedRows") or 0) for r in rows)
+            if commit:
+                msg = (
+                    f"✓ Đã tạo {created_cnt} tuần lịch (bỏ qua {skipped_cnt} tuần đã có/khóa, "
+                    f"tổng {total_ins} ca mới). Lưu ý: {tet_cnt} bản ghi rơi vào dịp Tết 2027 (06/02)."
+                )
+            else:
+                msg = (
+                    f"🔎 Xem trước: sẽ tạo {created_cnt} tuần lịch (CN1–CN4), bỏ qua {skipped_cnt} tuần "
+                    f"(đã có/khóa/chỉnh tay). Lưu ý: {tet_cnt} mục rơi vào Tết 2027 (06/02)."
+                )
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể tạo lịch 12 tuần: {orig_msg}"
+        params = {"group": grp, "branch": branch_code, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

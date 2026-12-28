@@ -1124,6 +1124,64 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute('SELECT "versionId", "branchCode", "periodStart" FROM hr."vwScheduleVersions" LIMIT 5')
             cur.fetchall()
 
+    def test_schedule_approval_and_rules_views(self) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    has_table_privilege('hr_portal_ro', 'hr."vwRotationRuleMatrix"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwStaffingRules"', 'SELECT'),
+                    has_table_privilege('hr_portal_ro', 'hr."vwBranchShiftRotationModes"', 'SELECT')
+                """
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True))
+
+            cur.execute('SELECT "branchId", "branchCode" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1')
+            b_id, b_code = cur.fetchone()
+            cur.execute(
+                'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
+                "VALUES (%s, DATE '2027-07-05', 7, 'DRAFT') RETURNING \"versionId\"",
+                (b_id,),
+            )
+            vid = cur.fetchone()[0]
+
+            # SUBMIT by HR
+            cur.execute(
+                'SELECT "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'SUBMIT\', \'\', \'hr1@ci.pmk\', \'HR\')',
+                (vid,),
+            )
+            self.assertEqual(cur.fetchone()[0], "PENDING_APPROVAL")
+
+            # Self-approval by HR MUST fail with 42501
+            cur.execute("SAVEPOINT sp_self_app")
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                cur.execute(
+                    'SELECT * FROM hr."fnTransitionScheduleApproval"(%s, \'APPROVE\', \'\', \'hr1@ci.pmk\', \'HR\')',
+                    (vid,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_self_app")
+
+            # Approve by FOUNDER -> APPROVED + PUBLISHED
+            cur.execute(
+                'SELECT "versionStatus", "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'APPROVE\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                (vid,),
+            )
+            self.assertEqual(cur.fetchone(), ("PUBLISHED", "APPROVED"))
+
+            # Reopen -> DRAFT + DRAFT
+            cur.execute(
+                'SELECT "versionStatus", "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'REOPEN\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                (vid,),
+            )
+            self.assertEqual(cur.fetchone(), ("DRAFT", "DRAFT"))
+
+            # Preview 12-week generator flags Tết 2027 (2027-02-01 & 2027-02-08)
+            cur.execute(
+                'SELECT COUNT(*) FROM hr."fnGenerateWeeksFromAnchor"(DATE \'2026-12-28\', DATE \'2027-01-04\', 12, ARRAY[%s]::VARCHAR[], FALSE, \'founder@ci.pmk\', \'FOUNDER\') WHERE "isTetWindow" = TRUE',
+                (b_code,),
+            )
+            self.assertEqual(cur.fetchone()[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

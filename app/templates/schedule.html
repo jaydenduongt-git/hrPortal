@@ -74,6 +74,58 @@
       <span class="lich-status-pill{% if matrix.activeVersionStatus == 'PUBLISHED' %} is-pub{% elif matrix.activeVersionStatus == 'LOCKED' %} is-lock{% else %} is-draft{% endif %}">
         {{ 'TỔNG HỢP' if is_unified else (matrix.activeVersionStatus or 'DRAFT') }}
       </span>
+      {% if not is_unified and matrix.activeVersionId %}
+        {% set app_st = matrix.activeApprovalStatus | default('DRAFT') %}
+        <span class="lich-status-pill{% if app_st == 'APPROVED' %} is-pub{% elif app_st == 'PENDING_APPROVAL' %} is-pending{% elif app_st == 'REJECTED' %} is-lock{% else %} is-draft{% endif %}"
+              title="{% if matrix.activeRejectionReason %}Lý do từ chối: {{ matrix.activeRejectionReason }}{% elif matrix.activeApprovedBy %}Duyệt bởi: {{ matrix.activeApprovedBy }}{% elif matrix.activeSubmittedBy %}Gửi duyệt bởi: {{ matrix.activeSubmittedBy }}{% else %}Chưa gửi duyệt{% endif %}">
+          {% if app_st == 'APPROVED' %}ĐÃ DUYỆT{% elif app_st == 'PENDING_APPROVAL' %}CHỜ DUYỆT{% elif app_st == 'REJECTED' %}TỪ CHỐI{% else %}NHÁP{% endif %}
+        </span>
+        {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+          <span class="lich-approval-bar">
+            {% if app_st in ('DRAFT', 'REJECTED') %}
+              <form method="post" action="/api/schedule/approval" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_id" value="{{ matrix.activeVersionId }}">
+                <input type="hidden" name="action" value="SUBMIT">
+                <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                <input type="hidden" name="group" value="{{ grp }}">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn lich-ctl-btn">Gửi duyệt</button>
+              </form>
+            {% elif app_st == 'PENDING_APPROVAL' and user.role_code in ('FOUNDER', 'HR') %}
+              <form method="post" action="/api/schedule/approval" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_id" value="{{ matrix.activeVersionId }}">
+                <input type="hidden" name="action" value="APPROVE">
+                <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                <input type="hidden" name="group" value="{{ grp }}">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt</button>
+              </form>
+              <form method="post" action="/api/schedule/approval" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_id" value="{{ matrix.activeVersionId }}">
+                <input type="hidden" name="action" value="REJECT">
+                <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                <input type="hidden" name="group" value="{{ grp }}">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <input type="text" name="reason" class="lich-reject-input" placeholder="Lý do từ chối..." required>
+                <button type="submit" class="btn lich-ctl-btn">✕ Từ chối</button>
+              </form>
+            {% elif app_st == 'APPROVED' and user.role_code in ('FOUNDER', 'HR') %}
+              <form method="post" action="/api/schedule/approval" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_id" value="{{ matrix.activeVersionId }}">
+                <input type="hidden" name="action" value="REOPEN">
+                <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                <input type="hidden" name="group" value="{{ grp }}">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn lich-ctl-btn">↺ Mở lại</button>
+              </form>
+            {% endif %}
+          </span>
+        {% endif %}
+      {% endif %}
       {% if not writes_enabled %}
         <span class="badge badge-warn">Chỉ đọc</span>
       {% endif %}
@@ -317,36 +369,26 @@
     <span>↻ Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</span>
     <span class="muted">Mở công cụ sinh lịch từ Nguyên Tắc</span>
   </summary>
-  <form method="post" action="/api/schedule/generate" class="lich-gen-form">
+  <form method="post" action="/api/schedule/generate-12w" class="lich-gen-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="group" value="{{ grp }}">
+    <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+    <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
     <label class="lich-gen-field">
-      <span>Mã mẫu xoay (Nguyên Tắc)</span>
-      {% if rotation_patterns %}
-        <select name="pattern_code" required>
-          {% for p in rotation_patterns %}
-            <option value="{{ p.patternCode }}"{% if p.branchCode == matrix.activeBranch %} selected{% endif %}>
-              {{ p.patternCode }} · {{ p.branchCode }} {{ p.deptCode }} ({{ p.cycleWeeks }} tuần, {{ p.groupSize }} vị trí)
-            </option>
-          {% endfor %}
-        </select>
-      {% else %}
-        <input type="text" name="pattern_code" placeholder="CN1_KH_3" required>
-      {% endif %}
-    </label>
-    <label class="lich-gen-field">
-      <span>Thứ Hai gốc</span>
+      <span>Tuần đang vận hành (gốc CN1–CN4)</span>
       <input type="date" name="anchor_monday" value="2026-12-28" required>
     </label>
     <label class="lich-gen-field">
-      <span>Bắt đầu chu kỳ</span>
-      <input type="date" name="cycle_start" value="2026-12-28" required>
+      <span>Bắt đầu tạo từ Thứ Hai</span>
+      <input type="date" name="target_start" value="2027-01-04" required>
     </label>
     <label class="lich-gen-field">
-      <span>Số ngày (7–84)</span>
-      <input type="number" name="horizon_days" value="84" min="7" max="84" required>
+      <span>Số tuần (1–12)</span>
+      <input type="number" name="weeks" value="12" min="1" max="12" required>
     </label>
     <div class="lich-gen-submit">
-      <button type="submit" class="btn btn-primary" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp</button>
+      <button type="submit" name="commit" value="0" class="btn lich-ctl-btn" {% if not writes_enabled %}disabled{% endif %}>🔎 Xem trước</button>
+      <button type="submit" name="commit" value="1" class="btn btn-primary lich-ctl-btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp 12 tuần</button>
     </div>
   </form>
 </details>

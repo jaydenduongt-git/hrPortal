@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=16">
+  <link rel="stylesheet" href="/static/portal.css?v=17">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -32,11 +32,12 @@
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('lich', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
+      <summary class="{{ 'active' if active_nav in ('lich', 'lich_rules', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
       <div class="nav-menu">
         <a href="/lich?group=KHO_HANG" class="{{ 'active' if active_nav == 'lich' and active_group|default('KHO_HANG') == 'KHO_HANG' else '' }}">Kho Hàng</a>
         <a href="/lich?group=BAN_HANG" class="{{ 'active' if active_nav == 'lich' and active_group|default('') == 'BAN_HANG' else '' }}">Bán Hàng</a>
         <div class="nav-divider" role="separator"></div>
+        <a href="/lich/nguyen-tac" class="{{ 'active' if active_nav == 'lich_rules' else '' }}">Bảng Nguyên tắc</a>
         <a href="/aliases" class="{{ 'active' if active_nav == 'aliases' else '' }}">Alias NV (Biệt danh)</a>
       </div>
     </details>

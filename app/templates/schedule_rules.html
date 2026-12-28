@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="lich-rules-header">
+  <div>
+    <h1>Bảng Nguyên tắc Lịch Xoay Ca</h1>
+    <p class="muted">Nguồn dữ liệu trực tiếp từ PostgreSQL (chỉ đọc) — quy tắc xoay ca, phân loại <code>ROTATE</code> / <code>COPY_FORWARD</code> và định mức nhân sự tối thiểu.</p>
+  </div>
+  <div class="lich-rules-actions">
+    <a href="/lich?group=KHO_HANG" class="btn lich-ctl-btn">← Lịch Kho Hàng</a>
+    <a href="/lich?group=BAN_HANG" class="btn lich-ctl-btn">← Lịch Bán Hàng</a>
+  </div>
+</div>
+
+<section class="card lich-rules-card">
+  <h2>1. Trạng thái duyệt các tuần lịch (<code>CN1–CN4</code>)</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Tuần (Thứ Hai)</th>
+          <th>CN</th>
+          <th>Phiên bản</th>
+          <th>Trạng thái lịch</th>
+          <th>Trạng thái duyệt</th>
+          <th>Người gửi</th>
+          <th>Người duyệt</th>
+          <th>Lý do từ chối</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in versions %}
+        <tr>
+          <td><strong>T{{ v.periodStart.isocalendar()[1] }}</strong> · {{ v.periodStart.strftime('%d/%m/%Y') }}</td>
+          <td><code>{{ v.branchCode }}</code></td>
+          <td>#{{ v.versionId }} ({{ v.horizonDays }}d)</td>
+          <td><span class="lich-status-pill{% if v.versionStatus == 'PUBLISHED' %} is-pub{% elif v.versionStatus == 'LOCKED' %} is-lock{% else %} is-draft{% endif %}">{{ v.versionStatus }}</span></td>
+          <td>
+            <span class="lich-status-pill{% if v.approvalStatus == 'APPROVED' %} is-pub{% elif v.approvalStatus == 'PENDING_APPROVAL' %} is-pending{% elif v.approvalStatus == 'REJECTED' %} is-lock{% else %} is-draft{% endif %}">
+              {{ v.approvalStatus }}
+            </span>
+          </td>
+          <td class="muted">{{ v.submittedBy or '—' }}</td>
+          <td class="muted">{{ v.approvedBy or '—' }}</td>
+          <td class="muted">{{ v.rejectionReason or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="muted">Chưa có bản lịch nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card lich-rules-card">
+  <h2>2. Định mức nhân sự tối thiểu (<code>coreStaffingRule</code>)</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Chi nhánh</th>
+          <th>Bộ phận</th>
+          <th>Tối thiểu / ngày</th>
+          <th>Hiệu lực từ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in staffing_rules %}
+        <tr>
+          <td><code>{{ r.branchCode }}</code></td>
+          <td><strong>{{ r.deptCode }}</strong></td>
+          <td><strong>{{ r.minHeadcount }}</strong> NV</td>
+          <td class="muted">{{ r.effectiveFrom }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">Chưa cấu hình định mức nhân sự.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card lich-rules-card">
+  <h2>3. Mẫu xoay ca đã cài đặt (<code>vwRotationPatternOptions</code>)</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Mã mẫu</th>
+          <th>CN</th>
+          <th>Bộ phận</th>
+          <th>Số vị trí</th>
+          <th>Chu kỳ (tuần)</th>
+          <th>Số quy tắc (ngày × vị trí)</th>
+          <th>Hiệu lực từ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in rotation_patterns %}
+        <tr>
+          <td><code>{{ p.patternCode }}</code></td>
+          <td><code>{{ p.branchCode }}</code></td>
+          <td><strong>{{ p.deptCode }}</strong></td>
+          <td>{{ p.groupSize }}</td>
+          <td>{{ p.cycleWeeks }} tuần</td>
+          <td>{{ p.ruleCount }}</td>
+          <td class="muted">{{ p.effectiveFrom }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="muted">Chưa có mẫu xoay ca nào được cấu hình.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card lich-rules-card">
+  <h2>4. Phân loại chế độ xoay theo ca (<code>ROTATE</code> / <code>COPY_FORWARD</code>)</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>CN</th>
+          <th>Nhóm</th>
+          <th>Mã ca</th>
+          <th>Khung giờ</th>
+          <th>Chế độ</th>
+          <th>Bộ phận / Vị trí</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in rotation_modes %}
+        <tr>
+          <td><code>{{ m.branchCode }}</code></td>
+          <td>{{ 'Bán Hàng' if m.scheduleGroup == 'BAN_HANG' else 'Kho Hàng' }}</td>
+          <td><code>{{ m.shiftCode }}</code></td>
+          <td>{{ m.startLocal | string | truncate(5, True, '') }}–{{ m.endLocal | string | truncate(5, True, '') }}</td>
+          <td>
+            <span class="lich-status-pill{% if m.rotationMode == 'ROTATE' %} is-pub{% else %} is-pending{% endif %}">
+              {{ 'XOAY CA' if m.rotationMode == 'ROTATE' else 'CỐ ĐỊNH / COPY' }}
+            </span>
+          </td>
+          <td class="muted">{{ m.deptName or '—' }}{% if m.positionCode %} · {{ m.positionCode }}{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted">Chưa có dữ liệu ca theo chi nhánh.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

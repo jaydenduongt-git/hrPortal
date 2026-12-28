@@ -2560,7 +2560,8 @@ def fetch_schedule_matrix(
         ver_row = conn.execute(
             text(
                 """
-                SELECT "versionId", "versionStatus"
+                SELECT "versionId", "versionStatus", "approvalStatus",
+                       "submittedBy", "approvedBy", "rejectionReason"
                 FROM hr."vwScheduleVersions"
                 WHERE "branchCode" = :bc AND "periodStart" = :ws
                 ORDER BY "versionId" DESC
@@ -2600,6 +2601,10 @@ def fetch_schedule_matrix(
     cells: dict[tuple[str, datetime.date], list[dict[str, Any]]] = {}
     active_version_id: int | None = int(ver_row["versionId"]) if ver_row else None
     active_version_status: str = str(ver_row["versionStatus"]) if ver_row else "DRAFT"
+    active_approval_status: str = str(ver_row["approvalStatus"]) if ver_row else "DRAFT"
+    active_submitted_by: str | None = str(ver_row["submittedBy"]) if (ver_row and ver_row["submittedBy"]) else None
+    active_approved_by: str | None = str(ver_row["approvedBy"]) if (ver_row and ver_row["approvedBy"]) else None
+    active_rejection_reason: str | None = str(ver_row["rejectionReason"]) if (ver_row and ver_row["rejectionReason"]) else None
     for r in rows:
         if active_version_id is None:
             active_version_id = int(r["versionId"])
@@ -2731,6 +2736,10 @@ def fetch_schedule_matrix(
         "createdWeekCount": len(created_weeks),
         "activeVersionId": active_version_id,
         "activeVersionStatus": active_version_status,
+        "activeApprovalStatus": active_approval_status,
+        "activeSubmittedBy": active_submitted_by,
+        "activeApprovedBy": active_approved_by,
+        "activeRejectionReason": active_rejection_reason,
         "days": days,
         "dayLocks": day_locks,
         "shifts": shift_order,
@@ -3210,6 +3219,120 @@ def clone_schedule_week_all(
         "branchesCloned": branches_ok,
         "branchesSkipped": branches_skipped,
     }
+
+
+def fetch_schedule_rules_page(engine: Engine) -> dict[str, Any]:
+    """Read-only data for /lich/nguyen-tac strictly from vw* views."""
+    with engine.connect() as conn:
+        versions = [
+            dict(r)
+            for r in conn.execute(
+                text('SELECT * FROM hr."vwScheduleVersions" ORDER BY "periodStart" DESC, "branchCode" ASC')
+            ).mappings().all()
+        ]
+        staffing_rules = [
+            dict(r)
+            for r in conn.execute(
+                text('SELECT * FROM hr."vwStaffingRules" ORDER BY "branchCode" ASC, "deptCode" ASC')
+            ).mappings().all()
+        ]
+        rotation_patterns = [
+            dict(r)
+            for r in conn.execute(
+                text('SELECT * FROM hr."vwRotationPatternOptions" ORDER BY "branchCode" ASC, "patternCode" ASC')
+            ).mappings().all()
+        ]
+        rotation_modes = [
+            dict(r)
+            for r in conn.execute(
+                text(
+                    'SELECT * FROM hr."vwBranchShiftRotationModes" '
+                    'ORDER BY "branchCode" ASC, "scheduleGroup" ASC, "startLocal" ASC, "shiftCode" ASC'
+                )
+            ).mappings().all()
+        ]
+    return {
+        "versions": versions,
+        "staffing_rules": staffing_rules,
+        "rotation_patterns": rotation_patterns,
+        "rotation_modes": rotation_modes,
+    }
+
+
+def transition_schedule_approval(
+    write_engine: Engine,
+    *,
+    version_id: int,
+    action: str,
+    reason: str = "",
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Transition weekly approval status via hr.\"fnTransitionScheduleApproval\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnTransitionScheduleApproval"(
+            CAST(:version_id AS BIGINT),
+            CAST(:action AS VARCHAR),
+            CAST(:reason AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            sql,
+            {
+                "version_id": int(version_id),
+                "action": action.strip().upper(),
+                "reason": reason.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
+def generate_weeks_from_anchor(
+    write_engine: Engine,
+    *,
+    anchor_monday: datetime.date,
+    target_start: datetime.date,
+    weeks: int = 12,
+    branch_codes: Sequence[str] = ("CN1", "CN2", "CN3", "CN4"),
+    commit: bool = False,
+    actor_email: str,
+    actor_role: str,
+) -> list[dict[str, Any]]:
+    """Preview (commit=False) or generate (commit=True) 1..12 weekly DRAFTs from the full 7-day anchor week."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnGenerateWeeksFromAnchor"(
+            CAST(:anchor_monday AS DATE),
+            CAST(:target_start AS DATE),
+            CAST(:weeks AS INTEGER),
+            CAST(:branch_codes AS VARCHAR[]),
+            CAST(:commit AS BOOLEAN),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        rows = conn.execute(
+            sql,
+            {
+                "anchor_monday": anchor_monday,
+                "target_start": target_start,
+                "weeks": int(weeks),
+                "branch_codes": [str(b).strip().upper() for b in branch_codes],
+                "commit": bool(commit),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().all()
+        return [dict(r) for r in rows]
 
 
 def generate_rotation_draft(
