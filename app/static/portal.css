@@ -3386,6 +3386,77 @@ body.page-wide .container {
   border-color: #0f766e;
   color: #ffffff;
 }
+
+/* ============================================================================
+ * PMK World-Class Filter Bar & Select Dropdown Standard (All Pages)
+ * Applied uniformly to .filter-bar, .pr-toolbar, and every <select> / control.
+ * ============================================================================ */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  margin-bottom: 12px;
+}
+.filter-bar select,
+.filter-bar input[type="text"],
+.filter-bar input[type="search"],
+.filter-bar input[type="date"],
+.filter-bar input[type="number"],
+.pr-toolbar select,
+.lich-inline-select {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  line-height: 28px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.filter-bar select:hover,
+.filter-bar input:hover,
+.pr-toolbar select:hover,
+.lich-inline-select:hover {
+  border-color: #94a3b8;
+}
+.filter-bar select:focus,
+.filter-bar input:focus,
+.pr-toolbar select:focus,
+.lich-inline-select:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.15);
+}
+.filter-bar button[type="submit"] {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* Ensure cascading top nav menus always float above sticky grid headers & popovers */
+.app-header {
+  z-index: 120;
+}
+.nav-menu {
+  z-index: 130;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+}
+.nav-submenu {
+  z-index: 140;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.18);
+}
 .pr-clear-cf {
   display: inline-flex;
   align-items: center;

@@ -1,0 +1,32 @@
+# PMK HR Portal — World-Class Menu, Filter & Grid Standard
+
+Single source of truth for **every** navigation menu, filter bar, dropdown, and data grid across `hrPortal`.
+
+## 1. Strict Security & CSP Rules (Non-Negotiable)
+- `script-src 'self'`, `style-src 'self'` — **0 inline `style=` attributes, 0 inline `<script>`, 0 `eval`**.
+- Server-side SQL filters/sorts MUST use an explicit column allowlist (e.g., `_PRELIM_COL_KEYS` in `app/db.py`).
+
+## 2. Navigation & Cascading Menus (`base.html` + `nav.js` + `portal.css`)
+- **Layering (`z-index`):** `.app-header` (`120`) < `.nav-menu` (`130`) < `.nav-submenu` (`140`) < Excel filter popups (`200`). Menus never clip under sticky grid headers (`4/5/12`).
+- **Behavior:** Hover + click accessible, `Esc` and click-outside close, single active group highlight, rounded `10px` surface with crisp `#cbd5e1` border and elevation shadow.
+
+## 3. Filter Bars & `<select>` Dropdowns (All Pages)
+- Uniform **`30px` height**, **`7px` border-radius**, `#cbd5e1` border, `#94a3b8` hover, `#0f766e` focus ring across `.filter-bar`, `.pr-toolbar`, and `.lich-inline-select`.
+- Shared styling applies automatically to every `select`, `input[type="text|search|date|number"]`, and submit button inside `.filter-bar` / `.pr-toolbar`.
+
+## 4. Data Grids & Column Filter Popups (`hr-grid.js` + `.hr-grid-table`)
+- **Single-row sticky `<thead>`** (`border-collapse: separate; border-spacing: 0;`) — never add a second filter row inside `<thead>`.
+- **Frozen left columns (`.is-frozen`, `.is-frozen-edge`):** Opaque row-matched background (`#f1f5f9` header, `#fffbeb` attention, `#f0fdf4` approved, `#eef2ff` unscheduled), higher `z-index` on header corners (`12`) than scrolling headers (`4`).
+- **Smart Sort (`↑ / ↓ / ⇅`):** Numbers/minutes/`%`, dates (`YYYY-MM-DD`, `DD/MM`), and diacritic-insensitive Vietnamese text.
+- **Compact `▾` Filter Button → Viewport-Clamped `position: fixed; z-index: 200` Popup:**
+  - Auto-clamped inside `[8px, innerWidth - width - 8px]` and `[8px, innerHeight - height - 8px]` — never clipped by `overflow` containers.
+  - Auto-focused diacritic-insensitive Vietnamese search (`🔍 Tìm nhanh giá trị…`).
+  - Multi-select distinct checkbox list including **`(Trống)`**, live `X đã chọn` badge, **`Chọn tất cả (đang hiện)`**, **`Bỏ chọn`**, **`Xoá lọc cột`**, **`✓ Áp dụng`**, **`✕`**, `Esc`, and click-outside close.
+  - Solid teal `#0f766e` indicator on the `▾` button when a filter is active.
+- **Coverage Rule:** Runs automatically on all standard `<table>` elements (including **0–1 row tables** and **HTMX-swapped partials** via `htmx:afterSwap`). Opt out only with:
+  - `data-grid="server"` (Prelim Review SQL-backed sort/multi-select)
+  - `data-grid="off"` or specialized classes (`.lich-matrix`, `.treegrid`, `.nested-grid`, `.matrix-table`).
+
+## 5. Grouped Column Picker (Wide Tables — e.g. 32-col Prelim Review)
+- Native `<details>` popover anchored right-aligned (`right: 0; max-width: calc(100vw - 24px)`) so it opens toward the left inside the viewport.
+- Logical category groups with per-group `Tất cả · Bỏ`, one-click presets (`Mặc định`, `Soát giờ / Trễ`, `Tính công`, `Tất cả 32`, `Bỏ chọn`), live diacritic-insensitive search, live selected counter, and `Esc` close.
