@@ -129,6 +129,12 @@
   document.addEventListener("keydown", function (evt) {
     if (evt.key === "Escape") hideTip();
   });
-  document.addEventListener("htmx:beforeSwap", hideTip);
+  document.addEventListener("htmx:beforeSwap", function (evt) {
+    if (!activeTarget) return;
+    var swapTarget = evt && evt.detail ? evt.detail.target : null;
+    if (!swapTarget || swapTarget === activeTarget || (swapTarget.contains && swapTarget.contains(activeTarget))) {
+      hideTip();
+    }
+  });
   window.addEventListener("blur", hideTip);
 })();
