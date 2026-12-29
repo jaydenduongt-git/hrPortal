@@ -7,26 +7,6 @@
 {% set frozen_keys = ('employeeCode', 'displayName', 'employeeNickName', 'attendanceDate', 'branchCode', 'deptName', 'workBranchCode') %}
 {% set visible_frozen = selected_columns | selectattr('key', 'in', frozen_keys) | map(attribute='key') | list %}
 {% set last_frozen_key = visible_frozen[-1] if visible_frozen else '__chk__' %}
-<div class="lich-rules-header pr-head-compact">
-  <div>
-    <h1>Sơ duyệt Chấm công (Prelim Review)</h1>
-    <p class="muted">Bao gồm: <code>Missed Clock…</code>, <code>Excess Punches</code>, <code>No Punch</code>, <code>No Name on Calendar</code> &amp; mọi cờ không đạt BRD. Bấm <strong>Lưu</strong> để ghi nhận, sau đó <strong>Duyệt</strong> (lẻ hoặc hàng loạt) để chuyển sang tab <strong>Đã duyệt</strong>.</p>
-  </div>
-  <div class="lich-rules-actions">
-    {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
-      <form method="post" action="/api/duyet-cong/lock-day" class="pr-filter-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="tab" value="{{ review.tab }}">
-        <input type="hidden" name="group" value="{{ review.group }}">
-        <input type="date" name="attendance_date" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" required aria-label="Ngày khóa chấm công">
-        <button type="submit" name="action" value="LOCK" class="btn lich-ctl-btn">🔒 Khóa ngày</button>
-        <button type="submit" name="action" value="UNLOCK" class="btn lich-ctl-btn">🔓 Mở khóa</button>
-      </form>
-    {% endif %}
-    <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Xem Đã duyệt ({{ review.counts.approved }})</a>
-  </div>
-</div>
-
 {% if locked_days %}
   <div class="banner banner-warn lich-banner">
     <strong>🔒 Ngày đang khóa (chặn sửa &amp; chặn Sync MITA ghi đè):</strong>
@@ -41,6 +21,17 @@
 {% endif %}
 
 <section class="card pr-toolbar">
+  {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
+    <form method="post" action="/api/duyet-cong/lock-day" class="pr-filter-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="tab" value="{{ review.tab }}">
+      <input type="hidden" name="group" value="{{ review.group }}">
+      <input type="date" name="attendance_date" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" required aria-label="Ngày khóa chấm công">
+      <button type="submit" name="action" value="LOCK" class="btn lich-ctl-btn">🔒 Khóa ngày</button>
+      <button type="submit" name="action" value="UNLOCK" class="btn lich-ctl-btn">🔓 Mở khóa</button>
+    </form>
+  {% endif %}
+  <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Xem Đã duyệt ({{ review.counts.approved }})</a>
   <nav class="lich-seg" aria-label="Chọn bộ phận">
     <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
        class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>

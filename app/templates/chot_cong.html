@@ -4,22 +4,15 @@
 {% set can_lock = (writes_enabled and user.role_code == 'FOUNDER') %}
 {% set can_req = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
 
-<div class="lich-rules-header pr-head-compact">
-  <div>
-    <h1>Chốt tháng (Final) &amp; Điều chỉnh sau chốt</h1>
-    <p class="muted">Sau ngày 10 hàng tháng: xác nhận (<code>VERIFY</code>) và khóa kỳ lương (<code>LOCK</code> kèm mã kiểm tra SHA-256). Sau khi khóa, mọi điều chỉnh đi qua <strong>Correction Request</strong> (maker-checker) và ghi <strong>delta</strong> sang kỳ sau.</p>
-  </div>
-  <div class="lich-rules-actions">
-    <a href="/duyet-cong/da-duyet" class="btn lich-ctl-btn">← Đã duyệt (Reviewed)</a>
-  </div>
-</div>
-
 {% if msg %}
   <div class="banner banner-info lich-banner">{{ msg }}</div>
 {% endif %}
 
 <section class="card u-mb-12">
-  <h2 class="u-m-0 u-mb-8">1. Trạng thái các kỳ lương tháng</h2>
+  <div class="u-flex-between u-mb-8">
+    <h2 class="u-m-0">1. Trạng thái các kỳ lương tháng</h2>
+    <a href="/duyet-cong/da-duyet" class="btn lich-ctl-btn">← Đã duyệt (Reviewed)</a>
+  </div>
   <div class="table-wrap">
     <table class="data-table hr-grid-table">
       <thead>

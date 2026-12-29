@@ -1,18 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="lich-rules-header">
-  <div>
-    <h1>Bảng Nguyên tắc Lịch Xoay Ca</h1>
-    <p class="muted">Nguồn dữ liệu trực tiếp từ PostgreSQL (chỉ đọc) — quy tắc xoay ca, phân loại <code>ROTATE</code> / <code>COPY_FORWARD</code> và định mức nhân sự tối thiểu.</p>
-  </div>
-  <div class="lich-rules-actions">
-    <a href="/lich?group=KHO_HANG" class="btn lich-ctl-btn">← Lịch Kho Hàng</a>
-    <a href="/lich?group=BAN_HANG" class="btn lich-ctl-btn">← Lịch Bán Hàng</a>
-  </div>
-</div>
-
 <section class="card lich-rules-card">
-  <h2>1. Trạng thái duyệt các tuần lịch (<code>CN1–CN4</code>)</h2>
+  <div class="u-flex-between u-mb-8">
+    <h2 class="u-m-0">1. Trạng thái duyệt các tuần lịch (<code>CN1–CN4</code>)</h2>
+    <div class="lich-rules-actions">
+      <a href="/lich?group=KHO_HANG" class="btn lich-ctl-btn">← Lịch Kho Hàng</a>
+      <a href="/lich?group=BAN_HANG" class="btn lich-ctl-btn">← Lịch Bán Hàng</a>
+    </div>
+  </div>
   <div class="table-wrap">
     <table class="data-table">
       <thead>

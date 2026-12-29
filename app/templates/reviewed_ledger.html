@@ -1,20 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="lich-rules-header">
-  <div>
-    <h1>Sổ Đã duyệt (Reviewed Ledger)</h1>
-    <p class="muted">Lưu lịch sử SCD2 trong PostgreSQL — thay thế tab <code>Reviewed</code> của Google Sheets (0 Sync Errors, 0 lệch cột).</p>
-  </div>
-  <div class="lich-rules-actions">
-    <a href="/duyet-cong/so-bo" class="btn lich-ctl-btn">← Quay lại Sơ duyệt</a>
-  </div>
-</div>
-
 {% if msg %}
   <div class="banner banner-info lich-banner">{{ msg }}</div>
 {% endif %}
 
 <section class="card pr-toolbar">
+  <a href="/duyet-cong/so-bo" class="btn lich-ctl-btn">← Quay lại Sơ duyệt</a>
   <form method="get" action="/duyet-cong/da-duyet" class="pr-filter-form">
     <select name="status" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả trạng thái" data-selected="{{ status_filter }}" aria-label="Trạng thái">
       <option value="PENDING"{% if 'PENDING' in status_filter.split(',') %} selected{% endif %}>PENDING (Chờ duyệt)</option>
