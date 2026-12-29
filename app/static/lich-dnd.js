@@ -347,16 +347,37 @@
       }, "USER");
     });
 
-    function closeEditorForm(openEd) {
+    function closeEditorForm(openEd, overrideUrl) {
       if (!openEd) return;
-      var aidInput = openEd.querySelector('input[name="assignment_id"]');
-      var aid = aidInput ? aidInput.value : "";
-      if (!aid) {
-        var cancelBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel, .lich-cancel");
-        if (cancelBtn) cancelBtn.click();
-        return;
+      var url = overrideUrl || "";
+      if (!url) {
+        var aidInput = openEd.querySelector('input[name="assignment_id"]');
+        var aid = aidInput ? aidInput.value : "";
+        if (aid) {
+          url = "/partials/lich/cell/" + encodeURIComponent(aid);
+        } else {
+          var vInput = openEd.querySelector('input[name="version_id"]');
+          var sInput = openEd.querySelector('input[name="shift_code"]');
+          var dInput = openEd.querySelector('input[name="attendance_date"]');
+          var bInput = openEd.querySelector('input[name="branch_code"]');
+          if (vInput && sInput && dInput) {
+            url =
+              "/partials/lich/cell/add-btn?version_id=" +
+              encodeURIComponent(vInput.value) +
+              "&shift_code=" +
+              encodeURIComponent(sInput.value) +
+              "&attendance_date=" +
+              encodeURIComponent(dInput.value) +
+              "&branch_code=" +
+              encodeURIComponent(bInput ? bInput.value : "");
+          } else {
+            var closerBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel, .lich-cancel");
+            url = closerBtn ? (closerBtn.getAttribute("hx-get") || "") : "";
+          }
+        }
       }
-      fetch("/partials/lich/cell/" + encodeURIComponent(aid), {
+      if (!url) return;
+      fetch(url, {
         headers: { "HX-Request": "true" }
       })
         .then(function (r) { return r.ok ? r.text() : null; })
@@ -364,11 +385,11 @@
           if (!html || !openEd.isConnected) return;
           var tmp = document.createElement("div");
           tmp.innerHTML = html.trim();
-          var chip = tmp.firstElementChild;
-          if (!chip) return;
-          openEd.replaceWith(chip);
+          var nextEl = tmp.firstElementChild;
+          if (!nextEl) return;
+          openEd.replaceWith(nextEl);
           if (window.htmx && typeof window.htmx.process === "function") {
-            window.htmx.process(chip);
+            window.htmx.process(nextEl);
           }
         })
         .catch(function () { /* ignore */ });
@@ -410,7 +431,7 @@
         evt.preventDefault();
         evt.stopPropagation();
         downInsideEditor = false;
-        closeEditorForm(openEd);
+        closeEditorForm(openEd, closer.getAttribute("hx-get") || "");
         return;
       }
       if (downInsideEditor) {
