@@ -3301,6 +3301,46 @@ def fetch_schedule_cell_diagnostics(
     return result
 
 
+def move_schedule_cell(
+    write_engine: Engine,
+    *,
+    assignment_id: int,
+    target_version_id: int,
+    target_shift_code: str,
+    target_date: datetime.date,
+    copy_mode: bool = False,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Atomically MOVE or COPY a schedule assignment via hr.\"fnMoveScheduleCell\"."""
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT * FROM hr."fnMoveScheduleCell"(
+                    CAST(:aid AS BIGINT),
+                    CAST(:tvid AS BIGINT),
+                    CAST(:tsc AS VARCHAR),
+                    CAST(:tdt AS DATE),
+                    CAST(:copy_mode AS BOOLEAN),
+                    CAST(:actor_email AS VARCHAR),
+                    CAST(:actor_role AS VARCHAR)
+                )
+                """
+            ),
+            {
+                "aid": int(assignment_id),
+                "tvid": int(target_version_id),
+                "tsc": target_shift_code.strip(),
+                "tdt": target_date,
+                "copy_mode": bool(copy_mode),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def add_schedule_cell(
     write_engine: Engine,
     *,

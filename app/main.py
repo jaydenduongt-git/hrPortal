@@ -95,6 +95,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
+    move_schedule_cell,
     clone_schedule_week,
     clone_schedule_week_all,
     fetch_week_version_ids,
@@ -2920,6 +2921,65 @@ def create_app() -> FastAPI:
                 "toast_kind": "err" if warn_cnt > 0 else "ok",
             },
         )
+
+    @application.post("/api/lich/cell/move")
+    async def api_move_schedule_cell(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> JSONResponse:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            aid = int(form.get("assignment_id", "0"))
+            tvid = int(form.get("target_version_id", "0"))
+            tdt = datetime.date.fromisoformat(form.get("target_date", "").strip())
+        except ValueError as exc:
+            return JSONResponse(
+                {"ok": False, "error": "Tham số kéo thả không hợp lệ."},
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        tsc = form.get("target_shift_code", "").strip()
+        copy_mode = form.get("copy_mode", "0") == "1"
+        if aid <= 0 or tvid <= 0 or not tsc:
+            return JSONResponse(
+                {"ok": False, "error": "Thiếu thông tin ca nguồn hoặc ô đích."},
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+        try:
+            res = move_schedule_cell(
+                get_write_engine(),
+                assignment_id=aid,
+                target_version_id=tvid,
+                target_shift_code=tsc,
+                target_date=tdt,
+                copy_mode=copy_mode,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "newAssignmentId": int(res["newAssignmentId"]),
+                    "sourceVersionId": int(res["sourceVersionId"]),
+                    "sourceShiftCode": str(res["sourceShiftCode"]),
+                    "sourceDate": res["sourceDate"].isoformat(),
+                    "targetVersionId": int(res["targetVersionId"]),
+                    "targetShiftCode": str(res["targetShiftCode"]),
+                    "targetDate": res["targetDate"].isoformat(),
+                    "employeeCode": str(res["employeeCode"]),
+                    "employeeNickName": str(res["employeeNickName"]),
+                    "actionCode": str(res["actionCode"]),
+                    "overlapCount": int(res["overlapCount"] or 0),
+                }
+            )
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            return JSONResponse(
+                {"ok": False, "error": orig_msg},
+                status_code=status.HTTP_409_CONFLICT,
+            )
 
     @application.post("/api/lich/day-lock")
     async def api_toggle_day_lock(

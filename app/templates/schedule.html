@@ -233,6 +233,12 @@
           <button type="submit" class="btn lich-ctl-btn" title="Chỉ sao chép lịch Kho Hàng của TẤT CẢ CN1–CN4 sang tuần {{ matrix.nextWeek }} (không copy Bán Hàng)">📋 Copy Lịch</button>
         </form>
       {% endif %}
+      <input type="search"
+             id="lich-emp-spotlight"
+             class="lich-spotlight-input"
+             placeholder="🔍 Soi NV cả tuần..."
+             aria-label="Lọc và làm nổi bật một nhân viên cả tuần"
+             title="Gõ tên hoặc mã NV để làm sáng mọi ca của người đó trong tuần (kéo thả chip để chuyển ca, giữ Alt/Option để sao chép)">
       <button type="button"
               class="btn btn-primary lich-ctl-btn"
               data-zalo-copy="{{ png_url }}"
@@ -374,7 +380,8 @@
                   {% set is_locked = (d in sec.dayLocks) %}
                   {% set cell_read_only = (is_locked or not sec_can_edit) %}
                   {% set items = matrix.cells.get((sec.branchCode, s.shiftCode, d), []) %}
-                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}">
+                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}"
+                      {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ sec.versionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                     <div class="lich-cell-items">
                       {% for cell in items %}
                         {% include "partials/schedule_cell.html" %}
@@ -412,7 +419,8 @@
               {% set is_locked = (d in matrix.dayLocks) %}
               {% set cell_read_only = (is_locked or not can_edit_matrix) %}
               {% set items = matrix.cells.get((s.shiftCode, d), []) %}
-              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}">
+              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}"
+                  {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ matrix.activeVersionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                 <div class="lich-cell-items">
                   {% for cell in items %}
                     {% include "partials/schedule_cell.html" %}
@@ -436,6 +444,26 @@
           {% endfor %}
         {% endif %}
       </tbody>
+      <tfoot>
+        <tr class="lich-total-row">
+          <th class="lich-sticky-col" scope="row">Tổng NV</th>
+          {% for d in matrix.days %}
+            {% set _dt = namespace(cnt=0) %}
+            {% if is_unified %}
+              {% for sec in matrix.sections %}
+                {% for s in sec.shifts %}
+                  {% set _dt.cnt = _dt.cnt + (matrix.cells.get((sec.branchCode, s.shiftCode, d), []) | length) %}
+                {% endfor %}
+              {% endfor %}
+            {% else %}
+              {% for s in matrix.shifts %}
+                {% set _dt.cnt = _dt.cnt + (matrix.cells.get((s.shiftCode, d), []) | length) %}
+              {% endfor %}
+            {% endif %}
+            <td class="lich-total-cell">{{ _dt.cnt }}</td>
+          {% endfor %}
+        </tr>
+      </tfoot>
     </table>
   </div>
   <footer class="lich-footer-legend" aria-label="Chú giải màu ô lịch">

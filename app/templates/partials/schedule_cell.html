@@ -7,7 +7,7 @@
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
         class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-warn{% endif %}"
-        {% if cell_locked %}disabled{% else %}hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
+        {% if cell_locked %}disabled{% else %}draggable="true" data-assignment-id="{{ cell.assignmentId }}" data-emp-code="{{ cell.employeeCode }}" data-emp-name="{{ cell.displayName or cell.employeeNickName }}" hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
         title="{{ cell.employeeCode }}&#10;{{ cell.displayName or cell.employeeNickName }}{% if ov_info %}&#10;⚠ Trùng ca: {{ ov_info.overlapSummary }}{% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>

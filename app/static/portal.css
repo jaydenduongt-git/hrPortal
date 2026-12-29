@@ -4867,3 +4867,54 @@ td.lich-cell.lich-cell-warn {
   align-items: center;
   gap: 8px;
 }
+
+/* Drag & Drop, Undo toast button, Employee Spotlight, Daily headcount totals */
+.lich-chip[draggable="true"] {
+  cursor: grab;
+}
+.lich-chip.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+td.lich-cell.lich-drop-over {
+  background: #dcfce7 !important;
+  box-shadow: inset 0 0 0 2px #16a34a !important;
+}
+.lich-undo-btn {
+  margin-left: 10px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #86efac;
+  background: #ffffff;
+  color: #065f46;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lich-spotlight-input {
+  width: 150px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 12.5px;
+  background: #ffffff;
+  color: #0f172a;
+}
+.lich-chip.is-spot-dim {
+  opacity: 0.18;
+}
+.lich-chip.is-spot-match {
+  box-shadow: 0 0 0 2px #0284c7 !important;
+  transform: scale(1.03);
+}
+.lich-total-row th,
+.lich-total-row td.lich-total-cell {
+  background: #f0f9ff !important;
+  color: #0c4a6e !important;
+  font-weight: 700;
+  font-size: 12.5px;
+  text-align: center;
+  border-top: 2px solid #7dd3fc !important;
+  padding: 5px 6px;
+  font-variant-numeric: tabular-nums;
+}
