@@ -2,7 +2,7 @@
 {% set field_name = 'employee_code' %}
 <form id="{{ picker_id }}"
       class="lich-cell-editor lich-cell-add-form"
-      hx-post="/api/lich/cell/add/preview"
+      hx-post="/api/lich/cell/add-direct"
       hx-target="this"
       hx-swap="outerHTML"
       hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
@@ -27,7 +27,7 @@
   <input type="search"
          name="q"
          class="lich-picker-search"
-         placeholder="Gõ tên / alias / mã NV (↑↓ Enter)..."
+         placeholder="Gõ tên / alias / mã NV (↑↓ Enter lưu ngay)..."
          maxlength="50"
          autocomplete="off"
          autocapitalize="off"
@@ -46,32 +46,34 @@
   <div id="{{ picker_id }}-results">
     {% include "partials/schedule_employee_results.html" %}
   </div>
-  <input type="text"
-         name="cell_suffix"
-         class="lich-suffix-input"
-         value="{{ cell_suffix or '' }}"
-         maxlength="20"
-         placeholder="Hậu tố tên (vd: TC)"
-         aria-label="Hậu tố cuối tên (tối đa 20 ký tự)"
-         {% if not writes_enabled %}disabled{% endif %}>
   <div class="lich-flags-section">
-    <div class="lich-flags-label">Quyền ca &amp; Ngoại lệ (tự chuyển sang Sơ duyệt)</div>
     <div class="lich-flags-row" aria-label="Quyền ca và ghi chú">
       <label class="lich-flag-pill is-early" title="Cho phép vào sớm"><input type="checkbox" name="allow_early" value="1"{% if allow_early %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Sớm</span></label>
       <label class="lich-flag-pill is-late" title="Cho phép ra trễ"><input type="checkbox" name="allow_late" value="1"{% if allow_late %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Trễ</span></label>
       <label class="lich-flag-pill is-ps" title="Ca phát sinh"><input type="checkbox" name="extra_shift_flag" value="1"{% if extra_shift_flag %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>PS</span></label>
     </div>
   </div>
-  <input type="text"
-         name="sched_note"
-         class="lich-ed-note"
-         value="{{ sched_note or '' }}"
-         maxlength="200"
-         placeholder="Ghi chú ca (VD: Hỗ trợ xuất hàng sớm)..."
-         aria-label="Ghi chú ca làm việc"
-         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-meta-row">
+    <input type="text"
+           name="cell_suffix"
+           class="lich-suffix-input"
+           value="{{ cell_suffix or '' }}"
+           maxlength="20"
+           placeholder="Hậu tố (TC)"
+           aria-label="Hậu tố cuối tên (tối đa 20 ký tự)"
+           {% if not writes_enabled %}disabled{% endif %}>
+    <input type="text"
+           name="sched_note"
+           class="lich-ed-note"
+           value="{{ sched_note or '' }}"
+           maxlength="200"
+           placeholder="Ghi chú ca..."
+           aria-label="Ghi chú ca làm việc"
+           {% if not writes_enabled %}disabled{% endif %}>
+  </div>
+  <div id="{{ picker_id }}-diag" class="lich-inline-diag" aria-live="polite"></div>
   <div class="lich-editor-actions">
-    <button type="submit" class="btn btn-primary lich-ed-save" {% if not writes_enabled %}disabled{% endif %}>Xem lại →</button>
+    <button type="submit" class="btn btn-primary lich-ed-save" {% if not writes_enabled %}disabled{% endif %}>✓ Thêm nhân viên</button>
     <button type="button"
             class="lich-ed-cancel"
             hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ (branch_code or '') | urlencode }}"

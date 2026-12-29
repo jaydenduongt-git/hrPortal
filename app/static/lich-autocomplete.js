@@ -70,13 +70,67 @@
     if (resultsWrap) resultsWrap.scrollTop = 0;
   }
 
+  function refreshInlineDiag(form) {
+    if (!form || !form.classList.contains("lich-cell-add-form")) return;
+    var diagBox = form.querySelector(".lich-inline-diag");
+    var saveBtn = form.querySelector(".lich-ed-save");
+    var checked = form.querySelector('input[type="radio"]:checked');
+    if (!checked) {
+      if (diagBox) diagBox.innerHTML = "";
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.classList.remove("is-warn");
+        saveBtn.textContent = "✓ Thêm nhân viên";
+      }
+      return;
+    }
+    var vid = (form.querySelector('input[name="version_id"]') || {}).value || "";
+    var sc = (form.querySelector('input[name="shift_code"]') || {}).value || "";
+    var dt = (form.querySelector('input[name="attendance_date"]') || {}).value || "";
+    var bc = (form.querySelector('input[name="branch_code"]') || {}).value || "";
+    var suf = (form.querySelector('input[name="cell_suffix"]') || {}).value || "";
+    if (!vid || !sc || !dt) return;
+    var url =
+      "/partials/lich/cell/diagnostics?version_id=" + encodeURIComponent(vid) +
+      "&shift_code=" + encodeURIComponent(sc) +
+      "&attendance_date=" + encodeURIComponent(dt) +
+      "&branch_code=" + encodeURIComponent(bc) +
+      "&employee_code=" + encodeURIComponent(checked.value) +
+      "&cell_suffix=" + encodeURIComponent(suf);
+    fetch(url, { headers: { "HX-Request": "true" } })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (html) {
+        if (!diagBox || !form.isConnected) return;
+        diagBox.innerHTML = html;
+        var bar = diagBox.querySelector(".lich-inline-diag-bar");
+        if (!bar || !saveBtn) return;
+        var lvl = bar.getAttribute("data-diag-level") || "OK";
+        var lbl = bar.getAttribute("data-emp-label") || checked.value;
+        saveBtn.classList.remove("is-warn");
+        if (lvl === "BLOCK") {
+          saveBtn.disabled = true;
+          saveBtn.textContent = "⛔ Bị chặn";
+        } else if (lvl === "WARN") {
+          saveBtn.disabled = false;
+          saveBtn.classList.add("is-warn");
+          saveBtn.textContent = "⚠ Vẫn thêm " + lbl;
+        } else {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "✓ Thêm " + lbl;
+        }
+      })
+      .catch(function () { /* ignore */ });
+  }
+
   // Immediately reset stale selection whenever the user types or clears a new search
   document.addEventListener("input", function (evt) {
     var input = evt.target;
     if (!input || !input.classList || !input.classList.contains("lich-picker-search")) {
       return;
     }
-    resetSelection(input.closest(".lich-cell-editor"));
+    var form = input.closest(".lich-cell-editor");
+    resetSelection(form);
+    refreshInlineDiag(form);
   });
 
   document.addEventListener("search", function (evt) {
@@ -84,7 +138,9 @@
     if (!input || !input.classList || !input.classList.contains("lich-picker-search")) {
       return;
     }
-    resetSelection(input.closest(".lich-cell-editor"));
+    var form = input.closest(".lich-cell-editor");
+    resetSelection(form);
+    refreshInlineDiag(form);
   });
 
   // Auto-focus search input whenever HTMX opens a + add or edit cell form
@@ -94,6 +150,7 @@
     if (target.classList && target.classList.contains("lich-cell-editor")) {
       resetSelection(target);
       focusPicker(target);
+      refreshInlineDiag(target);
       return;
     }
     if (target.id && target.id.endsWith("-results")) {
@@ -108,10 +165,11 @@
           selectOption(form, opts, 0, false);
         }
       }
+      refreshInlineDiag(form);
     }
   });
 
-  // Keyboard navigation: ArrowDown / ArrowUp / Enter / Escape inside search input
+  // Keyboard navigation: ArrowDown / ArrowUp / Enter (direct save!) / Escape inside search input
   document.addEventListener("keydown", function (evt) {
     var input = evt.target;
     if (!input || !input.classList || !input.classList.contains("lich-picker-search")) {
@@ -125,20 +183,21 @@
       evt.preventDefault();
       var nextIdx = currentIndex(opts) + 1;
       selectOption(form, opts, nextIdx >= opts.length ? 0 : nextIdx, false);
+      refreshInlineDiag(form);
     } else if (evt.key === "ArrowUp") {
       evt.preventDefault();
       var prevIdx = currentIndex(opts) - 1;
       selectOption(form, opts, prevIdx < 0 ? opts.length - 1 : prevIdx, false);
+      refreshInlineDiag(form);
     } else if (evt.key === "Enter") {
       if (opts.length > 0) {
         var idx = currentIndex(opts);
         if (idx === -1) idx = 0;
         selectOption(form, opts, idx, true);
-        // Move focus neatly to suffix or let native submit work if already selected
-        var suffix = form.querySelector(".lich-suffix-input");
-        if (suffix && !suffix.disabled && !evt.shiftKey) {
+        var saveBtn = form.querySelector(".lich-ed-save");
+        if (saveBtn && !saveBtn.disabled && typeof form.requestSubmit === "function") {
           evt.preventDefault();
-          suffix.focus();
+          form.requestSubmit(saveBtn);
         }
       }
     } else if (evt.key === "Escape") {
@@ -150,7 +209,7 @@
     }
   });
 
-  // Sync visual highlight + search box text when clicking an autocomplete option
+  // Sync visual highlight + search box text + live inline diagnostics when clicking an option
   document.addEventListener("change", function (evt) {
     var radio = evt.target;
     if (!radio || radio.type !== "radio") return;
@@ -161,6 +220,7 @@
     var idx = opts.indexOf(lbl);
     if (idx !== -1) {
       selectOption(form, opts, idx, true);
+      refreshInlineDiag(form);
     }
   });
 })();

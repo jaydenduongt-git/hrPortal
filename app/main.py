@@ -2459,6 +2459,7 @@ def create_app() -> FastAPI:
                 "picker_id": safe_picker_id,
                 "field_name": safe_field,
                 "employees": employees,
+                "branch_code": branch_code.strip().upper(),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
             },
         )
@@ -2574,6 +2575,183 @@ def create_app() -> FastAPI:
             exp_ts=exp_ts,
         )
         return hmac.compare_digest(token, expected)
+
+    @application.get("/partials/lich/cell/diagnostics", response_class=HTMLResponse)
+    def partial_schedule_cell_diagnostics(
+        version_id: int = Query(...),
+        shift_code: str = Query(...),
+        attendance_date: str = Query(...),
+        branch_code: str = Query(default=""),
+        employee_code: str = Query(...),
+        cell_suffix: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        try:
+            adate = datetime.date.fromisoformat(attendance_date.strip())
+        except ValueError:
+            return HTMLResponse(content="")
+        sc = shift_code.strip()
+        bc = branch_code.strip().upper()
+        emp_code = employee_code.strip().upper()
+        if not emp_code:
+            return HTMLResponse(content="")
+        matches = search_schedule_employee_aliases(
+            engine,
+            query=emp_code,
+            selected_code=emp_code,
+            branch_code=bc,
+            attendance_date=adate,
+            limit=5,
+        )
+        emp = next((m for m in matches if m["employeeCode"].upper() == emp_code), None)
+        emp_label = str(emp.get("aliasRaw") or emp.get("displayName") or emp_code) if emp else emp_code
+        home_bc = str(emp.get("branchCode") or "").upper() if emp else ""
+        is_cross = bool(bc and home_bc and home_bc not in ("?", "—") and home_bc != bc)
+        diagnostics = fetch_schedule_cell_diagnostics(
+            engine,
+            version_id=version_id,
+            shift_code=sc,
+            attendance_date=adate,
+            employee_code=emp_code,
+            cell_suffix=cell_suffix.strip(),
+        )
+        blocks = [d for d in diagnostics if d["level"] == "BLOCK"]
+        warns = [d for d in diagnostics if d["level"] == "WARN"]
+        if blocks:
+            level = "BLOCK"
+            summary = " · ".join(str(d["title"]) for d in blocks[:2])
+            detail = str(blocks[0].get("detail") or "")
+            cls = "is-block"
+            icon = "⛔"
+        elif warns or is_cross:
+            level = "WARN"
+            parts = []
+            if is_cross:
+                parts.append(f"Khác CN ({home_bc}→{bc})")
+            for d in warns[:2]:
+                t = str(d["title"])
+                if "khác chi nhánh" not in t.lower():
+                    parts.append(t)
+            summary = " · ".join(parts) if parts else "Có cảnh báo"
+            detail = str(warns[0].get("detail") or "") if warns else ""
+            cls = "is-warn"
+            icon = "⚠"
+        else:
+            level = "OK"
+            summary = f"Sẵn sàng · {bc or home_bc}"
+            detail = ""
+            cls = "is-ok"
+            icon = "✓"
+        title_attr = f' title="{html.escape(detail)}"' if detail else ""
+        return HTMLResponse(
+            content=(
+                f'<div class="lich-inline-diag-bar {cls}" data-diag-level="{level}" '
+                f'data-emp-label="{html.escape(emp_label)}"{title_attr}>'
+                f'<strong>{icon} {html.escape(summary)}</strong>'
+                f'</div>'
+            )
+        )
+
+    @application.post("/api/lich/cell/add-direct", response_class=HTMLResponse)
+    async def api_add_schedule_cell_direct(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        from urllib.parse import quote
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            vid = int(form.get("version_id", "0"))
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tham số thêm ca không hợp lệ.",
+            ) from exc
+        sc = form.get("shift_code", "").strip()
+        bc = form.get("branch_code", "").strip().upper()
+        emp_code = form.get("employee_code", "").strip().upper()
+        suffix = form.get("cell_suffix", "").strip()
+        allow_early = form.get("allow_early", "") == "1"
+        allow_late = form.get("allow_late", "") == "1"
+        extra_shift_flag = form.get("extra_shift_flag", "") == "1"
+        sched_note = form.get("sched_note", "").strip()
+        sc_esc = html.escape(sc)
+        sc_url = quote(sc, safe="")
+        ad_url = quote(adate.isoformat(), safe="")
+        bc_url = quote(bc, safe="")
+        add_btn_html = (
+            f'<button type="button" class="lich-add-btn" '
+            f'hx-get="/partials/lich/cell/add?version_id={vid}&amp;shift_code={sc_url}&amp;attendance_date={ad_url}&amp;branch_code={bc_url}" '
+            f'hx-target="this" hx-swap="outerHTML" '
+            f'title="Thêm nhân viên vào {sc_esc} ngày {adate.strftime("%d/%m")}">+</button>'
+        )
+        if not emp_code:
+            return HTMLResponse(
+                content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">Vui lòng chọn một nhân viên trước khi thêm.</div>'
+            )
+        diagnostics = fetch_schedule_cell_diagnostics(
+            engine,
+            version_id=vid,
+            shift_code=sc,
+            attendance_date=adate,
+            employee_code=emp_code,
+            cell_suffix=suffix,
+        )
+        blocks = [d for d in diagnostics if d["level"] == "BLOCK"]
+        if blocks:
+            b_msg = html.escape(f"{blocks[0]['title']}: {blocks[0].get('detail') or ''}")
+            return HTMLResponse(
+                content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">⛔ {b_msg}</div>'
+            )
+        try:
+            res = add_schedule_cell(
+                get_write_engine(),
+                version_id=vid,
+                shift_code=sc,
+                attendance_date=adate,
+                employee_code=emp_code,
+                cell_suffix=suffix,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            return HTMLResponse(
+                content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">Không thể thêm ca: {html.escape(orig_msg)}</div>'
+            )
+        if allow_early or allow_late or extra_shift_flag or sched_note:
+            try:
+                update_schedule_cell_flags(
+                    get_write_engine(),
+                    assignment_id=int(res["assignmentId"]),
+                    allow_early=allow_early,
+                    allow_late=allow_late,
+                    extra_shift_flag=extra_shift_flag,
+                    note=sched_note,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+            except DBAPIError:
+                pass
+        new_cell = fetch_schedule_cell(engine, int(res["assignmentId"]))
+        warn_cnt = int(res.get("restWarnings") or 0)
+        nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
+        suf_txt = f" {res['cellSuffix']}" if res.get("cellSuffix") else ""
+        toast = f"✓ Đã thêm {nick}{suf_txt} ({res['employeeCode']}) vào {sc} ngày {adate.strftime('%d/%m')}"
+        if warn_cnt > 0:
+            toast += f" · ⚠ Cảnh báo nghỉ < 12h ({warn_cnt} cặp ngày)"
+        chip_html = TEMPLATES.env.get_template("partials/schedule_cell.html").render(
+            cell=new_cell,
+            writes_enabled=True,
+            toast_msg=toast,
+            toast_kind="err" if warn_cnt > 0 else "ok",
+        )
+        return HTMLResponse(content=f"{chip_html}{add_btn_html}")
 
     @application.post("/api/lich/cell/add/preview", response_class=HTMLResponse)
     async def api_preview_add_schedule_cell(
@@ -2840,6 +3018,7 @@ def create_app() -> FastAPI:
             context={
                 "request": request,
                 "cell": cell,
+                "branch_code": str(cell.get("branchCode") or "").upper(),
                 "employees": search_schedule_employee_aliases(
                     engine,
                     selected_code=str(cell.get("employeeCode") or ""),

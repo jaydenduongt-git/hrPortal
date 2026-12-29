@@ -23,7 +23,9 @@
             {% if emp.isPreferredDisplay %}<span class="lich-picker-star" title="Tên hiển thị ưu tiên">★</span>{% endif %}
           </span>
           <span class="lich-picker-meta">
-            <code>{{ emp.employeeCode }}</code> · {{ emp.branchCode }}
+            <code>{{ emp.employeeCode }}</code> ·
+            {% set is_diff_cn = (branch_code and emp.branchCode and emp.branchCode not in ('?', '—') and emp.branchCode | upper != branch_code | upper) %}
+            <span class="lich-emp-cn-badge{% if is_diff_cn %} is-cross{% endif %}">{{ emp.branchCode }}</span>
             {% if emp.displayName and emp.displayName != emp.aliasRaw %} · {{ emp.displayName }}{% endif %}
           </span>
         </span>
