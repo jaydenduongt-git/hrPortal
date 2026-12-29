@@ -221,7 +221,7 @@ button.sync-badge:hover {
 }
 
 .lich-chip-tag {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #475569;
   flex-shrink: 0;
@@ -262,7 +262,7 @@ button.sync-badge:hover {
   border-radius: 999px;
   background: #ffffff;
   color: #9a3412;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 800;
   border: 1px solid #9a3412;
   line-height: 1.45;
@@ -387,7 +387,7 @@ button.sync-badge:hover {
   border-radius: 999px;
   background: #1d4ed8;
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 800;
   line-height: 1.5;
 }
@@ -416,7 +416,7 @@ button.sync-badge:hover {
 }
 
 .lich-picker-legend {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
   margin-bottom: 3px;
 }
@@ -466,7 +466,7 @@ button.sync-badge:hover {
 }
 
 .lich-picker-meta {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
   word-break: break-word;
 }
@@ -543,7 +543,7 @@ button.sync-badge:hover {
   border-radius: 999px;
   background: #166534;
   color: #ffffff;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1.45;
   flex-shrink: 0;
@@ -859,7 +859,7 @@ body.page-lich .lich-add-btn {
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 800;
   line-height: 1.3;
   cursor: pointer;
@@ -1035,7 +1035,7 @@ body.page-lich .lich-chip.is-cell-locked {
 }
 
 .lich-wk-dt {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   opacity: 0.85;
   white-space: nowrap;
@@ -1307,7 +1307,7 @@ body.page-lich .lich-chip.is-cell-locked {
 }
 
 .sort-arrow {
-  font-size: 10px;
+  font-size: 11.5px;
   opacity: 0.7;
 }
 
@@ -2325,7 +2325,7 @@ tr:last-child td {
 }
 
 .lich-day-date {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #cbd5e1;
 }
@@ -2504,7 +2504,7 @@ tr:last-child td {
   border-radius: 999px;
   background: #e0e7ff;
   color: #312e81;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 800;
 }
 
@@ -2532,7 +2532,7 @@ tr:last-child td {
 }
 
 .lich-sec-status {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   padding: 1px 5px;
   border-radius: 999px;
@@ -2560,7 +2560,7 @@ tr:last-child td {
   border: 1px solid #b45309;
   background: #ffffff;
   color: #78350f;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -2615,7 +2615,7 @@ tr:last-child td {
   background: #e0f2fe;
   border: 1px solid #0284c7;
   color: #0369a1;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -2726,7 +2726,7 @@ tr:last-child td {
 }
 
 .pr-sub {
-  font-size: 10.5px;
+  font-size: 11.5px;
   margin-top: 2px;
 }
 
@@ -2743,7 +2743,7 @@ tr:last-child td {
   border-radius: 4px;
   background: #fef3c7;
   color: #92400e;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
@@ -2835,13 +2835,13 @@ body.page-wide .container {
 }
 
 .pr-code-sm {
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .pr-pill-sm {
   height: 19px;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: 11.5px;
 }
 
 .pr-btn-xs {
@@ -2866,7 +2866,7 @@ body.page-wide .container {
 .pr-punches {
   white-space: normal;
   line-height: 1.25;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 /* Column picker dropdown (CSP-safe native <details>) */
@@ -3135,7 +3135,7 @@ body.page-wide .container {
   color: #0f766e;
 }
 .pr-sort-arrow {
-  font-size: 10px;
+  font-size: 11.5px;
   opacity: 0.55;
   flex-shrink: 0;
 }
@@ -3151,7 +3151,7 @@ body.page-wide .container {
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   background: #ffffff;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: #0f172a;
 }
 .pr-col-filter-select:focus,
@@ -3182,7 +3182,7 @@ body.page-wide .container {
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1;
 }
 .pr-cf-btn::-webkit-details-marker {
@@ -3263,7 +3263,7 @@ body.page-wide .container {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 .pr-cf-count {
   margin-left: auto;
@@ -3272,7 +3272,7 @@ body.page-wide .container {
   background: #ecfeff;
   color: #0f766e;
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 .pr-cf-list {
   max-height: 220px;
@@ -3355,7 +3355,7 @@ body.page-wide .container {
   color: #0f766e;
 }
 .hr-grid-sort-arrow {
-  font-size: 10px;
+  font-size: 11.5px;
   opacity: 0.45;
   flex-shrink: 0;
 }
@@ -3374,7 +3374,7 @@ body.page-wide .container {
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   padding: 0;
@@ -3496,7 +3496,7 @@ body.page-wide .container {
   text-overflow: ellipsis;
 }
 .ui-ms-caret {
-  font-size: 10px;
+  font-size: 11.5px;
   opacity: 0.7;
   flex-shrink: 0;
 }
@@ -3746,7 +3746,7 @@ body.page-wide .container {
   border-radius: 999px;
   background: #fee2e2;
   color: #b91c1c;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
   text-decoration: none;
 }
@@ -4546,4 +4546,124 @@ table thead th,
 .lich-matrix thead th,
 .lich-table thead th {
   border-bottom-width: 1.5px !important;
+}
+
+/* =====================================================================
+   v44 — 60-30-10 CALM NGŨ HÀNH REFINEMENT (WCAG AA ≥ 4.5:1)
+   60% Kim (clean white/slate resting space)
+   30% Mộc (PMK emerald banner & primary) + Thổ (soft cream grid headers)
+   10% Thủy (hover/info/Home) + Hỏa (active tab/focus ONLY)
+   ===================================================================== */
+body {
+  background: #f8fafc !important;
+  color: #1e293b;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* Calm, prestigious PMK emerald banner letting the official PMK logo shine */
+.topbar {
+  background: linear-gradient(120deg, #065f46 0%, #047857 100%) !important;
+  border-bottom: 2px solid #d97706 !important;
+  border-image: none !important;
+  box-shadow: 0 2px 10px rgba(6, 78, 59, 0.16) !important;
+}
+.brand-sub {
+  color: #d1fae5 !important;
+}
+
+/* Clean Kim nav bar with crisp subtle Thổ bottom rule */
+.nav {
+  background: #ffffff !important;
+  border-bottom: 1px solid #d9c3a3 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Soft warm cream grid headers (zero glare on 32-col grids) + tabular numbers */
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  background: linear-gradient(180deg, #fbf7ee 0%, #f5ebd6 100%) !important;
+  color: #3b2f2f !important;
+  border-right: 1px solid #e7d8bf !important;
+  border-bottom: 1.5px solid #c49a6c !important;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+table thead th.is-frozen,
+.pr-table thead th.is-frozen {
+  background: #f5ebd6 !important;
+}
+.is-frozen-edge {
+  box-shadow: 4px 0 8px -4px rgba(15, 23, 42, 0.14) !important;
+}
+table tbody td,
+.data-table tbody td,
+.pr-table tbody td,
+.lich-matrix tbody td,
+.lich-table tbody td,
+.metric-value,
+.my-kpi-val {
+  font-variant-numeric: tabular-nums;
+  border-right: 1px solid #ede5d8;
+  border-bottom: 1px solid #ede5d8;
+}
+table tbody tr:nth-child(even) td {
+  background-color: #fcfcfa;
+}
+table tbody tr:hover td {
+  background-color: #f0f9ff !important;
+}
+
+/* Calendar button: calm warm honey cream (matches headers) */
+.lich-cal-trigger,
+.lich-wk-arrow {
+  background: #fbf7ee !important;
+  border: 1px solid #c49a6c !important;
+  color: #78350f !important;
+  box-shadow: none !important;
+}
+.lich-cal-trigger:hover,
+.lich-cal-picker[open] > .lich-cal-trigger,
+.lich-wk-arrow:hover {
+  background: #ea580c !important;
+  border-color: #c2410c !important;
+  color: #ffffff !important;
+}
+
+/* Clean 3-tier button scale (Kim secondary / Mộc primary / Hỏa active) */
+.btn,
+.lich-ctl-btn {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+}
+.btn:hover,
+.lich-ctl-btn:hover {
+  background: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+}
+.btn-primary {
+  background: #047857 !important;
+  border-color: #065f46 !important;
+  color: #ffffff !important;
+}
+.btn-primary:hover {
+  background: #065f46 !important;
+  border-color: #064e3b !important;
+}
+
+/* Filter tabs: Kim idle -> Hỏa active (sparingly used so it pops) */
+.lich-seg {
+  background: #f1f5f9 !important;
+  border: 1px solid #cbd5e1 !important;
+}
+.lich-seg-btn.is-active,
+.chip.active {
+  background: #ea580c !important;
+  border-color: #c2410c !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(234, 88, 12, 0.22) !important;
 }

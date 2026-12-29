@@ -157,8 +157,8 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
     draw = ImageDraw.Draw(img)
 
     y = pad
-    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 20), radius=24, fill="#064e3b")
-    draw.rectangle((pad + 20, y + header_h - 30, width - pad - 20, y + header_h - 22), fill="#f59e0b")
+    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 20), radius=24, fill="#065f46")
+    draw.rectangle((pad + 20, y + header_h - 30, width - pad - 20, y + header_h - 24), fill="#d97706")
     draw.text((pad + 48, y + 36), _nfc(f"LỊCH XOAY CA · {group_label} · CN1–CN4"), fill="#fffbeb", font=f_title)
     now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")
@@ -171,15 +171,15 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
     )
     y += header_h
 
-    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#fde68a", outline="#b45309", width=3)
-    draw.text((pad + 24, y + 40), _nfc("Ca ↑"), fill="#451a03", font=f_hdr)
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#f5ebd6", outline="#c49a6c", width=2)
+    draw.text((pad + 24, y + 40), _nfc("Ca ↑"), fill="#3b2f2f", font=f_hdr)
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#fcd34d" if is_wknd else "#fef3c7", outline="#b45309", width=3)
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#efe2c6" if is_wknd else "#fbf7ee", outline="#c49a6c", width=2)
         if is_wknd:
-            draw.rectangle((x, y + thead_h - 8, x + day_col_w, y + thead_h), fill="#ea580c")
-        draw.text((x + 22, y + 18), _nfc(_DOW_VI[i]), fill="#7c2d12" if is_wknd else "#451a03", font=f_hdr)
+            draw.rectangle((x, y + thead_h - 6, x + day_col_w, y + thead_h), fill="#d97706")
+        draw.text((x + 22, y + 18), _nfc(_DOW_VI[i]), fill="#7c2d12" if is_wknd else "#3b2f2f", font=f_hdr)
         draw.text((x + 22, y + 68), _nfc(d.strftime("%d/%m")), fill="#78350f", font=f_time)
     y += thead_h
 
@@ -343,8 +343,8 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
     y = pad
     # Title bar
     group_label = _nfc(matrix.get("activeGroupLabel") or "Kho Hàng").upper()
-    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 22), radius=26, fill="#064e3b")
-    draw.rectangle((pad + 20, y + header_h - 32, width - pad - 20, y + header_h - 24), fill="#f59e0b")
+    draw.rounded_rectangle((pad, y, width - pad, y + header_h - 22), radius=26, fill="#065f46")
+    draw.rectangle((pad + 20, y + header_h - 32, width - pad - 20, y + header_h - 26), fill="#d97706")
     draw.text((pad + 50, y + 38), _nfc(f"LỊCH XOAY CA · {group_label} · {branch}"), fill="#ffffff", font=f_title)
     now_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     week_end = days[-1].strftime("%d/%m") if days else week_start.strftime("%d/%m")

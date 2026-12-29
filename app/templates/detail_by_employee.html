@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/filters.html" import multi_select, date_period_filters, active_filters_strip, search_box, hidden_submit %}
 {% block content %}
-<div class="page-header">
-  <h1>Chi tiết theo nhân viên</h1>
-  <span class="subtitle">Bấm vào từng nhân viên để mở/đóng các ca làm · Giờ hiển thị <strong>1 chữ số thập phân</strong></span>
-</div>
-
 <form class="filter-bar" method="get" action="/detail-by-employee" data-auto-submit="true">
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
   {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}

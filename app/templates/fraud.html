@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
 {% block content %}
-<div class="page-header">
-  <h1>Cần kiểm tra (Bảo vệ gian lận)</h1>
-  <span class="subtitle">Chỉ dành cho <strong>FOUNDER / HR</strong> · Nguồn: <code>hr."vwFraudSignals"</code></span>
-</div>
-
 {% if tier_counts %}
 <div class="chip-row" aria-label="Lọc nhanh theo mức độ">
   <a class="chip {{ 'active' if not selected_tiers and not selected_classes else '' }}" href="/fraud">Tất cả</a>

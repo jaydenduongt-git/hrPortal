@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/filters.html" import multi_select, active_filters_strip, search_box, hidden_submit %}
 {% block content %}
-<div class="page-header">
-  <h1>Tổng Công — Tháng {{ matrix.month }}/{{ matrix.year }} (Đơn vị: Giờ)</h1>
-  <span class="subtitle">Hiển thị <strong>1 chữ số thập phân</strong> (giờ = phút ÷ 60) · Mặc định ẩn dữ liệu mẫu</span>
-</div>
-
 <form class="filter-bar" method="get" action="/tong-cong" data-auto-submit="true">
   <select name="year" aria-label="Năm">
     {% for y in all_years %}

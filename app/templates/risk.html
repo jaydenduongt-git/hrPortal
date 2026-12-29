@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
 {% block content %}
-<div class="page-header">
-  <h1>Phân loại &amp; Cảnh báo chấm công</h1>
-  <span class="subtitle">Nguồn chuẩn: <code>hr."vwPunchReviewQueue"</code> · Tách riêng <strong>Cần xử lý</strong> (HR được chỉnh) và <strong>Hợp lệ</strong> (chỉ đọc)</span>
-</div>
-
 <div class="chip-row" aria-label="Chọn nhóm kiểm soát">
   <a class="chip {{ 'active' if selected_tier == 'ATTENTION' else '' }}"
      href="/risk?tier=ATTENTION{% if include_demo %}&include_demo=true{% endif %}">

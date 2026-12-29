@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/filters.html" import multi_select, active_filters_strip, search_box, hidden_submit, sort_th %}
 {% block content %}
-<div class="page-header">
-  <h1>Danh bạ nhân sự</h1>
-  <span class="subtitle">Nguồn: <code>hr."vwEmployeeDirectory"</code> · Mặc định ẩn dữ liệu mẫu</span>
-</div>
-
 <form class="filter-bar" method="get" action="/directory" data-auto-submit="true">
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
   {{ search_box(q, user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) }}
