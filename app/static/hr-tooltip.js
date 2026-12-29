@@ -5,9 +5,11 @@
   "use strict";
 
   var SHOW_DELAY_MS = 60;
+  var MAX_VISIBLE_MS = 20000;
   var tipEl = null;
   var activeTarget = null;
   var showTimer = null;
+  var hideTimer = null;
 
   function ensureTipEl() {
     if (tipEl && tipEl.isConnected) return tipEl;
@@ -70,6 +72,10 @@
       window.clearTimeout(showTimer);
       showTimer = null;
     }
+    if (hideTimer) {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
+    }
     activeTarget = null;
     if (tipEl) {
       tipEl.classList.remove("is-visible");
@@ -91,6 +97,8 @@
       var el = ensureTipEl();
       el.textContent = text;
       positionTip(target, el);
+      if (hideTimer) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(hideTip, MAX_VISIBLE_MS);
     }, SHOW_DELAY_MS);
   }
 

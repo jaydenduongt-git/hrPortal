@@ -368,9 +368,7 @@
                   {% set is_locked = (d in sec.dayLocks) %}
                   {% set cell_read_only = (is_locked or not sec_can_edit) %}
                   {% set items = matrix.cells.get((sec.branchCode, s.shiftCode, d), []) %}
-                  {% set _w = namespace(flag=false) %}
-                  {% for _c in items %}{% if matrix.overlapWarnings.get(_c.assignmentId) %}{% set _w.flag = true %}{% endif %}{% endfor %}
-                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if _w.flag %} lich-cell-warn{% endif %}">
+                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}">
                     <div class="lich-cell-items">
                       {% for cell in items %}
                         {% include "partials/schedule_cell.html" %}
@@ -408,9 +406,7 @@
               {% set is_locked = (d in matrix.dayLocks) %}
               {% set cell_read_only = (is_locked or not can_edit_matrix) %}
               {% set items = matrix.cells.get((s.shiftCode, d), []) %}
-              {% set _w = namespace(flag=false) %}
-              {% for _c in items %}{% if matrix.overlapWarnings.get(_c.assignmentId) %}{% set _w.flag = true %}{% endif %}{% endfor %}
-              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if _w.flag %} lich-cell-warn{% endif %}">
+              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}">
                 <div class="lich-cell-items">
                   {% for cell in items %}
                     {% include "partials/schedule_cell.html" %}
