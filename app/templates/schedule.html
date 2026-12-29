@@ -193,7 +193,7 @@
   </div>
 </section>
 
-{% if msg %}
+{% if msg and 'Đã mở khóa' not in msg %}
   <div class="banner banner-info lich-banner">{{ msg }}</div>
 {% endif %}
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
@@ -224,14 +224,20 @@
                       <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
                       <input type="hidden" name="lock" value="{{ '0' if all_locked else '1' }}">
                       <button type="submit"
-                              class="lich-lock-icon-btn{% if all_locked %} is-locked{% endif %}"
+                              class="lich-lock-icon-btn {{ 'is-locked' if all_locked else 'is-unlocked' }}"
                               aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if all_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
                               title="{{ 'Ngày đã khóa cả 4 CN — bấm để mở khóa' if all_locked else 'Khóa ngày cho toàn bộ CN1–CN4' }}">
-                        {{ '🔒' if all_locked else '🔓' }}
+                        {% if all_locked %}
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        {% else %}
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
+                        {% endif %}
                       </button>
                     </form>
                   {% elif all_locked %}
-                    <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">🔒</span>
+                    <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                    </span>
                   {% endif %}
                 </div>
               </th>
@@ -252,14 +258,20 @@
                       <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
                       <input type="hidden" name="lock" value="{{ '0' if is_locked else '1' }}">
                       <button type="submit"
-                              class="lich-lock-icon-btn{% if is_locked %} is-locked{% endif %}"
+                              class="lich-lock-icon-btn {{ 'is-locked' if is_locked else 'is-unlocked' }}"
                               aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if is_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
                               title="{{ 'Ngày đã khóa bởi HR (' ~ (matrix.dayLocks[d].lockedBy or '') ~ ') — bấm để mở khóa' if is_locked else 'Khóa ngày sau khi HR đã kiểm tra xong' }}">
-                        {{ '🔒' if is_locked else '🔓' }}
+                        {% if is_locked %}
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        {% else %}
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
+                        {% endif %}
                       </button>
                     </form>
                   {% elif is_locked %}
-                    <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">🔒</span>
+                    <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                    </span>
                   {% endif %}
                 </div>
               </th>

@@ -4425,3 +4425,75 @@ table tbody td:active,
 .auth-logo-img {
   flex-shrink: 0;
 }
+
+/* --- v42: Readable sizes + crisp Green Unlocked / Red Locked buttons --- */
+.topbar {
+  padding: 8px 20px 8px 10px !important;
+  min-height: 66px;
+}
+.brand-title {
+  font-size: 1.48rem !important;
+}
+.brand-sub {
+  font-size: 0.74rem !important;
+}
+.nav {
+  padding: 8px 18px !important;
+  gap: 10px !important;
+}
+.nav-group > summary,
+.nav-direct {
+  font-size: 0.96rem !important;
+  padding: 8px 15px !important;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+}
+.btn,
+.lich-ctl-btn,
+.lich-seg-btn,
+.lich-cal-trigger {
+  font-size: 0.92rem !important;
+  padding: 7px 14px !important;
+  min-height: 36px;
+}
+.pr-btn-xs {
+  font-size: 0.82rem !important;
+  padding: 4px 10px !important;
+  min-height: 28px !important;
+}
+
+/* Lock buttons: GREEN open padlock when unlocked, RED closed padlock when locked */
+.lich-lock-icon-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
+  border-radius: 8px !important;
+  cursor: pointer;
+  transition: transform 110ms ease, box-shadow 110ms ease;
+}
+.lich-lock-icon-btn:not(.is-locked),
+.lich-lock-icon-btn.is-unlocked {
+  background: #dcfce7 !important;
+  border: 2px solid #16a34a !important;
+  color: #15803d !important;
+}
+.lich-lock-icon-btn:not(.is-locked):hover,
+.lich-lock-icon-btn.is-unlocked:hover {
+  background: #16a34a !important;
+  color: #ffffff !important;
+  transform: scale(1.06);
+}
+.lich-lock-icon-btn.is-locked {
+  background: #fee2e2 !important;
+  border: 2px solid #dc2626 !important;
+  color: #b91c1c !important;
+}
+.lich-lock-icon-btn.is-locked:hover {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  transform: scale(1.06);
+}

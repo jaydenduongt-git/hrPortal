@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=41">
+  <link rel="stylesheet" href="/static/portal.css?v=42">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -38,7 +38,6 @@
          hx-trigger="load, every 30s"
          hx-swap="outerHTML"
          title="Trạng thái đồng bộ MITACOSQL (chỉ đọc)">● Đang kiểm tra…</a>
-      <a href="/login" class="role-pill" title="Đăng nhập / Đổi tài khoản">{{ user.role_code }} · {{ user.auth_source }}</a>
     </div>
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
@@ -112,7 +111,7 @@
         </details>
       </div>
     </details>
-    <a href="/my" class="nav-direct nav-push-end{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
+    <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
     {% endif %}
   </nav>
   </div>

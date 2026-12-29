@@ -2866,12 +2866,13 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            action_txt = "🔒 Đã khóa ngày" if res["isLocked"] else "🔓 Đã mở khóa ngày"
-            msg = f"{action_txt} {adate.strftime('%d/%m/%Y')} ({bc})."
+            msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} ({bc})." if res["isLocked"] else ""
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
-        params = {"group": grp, "branch": bc, "msg": msg}
+        params = {"group": grp, "branch": bc}
+        if msg:
+            params["msg"] = msg
         if week:
             params["week"] = week
         return RedirectResponse(
@@ -2908,12 +2909,13 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            action_txt = "🔒 Đã khóa ngày" if lock else "🔓 Đã mở khóa ngày"
-            msg = f"{action_txt} {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh."
+            msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh." if lock else ""
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
-        params = {"group": grp, "msg": msg}
+        params = {"group": grp}
+        if msg:
+            params["msg"] = msg
         if week:
             params["week"] = week
         return RedirectResponse(
