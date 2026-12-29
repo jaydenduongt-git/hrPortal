@@ -1,0 +1,265 @@
+"""Google Drive Excel schedule import bridge for hrPortal /lich.
+
+Uses the verified single-folder extractor (hr-attendance/src/extractScheduleFromDriveExcel.py)
+via a clean JSON subprocess so portal imports stay strictly isolated and fail-closed.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from typing import Any
+import unicodedata
+
+DEFAULT_DRIVE_FOLDER_ID = "12aCH0qmp8NdWBIW-1n1vwaljFbec_P10"
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_HR_ATTENDANCE_DIR = _REPO_ROOT / "hr-attendance"
+_CACHE_DIR = _HR_ATTENDANCE_DIR / "logs" / "drive_excel_cache"
+
+_BRANCH_LABEL_TO_CODE = {
+    "BVB": "CN1",
+    "CN1": "CN1",
+    "CN1 · BVB": "CN1",
+    "TC4": "CN2",
+    "CN TC4": "CN2",
+    "CN2": "CN2",
+    "CN2 · TC4": "CN2",
+    "TU": "CN3",
+    "CN TÂN UYÊN": "CN3",
+    "CN3": "CN3",
+    "CN3 · TU": "CN3",
+    "DĨ AN": "CN4",
+    "CN DĨ AN": "CN4",
+    "CN4": "CN4",
+    "CN4 · DĨ AN": "CN4",
+}
+
+
+def normalize_lookup_key(raw: str) -> str:
+    """Normalize Vietnamese text to NFC uppercase key preserving diacritics."""
+    text = unicodedata.normalize("NFC", str(raw or ""))
+    return re.sub(r"[ \t]+", " ", text).strip().upper()
+
+
+def map_branch_label(label: str) -> str | None:
+    key = normalize_lookup_key(label)
+    if key in _BRANCH_LABEL_TO_CODE:
+        return _BRANCH_LABEL_TO_CODE[key]
+    for k, v in _BRANCH_LABEL_TO_CODE.items():
+        if k in key:
+            return v
+    return None
+
+
+def _python_bin() -> str:
+    venv_py = _HR_ATTENDANCE_DIR / ".venv" / "bin" / "python"
+    return str(venv_py) if venv_py.is_file() else "python3"
+
+
+def _resolve_key_file() -> str:
+    env_key = os.environ.get("GOOGLE_KEY_FILE", "").strip()
+    if env_key:
+        return env_key
+    env_file = _HR_ATTENDANCE_DIR / "msSQL.env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("GOOGLE_KEY_FILE="):
+                val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                if val:
+                    return val
+    return ""
+
+
+def _run_py_json(script: str, payload: dict[str, Any], timeout: int = 60) -> dict[str, Any]:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(_HR_ATTENDANCE_DIR)
+    proc = subprocess.run(
+        [_python_bin(), "-c", script],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        cwd=str(_HR_ATTENDANCE_DIR),
+        env=env,
+        timeout=timeout,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "Drive helper failed").strip()
+        raise RuntimeError(err.splitlines()[-1][:300])
+    out = proc.stdout.strip()
+    if not out:
+        raise RuntimeError("Drive helper returned empty output.")
+    return json.loads(out)
+
+
+def list_drive_excel_files(folder_id: str = DEFAULT_DRIVE_FOLDER_ID) -> list[dict[str, Any]]:
+    """List direct .xlsx/.xlsm/GSheet children in the configured Drive folder, newest first."""
+    key_file = _resolve_key_file()
+    if not key_file:
+        raise RuntimeError("Thiếu cấu hình GOOGLE_KEY_FILE để kết nối Google Drive.")
+    script = """
+import json, sys
+from pathlib import Path
+from src.extractScheduleFromDriveExcel import list_direct_excel_files
+req = json.loads(sys.stdin.read())
+files, _tok = list_direct_excel_files(req["folder_id"], Path(req["key_file"]).expanduser())
+files.sort(key=lambda x: str(x.get("modifiedTime") or ""), reverse=True)
+print(json.dumps({"files": files}, ensure_ascii=False))
+"""
+    res = _run_py_json(script, {"folder_id": folder_id, "key_file": key_file}, timeout=30)
+    return list(res.get("files") or [])
+
+
+def extract_drive_excel_rows(
+    *,
+    folder_id: str = DEFAULT_DRIVE_FOLDER_ID,
+    file_id: str,
+    target_week: int | None = None,
+    target_year: int | None = None,
+    selected_tabs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Download a single Drive Excel file and parse matching rows across both layouts."""
+    key_file = _resolve_key_file()
+    if not key_file:
+        raise RuntimeError("Thiếu cấu hình GOOGLE_KEY_FILE để kết nối Google Drive.")
+    script = """
+import json, sys
+from pathlib import Path
+import openpyxl
+from src.extractScheduleFromDriveExcel import (
+    list_direct_excel_files,
+    download_drive_excel,
+    parse_workbook,
+)
+req = json.loads(sys.stdin.read())
+files, token = list_direct_excel_files(req["folder_id"], Path(req["key_file"]).expanduser())
+meta_file = next((f for f in files if f.get("id") == req["file_id"]), None)
+if not meta_file:
+    raise SystemExit("File not found in configured Drive folder.")
+dest = download_drive_excel(meta_file, token, Path(req["cache_dir"]))
+wb = openpyxl.load_workbook(dest, read_only=True, data_only=True)
+sheet_names = list(wb.sheetnames)
+wb.close()
+rows, meta = parse_workbook(
+    dest,
+    target_week=req.get("target_week"),
+    target_year=req.get("target_year"),
+    source_file=str(meta_file.get("name", dest.name)),
+)
+sel_tabs = req.get("selected_tabs") or []
+if sel_tabs:
+    sel_set = set(sel_tabs)
+    rows = [r for r in rows if r.tab_name in sel_set]
+out_rows = [
+    {
+        "sourceFile": r.source_file,
+        "tabName": r.tab_name,
+        "branchRaw": r.branch,
+        "week": r.week,
+        "workDate": r.work_date,
+        "shiftCode": r.shift_code,
+        "employeeRaw": r.employee_raw,
+        "employeeKey": r.employee_key,
+    }
+    for r in rows
+]
+print(json.dumps({
+    "file": meta_file,
+    "sheetNames": sheet_names,
+    "meta": meta,
+    "rows": out_rows,
+}, ensure_ascii=False))
+"""
+    return _run_py_json(
+        script,
+        {
+            "folder_id": folder_id,
+            "key_file": key_file,
+            "file_id": file_id,
+            "target_week": target_week,
+            "target_year": target_year,
+            "selected_tabs": selected_tabs or [],
+            "cache_dir": str(_CACHE_DIR),
+        },
+        timeout=90,
+    )
+
+
+def match_rows_against_aliases(
+    raw_rows: list[dict[str, Any]],
+    aliases: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split extracted Excel rows into (matched, unresolved) using vwEmployeeAliases."""
+    key_to_emp: dict[str, dict[str, Any]] = {}
+    ambiguous_keys: set[str] = set()
+    for al in aliases:
+        k = normalize_lookup_key(str(al.get("aliasKey") or al.get("aliasRaw") or ""))
+        if not k:
+            continue
+        code = str(al.get("employeeCode") or "").upper()
+        if not code:
+            continue
+        prev = key_to_emp.get(k)
+        if prev is not None and str(prev.get("employeeCode") or "").upper() != code:
+            ambiguous_keys.add(k)
+        else:
+            key_to_emp[k] = {
+                "employeeCode": code,
+                "displayName": str(al.get("displayName") or ""),
+                "aliasRaw": str(al.get("aliasRaw") or ""),
+                "branchCode": str(al.get("employeeBranchCode") or al.get("branchCode") or ""),
+            }
+
+    matched: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
+    seen_m: set[tuple[str, str, str, str]] = set()
+    seen_u: set[tuple[str, str, str, str]] = set()
+
+    for r in raw_rows:
+        bc = map_branch_label(str(r.get("branchRaw") or ""))
+        sc = str(r.get("shiftCode") or "").strip().upper()
+        wdate_str = str(r.get("workDate") or "").strip()
+        raw_name = str(r.get("employeeRaw") or "").strip()
+        if not bc or not sc or not wdate_str or not raw_name:
+            continue
+        try:
+            datetime.date.fromisoformat(wdate_str)
+        except ValueError:
+            continue
+        ekey = normalize_lookup_key(str(r.get("employeeKey") or raw_name))
+        if ekey in ambiguous_keys or ekey not in key_to_emp:
+            sig_u = (bc, sc, wdate_str, ekey)
+            if sig_u not in seen_u:
+                seen_u.add(sig_u)
+                unresolved.append({
+                    "branchCode": bc,
+                    "shiftCode": sc,
+                    "attendanceDate": wdate_str,
+                    "sourceFile": str(r.get("sourceFile") or ""),
+                    "sourceTab": str(r.get("tabName") or ""),
+                    "rawName": raw_name,
+                    "lookupKey": ekey,
+                    "reason": "AMBIGUOUS" if ekey in ambiguous_keys else "NOT_FOUND",
+                })
+            continue
+        emp = key_to_emp[ekey]
+        sig_m = (bc, sc, wdate_str, emp["employeeCode"])
+        if sig_m in seen_m:
+            continue
+        seen_m.add(sig_m)
+        matched.append({
+            "branchCode": bc,
+            "shiftCode": sc,
+            "attendanceDate": wdate_str,
+            "sourceFile": str(r.get("sourceFile") or ""),
+            "sourceTab": str(r.get("tabName") or ""),
+            "rawName": raw_name,
+            "employeeCode": emp["employeeCode"],
+            "displayName": emp["displayName"],
+            "homeBranchCode": emp["branchCode"],
+        })
+    return matched, unresolved

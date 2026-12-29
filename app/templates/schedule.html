@@ -240,6 +240,14 @@
              aria-label="Lọc và làm nổi bật một nhân viên cả tuần"
              title="Gõ tên hoặc mã NV để làm sáng mọi ca của người đó trong tuần (kéo thả chip để chuyển ca, giữ Alt/Option để sao chép)">
       <button type="button"
+              class="btn lich-ctl-btn"
+              hx-get="/partials/lich/drive-import/files?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.activeWeek }}"
+              hx-target="#lich-drive-slot"
+              hx-swap="innerHTML"
+              title="Quét thư mục Google Drive và import lịch Excel (.xlsx)">
+        📥 Import Drive
+      </button>
+      <button type="button"
               class="btn btn-primary lich-ctl-btn"
               data-zalo-copy="{{ png_url }}"
               data-zalo-filename="lich_{{ grp | lower }}_{{ matrix.activeBranch }}_{{ matrix.activeWeek }}.png">
@@ -263,6 +271,63 @@
   </div>
 {% endif %}
 {% include "partials/day_lock_verify.html" %}
+<div id="lich-drive-slot" class="lich-drive-slot"></div>
+{% if unresolved_items %}
+  <section class="card lich-unres-card" aria-label="Danh sách tên Excel chưa gắn mã nhân viên">
+    <div class="banner banner-warn">
+      <div class="lich-unres-head">
+        <strong>⚠ Cần gắn mã NV ({{ unresolved_items | length }} dòng từ Excel)</strong>
+        <span class="muted">Các tên này được giữ lại từ file import để HR không bỏ sót. Gắn mã NV để đưa vào đúng ca (tuỳ chọn lưu alias cho lần sau).</span>
+      </div>
+      <div class="lich-unres-table-wrap">
+        <table class="lich-unres-table">
+          <thead>
+            <tr>
+              <th>Tên trên Excel</th>
+              <th>CN · Ca · Ngày</th>
+              <th>Nguồn</th>
+              <th>Gắn mã NV</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in unresolved_items %}
+              <tr>
+                <td><strong class="lich-unres-raw">{{ u.rawName }}</strong></td>
+                <td><code>{{ u.branchCode }}</code> · <code>{{ u.shiftCode }}</code> · {{ u.attendanceDate.strftime('%d/%m/%Y') if u.attendanceDate else '' }}</td>
+                <td class="muted">{{ u.sourceFile }} · {{ u.sourceTab }}</td>
+                <td>
+                  <div class="lich-unres-actions">
+                    <form method="post" action="/api/lich/unresolved/resolve" class="lich-inline-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="unresolved_id" value="{{ u.unresolvedId }}">
+                      <input type="hidden" name="group" value="{{ grp }}">
+                      <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
+                      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                      <input type="text" name="employee_code" class="lich-ctl-select lich-w-code" placeholder="PMK000..." required maxlength="30">
+                      <label class="lich-unres-alias-chk" title="Lưu thành alias để lần sau import tự khớp">
+                        <input type="checkbox" name="save_alias" value="1" checked>
+                        <span>Lưu alias</span>
+                      </label>
+                      <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Gắn</button>
+                    </form>
+                    <form method="post" action="/api/lich/unresolved/dismiss" class="lich-inline-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="unresolved_id" value="{{ u.unresolvedId }}">
+                      <input type="hidden" name="group" value="{{ grp }}">
+                      <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
+                      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                      <button type="submit" class="btn lich-ctl-btn" title="Bỏ qua dòng này">Bỏ qua</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{% endif %}
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
 
 <section class="card lich-matrix-card">

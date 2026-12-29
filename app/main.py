@@ -84,6 +84,15 @@ from app.db import (
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    fetch_unresolved_schedule_employees,
+    fetch_all_employee_aliases,
+    fetch_existing_schedule_slots,
+    fetch_schedule_version_id_for_date,
+    record_excel_import_batch,
+    upsert_unresolved_schedule_employee,
+    clear_schedule_slot_for_replace,
+    resolve_unresolved_schedule_employee,
+    dismiss_unresolved_schedule_employee,
     record_attendance_decision,
     fetch_schedule_dashboard,
     fetch_schedule_matrix,
@@ -2410,6 +2419,10 @@ def create_app() -> FastAPI:
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "lock_verify": lock_verify,
+                "unresolved_items": fetch_unresolved_schedule_employees(
+                    engine,
+                    branch_code=None if safe_group == "BAN_HANG" else str(matrix_data.get("activeBranch") or ""),
+                ),
                 "matrix": matrix_data,
                 "today_vn": today_vn,
                 "locked_payroll_months": locked_payroll_months,
@@ -4035,6 +4048,286 @@ def create_app() -> FastAPI:
             url=f"/lich?{urlencode(params)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
+
+    @application.get("/partials/lich/drive-import/files", response_class=HTMLResponse)
+    def partial_drive_import_files(
+        request: Request,
+        group: str = Query(default="KHO_HANG"),
+        branch: str = Query(default="CN1"),
+        week: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+    ) -> HTMLResponse:
+        from app.drive_import import DEFAULT_DRIVE_FOLDER_ID, list_drive_excel_files
+        settings = get_settings()
+        err = ""
+        files: list[dict[str, Any]] = []
+        try:
+            files = list_drive_excel_files(DEFAULT_DRIVE_FOLDER_ID)
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/drive_import_panel.html",
+            context={
+                "request": request,
+                "files": files,
+                "error": err,
+                "folder_id": DEFAULT_DRIVE_FOLDER_ID,
+                "group": group,
+                "branch": branch,
+                "week": week,
+                "csrf_token": make_csrf_token(user, settings),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+            },
+        )
+
+    @application.post("/api/lich/drive-import/preview", response_class=HTMLResponse)
+    async def api_drive_import_preview(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        from app.drive_import import (
+            DEFAULT_DRIVE_FOLDER_ID,
+            extract_drive_excel_rows,
+            match_rows_against_aliases,
+        )
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        file_id = form.get("file_id", "").strip()
+        import_style = form.get("import_style", "MERGE_EMPTY").strip().upper()
+        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT"):
+            import_style = "MERGE_EMPTY"
+        raw_week = form.get("target_week", "").strip()
+        target_week: int | None = int(raw_week) if raw_week.isdigit() else None
+        raw_year = form.get("target_year", "").strip()
+        target_year: int | None = int(raw_year) if raw_year.isdigit() else None
+        selected_tabs_raw = form.get("selected_tabs", "").strip()
+        selected_tabs = [t.strip() for t in selected_tabs_raw.split(",") if t.strip()]
+        if not file_id:
+            return HTMLResponse(content='<div class="banner banner-warn">Vui lòng chọn một file .xlsx trên Google Drive.</div>')
+        try:
+            extracted = extract_drive_excel_rows(
+                folder_id=DEFAULT_DRIVE_FOLDER_ID,
+                file_id=file_id,
+                target_week=target_week,
+                target_year=target_year,
+                selected_tabs=selected_tabs or None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return HTMLResponse(
+                content=f'<div class="banner banner-warn">Không đọc được file Excel từ Drive: {html.escape(str(exc))}</div>'
+            )
+        aliases = fetch_all_employee_aliases(engine)
+        matched, unresolved = match_rows_against_aliases(extracted.get("rows") or [], aliases)
+        branches = sorted({str(r["branchCode"]) for r in matched + unresolved})
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/drive_import_preview.html",
+            context={
+                "request": request,
+                "file": extracted.get("file") or {},
+                "sheet_names": extracted.get("sheetNames") or [],
+                "selected_tabs": selected_tabs,
+                "meta": extracted.get("meta") or [],
+                "import_style": import_style,
+                "target_week": target_week,
+                "target_year": target_year,
+                "matched": matched,
+                "unresolved": unresolved,
+                "branches": branches,
+                "group": form.get("group", "KHO_HANG"),
+                "branch": form.get("branch", "CN1"),
+                "week": form.get("week", ""),
+                "csrf_token": make_csrf_token(user, settings),
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+            },
+        )
+
+    @application.post("/api/lich/drive-import/apply")
+    async def api_drive_import_apply(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+        engine: Engine = Depends(get_engine),
+    ) -> Response:
+        from app.drive_import import (
+            DEFAULT_DRIVE_FOLDER_ID,
+            extract_drive_excel_rows,
+            match_rows_against_aliases,
+        )
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        file_id = form.get("file_id", "").strip()
+        import_style = form.get("import_style", "MERGE_EMPTY").strip().upper()
+        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT"):
+            import_style = "MERGE_EMPTY"
+        raw_week = form.get("target_week", "").strip()
+        target_week: int | None = int(raw_week) if raw_week.isdigit() else None
+        raw_year = form.get("target_year", "").strip()
+        target_year: int | None = int(raw_year) if raw_year.isdigit() else None
+        selected_tabs_raw = form.get("selected_tabs", "").strip()
+        selected_tabs = [t.strip() for t in selected_tabs_raw.split(",") if t.strip()]
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch = form.get("branch", "CN1").strip().upper() or "CN1"
+        week = form.get("week", "").strip()
+        try:
+            extracted = extract_drive_excel_rows(
+                folder_id=DEFAULT_DRIVE_FOLDER_ID,
+                file_id=file_id,
+                target_week=target_week,
+                target_year=target_year,
+                selected_tabs=selected_tabs or None,
+            )
+            aliases = fetch_all_employee_aliases(engine)
+            matched, unresolved = match_rows_against_aliases(extracted.get("rows") or [], aliases)
+            write_eng = get_write_engine()
+            cleared_slots: set[tuple[int, str, str]] = set()
+            existing_slots = fetch_existing_schedule_slots(engine) if import_style == "MERGE_EMPTY" else set()
+            inserted = 0
+            skipped = 0
+            fmeta = extracted.get("file") or {}
+            fname = str(fmeta.get("name") or "drive.xlsx")
+            for r in matched:
+                adate = datetime.date.fromisoformat(r["attendanceDate"])
+                vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
+                if vid is None:
+                    skipped += 1
+                    continue
+                slot_key = (vid, r["shiftCode"].upper(), r["attendanceDate"])
+                if import_style == "MERGE_EMPTY" and slot_key in existing_slots:
+                    skipped += 1
+                    continue
+                if import_style == "REPLACE_DRAFT" and slot_key not in cleared_slots:
+                    clear_schedule_slot_for_replace(
+                        write_eng,
+                        version_id=vid,
+                        shift_code=r["shiftCode"],
+                        attendance_date=adate,
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
+                    cleared_slots.add(slot_key)
+                try:
+                    add_schedule_cell(
+                        write_eng,
+                        version_id=vid,
+                        shift_code=r["shiftCode"],
+                        attendance_date=adate,
+                        employee_code=r["employeeCode"],
+                        cell_suffix="",
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
+                    inserted += 1
+                except DBAPIError:
+                    skipped += 1
+            batch_id = record_excel_import_batch(
+                write_eng,
+                drive_file_id=file_id,
+                drive_file_name=fname,
+                drive_md5=str(fmeta.get("md5Checksum") or ""),
+                import_style=import_style,
+                target_week=target_week,
+                target_year=target_year,
+                matched_count=len(matched),
+                inserted_count=inserted,
+                unresolved_count=len(unresolved),
+                skipped_count=skipped,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            for u in unresolved:
+                adate = datetime.date.fromisoformat(u["attendanceDate"])
+                vid = fetch_schedule_version_id_for_date(engine, branch_code=u["branchCode"], attendance_date=adate)
+                upsert_unresolved_schedule_employee(
+                    write_eng,
+                    batch_id=batch_id,
+                    version_id=vid,
+                    branch_code=u["branchCode"],
+                    shift_code=u["shiftCode"],
+                    attendance_date=adate,
+                    source_file=u["sourceFile"],
+                    source_tab=u["sourceTab"],
+                    raw_name=u["rawName"],
+                    lookup_key=u["lookupKey"],
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+            msg = (
+                f"✓ Import {fname} ({import_style}): thêm {inserted} ca, bỏ qua {skipped}, "
+                f"giữ lại {len(unresolved)} tên chưa gắn mã NV để HR xử lý."
+            )
+        except Exception as exc:  # noqa: BLE001
+            msg = f"Không thể import Excel từ Drive: {str(exc)}"
+        params = {"group": grp, "branch": branch, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(url=f"/lich?{urlencode(params)}", status_code=status.HTTP_303_SEE_OTHER)
+
+    @application.post("/api/lich/unresolved/resolve")
+    async def api_resolve_unresolved_employee(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch = form.get("branch", "CN1").strip().upper() or "CN1"
+        week = form.get("week", "").strip()
+        try:
+            uid = int(form.get("unresolved_id", "0"))
+            emp_code = form.get("employee_code", "").strip().upper()
+            save_alias = form.get("save_alias", "") == "1"
+            res = resolve_unresolved_schedule_employee(
+                get_write_engine(),
+                unresolved_id=uid,
+                employee_code=emp_code,
+                save_alias=save_alias,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            alias_msg = " (đã lưu alias cho lần sau)" if res.get("aliasSaved") else ""
+            msg = f"✓ Đã gắn mã {res['employeeCode']} vào lịch{alias_msg}."
+        except (ValueError, DBAPIError) as exc:
+            orig = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể gắn mã NV: {orig}"
+        params = {"group": grp, "branch": branch, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(url=f"/lich?{urlencode(params)}", status_code=status.HTTP_303_SEE_OTHER)
+
+    @application.post("/api/lich/unresolved/dismiss")
+    async def api_dismiss_unresolved_employee(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch = form.get("branch", "CN1").strip().upper() or "CN1"
+        week = form.get("week", "").strip()
+        try:
+            uid = int(form.get("unresolved_id", "0"))
+            dismiss_unresolved_schedule_employee(
+                get_write_engine(),
+                unresolved_id=uid,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = "✓ Đã bỏ qua bản ghi chưa gắn mã."
+        except (ValueError, DBAPIError) as exc:
+            msg = f"Không thể bỏ qua: {str(exc)}"
+        params = {"group": grp, "branch": branch, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(url=f"/lich?{urlencode(params)}", status_code=status.HTTP_303_SEE_OTHER)
 
     @application.post("/api/schedule/generate-12w")
     async def api_generate_12w_from_anchor(

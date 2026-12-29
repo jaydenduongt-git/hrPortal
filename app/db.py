@@ -3810,6 +3810,252 @@ def transition_schedule_group_batch(
         return [dict(r) for r in rows]
 
 
+def fetch_unresolved_schedule_employees(
+    engine: Engine,
+    *,
+    branch_code: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Read PENDING unresolved Excel schedule names via hr.\"vwSchedUnresolvedEmployees\"."""
+    if branch_code:
+        sql = text(
+            """
+            SELECT "unresolvedId", "batchId", "versionId", "branchCode", "shiftCode",
+                   "attendanceDate", "sourceFile", "sourceTab", "rawName", "lookupKey", "createdDate"
+            FROM hr."vwSchedUnresolvedEmployees"
+            WHERE "branchCode" = :bc
+            ORDER BY "attendanceDate" ASC, "shiftCode" ASC, "rawName" ASC
+            LIMIT :lim
+            """
+        )
+        params: dict[str, Any] = {"bc": branch_code.strip().upper(), "lim": max(1, min(limit, 200))}
+    else:
+        sql = text(
+            """
+            SELECT "unresolvedId", "batchId", "versionId", "branchCode", "shiftCode",
+                   "attendanceDate", "sourceFile", "sourceTab", "rawName", "lookupKey", "createdDate"
+            FROM hr."vwSchedUnresolvedEmployees"
+            ORDER BY "attendanceDate" ASC, "branchCode" ASC, "shiftCode" ASC, "rawName" ASC
+            LIMIT :lim
+            """
+        )
+        params = {"lim": max(1, min(limit, 200))}
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params).mappings().all()]
+
+
+def fetch_all_employee_aliases(engine: Engine) -> list[dict[str, Any]]:
+    """Load active alias mappings from hr.\"vwEmployeeAliases\" for Excel import matching."""
+    sql = text(
+        """
+        SELECT "employeeCode", "displayName", "aliasRaw", "aliasKey", "branchCode", "employeeBranchCode"
+        FROM hr."vwEmployeeAliases"
+        WHERE "isActiveToday" = TRUE
+        """
+    )
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def fetch_existing_schedule_slots(engine: Engine, *, lookback_days: int = 90) -> set[tuple[int, str, str]]:
+    """Return existing (versionId, SHIFT_CODE_UPPER, YYYY-MM-DD) slots from hr.\"vwScheduleMatrix\"."""
+    sql = text(
+        """
+        SELECT DISTINCT "versionId", UPPER("shiftCode") AS sc, "attendanceDate"
+        FROM hr."vwScheduleMatrix"
+        WHERE "attendanceDate" >= CURRENT_DATE - CAST(:days AS INTEGER)
+        """
+    )
+    with engine.connect() as conn:
+        return {
+            (int(r[0]), str(r[1]), r[2].isoformat())
+            for r in conn.execute(sql, {"days": max(7, min(int(lookback_days), 365))}).all()
+        }
+
+
+def fetch_schedule_version_id_for_date(
+    engine: Engine,
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+) -> int | None:
+    """Resolve the active DRAFT/PUBLISHED versionId covering branch + date via hr.\"vwScheduleGroupApprovals\"."""
+    monday = attendance_date - datetime.timedelta(days=attendance_date.weekday())
+    sql = text(
+        """
+        SELECT "versionId"
+        FROM hr."vwScheduleGroupApprovals"
+        WHERE UPPER("branchCode") = UPPER(:bc)
+          AND "periodStart" = CAST(:monday AS DATE)
+          AND "versionStatus" IN ('DRAFT', 'PUBLISHED')
+        ORDER BY "versionId" DESC
+        LIMIT 1
+        """
+    )
+    with engine.connect() as conn:
+        row = conn.execute(sql, {"bc": branch_code.strip().upper(), "monday": monday}).scalar()
+        return int(row) if row is not None else None
+
+
+def record_excel_import_batch(
+    write_engine: Engine,
+    *,
+    drive_file_id: str,
+    drive_file_name: str,
+    drive_md5: str | None,
+    import_style: str,
+    target_week: int | None,
+    target_year: int | None,
+    matched_count: int,
+    inserted_count: int,
+    unresolved_count: int,
+    skipped_count: int,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    sql = text(
+        """
+        SELECT hr."fnRecordExcelImportBatch"(
+            CAST(:fid AS VARCHAR), CAST(:fname AS TEXT), CAST(:md5 AS VARCHAR),
+            CAST(:style AS VARCHAR), CAST(:wk AS INTEGER), CAST(:yr AS INTEGER),
+            CAST(:mc AS INTEGER), CAST(:ic AS INTEGER), CAST(:uc AS INTEGER), CAST(:sc AS INTEGER),
+            CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(conn.execute(sql, {
+            "fid": drive_file_id,
+            "fname": drive_file_name,
+            "md5": drive_md5 or "",
+            "style": import_style.strip().upper(),
+            "wk": target_week,
+            "yr": target_year,
+            "mc": matched_count,
+            "ic": inserted_count,
+            "uc": unresolved_count,
+            "sc": skipped_count,
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar_one())
+
+
+def upsert_unresolved_schedule_employee(
+    write_engine: Engine,
+    *,
+    batch_id: int | None,
+    version_id: int | None,
+    branch_code: str,
+    shift_code: str,
+    attendance_date: datetime.date,
+    source_file: str,
+    source_tab: str,
+    raw_name: str,
+    lookup_key: str,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    sql = text(
+        """
+        SELECT hr."fnUpsertUnresolvedScheduleEmployee"(
+            CAST(:bid AS BIGINT), CAST(:vid AS BIGINT), CAST(:bc AS VARCHAR),
+            CAST(:sc AS VARCHAR), CAST(:ad AS DATE), CAST(:sf AS TEXT), CAST(:st AS TEXT),
+            CAST(:rn AS TEXT), CAST(:lk AS TEXT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(conn.execute(sql, {
+            "bid": batch_id,
+            "vid": version_id,
+            "bc": branch_code.strip().upper(),
+            "sc": shift_code.strip().upper(),
+            "ad": attendance_date,
+            "sf": source_file,
+            "st": source_tab,
+            "rn": raw_name,
+            "lk": lookup_key,
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar_one())
+
+
+def clear_schedule_slot_for_replace(
+    write_engine: Engine,
+    *,
+    version_id: int,
+    shift_code: str,
+    attendance_date: datetime.date,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    sql = text(
+        """
+        SELECT hr."fnClearScheduleSlotForReplace"(
+            CAST(:vid AS BIGINT), CAST(:sc AS VARCHAR), CAST(:ad AS DATE),
+            CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(conn.execute(sql, {
+            "vid": int(version_id),
+            "sc": shift_code.strip().upper(),
+            "ad": attendance_date,
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar_one())
+
+
+def resolve_unresolved_schedule_employee(
+    write_engine: Engine,
+    *,
+    unresolved_id: int,
+    employee_code: str,
+    save_alias: bool,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    sql = text(
+        """
+        SELECT * FROM hr."fnResolveUnresolvedScheduleEmployee"(
+            CAST(:uid AS BIGINT), CAST(:code AS VARCHAR), CAST(:sa AS BOOLEAN),
+            CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return dict(conn.execute(sql, {
+            "uid": int(unresolved_id),
+            "code": employee_code.strip().upper(),
+            "sa": bool(save_alias),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).mappings().one())
+
+
+def dismiss_unresolved_schedule_employee(
+    write_engine: Engine,
+    *,
+    unresolved_id: int,
+    actor_email: str,
+    actor_role: str,
+) -> None:
+    sql = text(
+        """
+        SELECT hr."fnDismissUnresolvedScheduleEmployee"(
+            CAST(:uid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        conn.execute(sql, {
+            "uid": int(unresolved_id),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        })
+
+
 def generate_weeks_from_anchor(
     write_engine: Engine,
     *,

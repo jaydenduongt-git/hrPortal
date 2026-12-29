@@ -1,0 +1,46 @@
+<div class="lich-drive-wrap">
+  {% if error %}
+    <div class="banner banner-warn">⚠ {{ error }}</div>
+  {% elif not files %}
+    <div class="banner banner-info">Không tìm thấy file .xlsx nào trong thư mục Google Drive.</div>
+  {% else %}
+    <form class="lich-drive-form"
+          hx-post="/api/lich/drive-import/preview"
+          hx-target="#lich-drive-preview"
+          hx-swap="innerHTML"
+          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="group" value="{{ group }}">
+      <input type="hidden" name="branch" value="{{ branch }}">
+      <input type="hidden" name="week" value="{{ week }}">
+      <div class="lich-drive-row">
+        <label class="lich-drive-field lich-drive-field-wide">
+          <span>File Excel trên Drive (<code>{{ files | length }}</code> file)</span>
+          <select name="file_id" class="lich-ctl-select" required>
+            {% for f in files %}
+              <option value="{{ f.id }}">{{ f.name }} ({{ (f.modifiedTime or '')[:10] }})</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="lich-drive-field">
+          <span>Tuần (ISO)</span>
+          <input type="number" name="target_week" min="1" max="53" class="lich-ctl-select lich-w-num" placeholder="Tự nhận">
+        </label>
+        <label class="lich-drive-field">
+          <span>Kiểu nhập dữ liệu</span>
+          <select name="import_style" class="lich-ctl-select">
+            <option value="MERGE_EMPTY" selected>Chỉ thêm ô trống (An toàn)</option>
+            <option value="UPSERT_DIFF">Cập nhật thêm phần khác biệt</option>
+            <option value="REPLACE_DRAFT">Thay thế ô chưa khóa</option>
+          </select>
+        </label>
+        <label class="lich-drive-field">
+          <span>Lọc tab (tuỳ chọn)</span>
+          <input type="text" name="selected_tabs" class="lich-ctl-select" placeholder="VD: BVB, TC4 (trống = tất cả)">
+        </label>
+        <button type="submit" class="btn btn-primary lich-ctl-btn">🔎 Xem trước</button>
+      </div>
+    </form>
+    <div id="lich-drive-preview" class="lich-drive-preview"></div>
+  {% endif %}
+</div>

@@ -5262,6 +5262,115 @@ td.lich-cell.lich-drop-over {
   color: #92400e;
   border: 1px solid #f59e0b;
 }
+
+/* Google Drive Excel Import & Unresolved Employee Queue */
+.lich-drive-slot:empty {
+  display: none;
+}
+.lich-drive-wrap {
+  margin: 0 0 12px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #059669;
+  background: #f0fdf4;
+}
+.lich-drive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.lich-drive-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #065f46;
+}
+.lich-drive-field-wide {
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+.lich-w-num {
+  width: 90px;
+}
+.lich-w-code {
+  width: 110px;
+}
+.lich-drive-preview {
+  margin-top: 10px;
+}
+.lich-drive-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #a7f3d0;
+  background: #ffffff;
+}
+.lich-drive-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lich-drive-tabs {
+  font-size: 11.5px;
+}
+.lich-drive-unres-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.lich-unres-card {
+  margin-bottom: 12px;
+}
+.lich-unres-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.lich-unres-table-wrap {
+  overflow-x: auto;
+}
+.lich-unres-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: #ffffff;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.lich-unres-table th,
+.lich-unres-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #fde68a;
+  text-align: left;
+  vertical-align: middle;
+}
+.lich-unres-raw {
+  color: #92400e;
+}
+.lich-unres-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lich-unres-alias-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #78350f;
+  white-space: nowrap;
+}
 .lich-cell-editor .lich-picker-results {
   max-height: 118px !important;
   overflow-y: auto !important;

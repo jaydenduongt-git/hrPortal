@@ -1,0 +1,44 @@
+<div class="lich-drive-preview-card">
+  <div class="lich-drive-summary">
+    <strong>{{ file.name or 'Workbook' }}</strong>
+    <span class="badge ok">✓ Khớp: {{ matched | length }} ca</span>
+    {% if unresolved %}
+      <span class="badge warn">⚠ Chưa gắn mã NV: {{ unresolved | length }}</span>
+    {% endif %}
+    <span class="badge info">CN: {{ branches | join(', ') if branches else '—' }}</span>
+    <span class="badge">Kiểu: {{ import_style }}</span>
+  </div>
+  {% if sheet_names %}
+    <div class="lich-drive-tabs muted">
+      Tab trong file: <code>{{ sheet_names | join(' · ') }}</code>
+    </div>
+  {% endif %}
+  {% if unresolved %}
+    <div class="banner banner-warn">
+      <strong>⚠ {{ unresolved | length }} tên chưa map được mã NV</strong> — vẫn được lưu vào hộp việc
+      <strong>“Cần gắn mã NV”</strong> sau khi bấm xác nhận để HR không bao giờ bỏ sót:
+      <div class="lich-drive-unres-list">
+        {% for u in unresolved[:8] %}
+          <span class="lich-chip lich-chip-warn">{{ u.rawName }} · {{ u.branchCode }} {{ u.shiftCode }} ({{ u.attendanceDate }})</span>
+        {% endfor %}
+        {% if unresolved | length > 8 %}
+          <span class="muted">+{{ unresolved | length - 8 }} dòng khác...</span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  <form method="post" action="/api/lich/drive-import/apply" class="lich-inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="file_id" value="{{ file.id or '' }}">
+    <input type="hidden" name="import_style" value="{{ import_style }}">
+    <input type="hidden" name="target_week" value="{{ target_week or '' }}">
+    <input type="hidden" name="target_year" value="{{ target_year or '' }}">
+    <input type="hidden" name="selected_tabs" value="{{ selected_tabs | join(',') }}">
+    <input type="hidden" name="group" value="{{ group }}">
+    <input type="hidden" name="branch" value="{{ branch }}">
+    <input type="hidden" name="week" value="{{ week }}">
+    <button type="submit" class="btn btn-primary lich-ctl-btn" {% if not writes_enabled or (not matched and not unresolved) %}disabled{% endif %}>
+      ✓ Xác nhận Import ({{ matched | length }} khớp · {{ unresolved | length }} giữ lại)
+    </button>
+  </form>
+</div>
