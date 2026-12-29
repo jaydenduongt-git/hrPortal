@@ -4263,3 +4263,148 @@ table tbody td:active,
   background: #fdf6ea;
   color: #78350f;
 }
+
+/* =====================================================================
+   NGŨ HÀNH HARMONY — Kim · Mộc · Thủy · Hỏa · Thổ (v40)
+   Larger PMK logo flush to left corner (original gold/espresso colors)
+   + balanced 5-element palette across banner, nav, tabs & grids.
+   ===================================================================== */
+:root {
+  --el-kim: #e2e8f0;      /* Kim  — Bạch kim / Sạch sẽ, sắc nét */
+  --el-moc: #047857;      /* Mộc  — Xanh ngọc rừng / Sinh trưởng */
+  --el-moc-soft: #d1fae5;
+  --el-thuy: #0369a1;     /* Thủy — Lam ngọc / Trôi chảy, minh bạch */
+  --el-thuy-soft: #e0f2fe;
+  --el-hoa: #ea580c;      /* Hỏa  — Cam son ấm / Nhiệt huyết, nổi bật */
+  --el-hoa-soft: #ffedd5;
+  --el-tho: #b45309;      /* Thổ  — Vàng đất / Vững chãi, ấm áp */
+  --el-tho-soft: #fef3c7;
+  --el-tho-border: #d9c3a3;
+}
+
+/* Flush left-corner enlarged logo & 5-element bottom accent bar */
+.topbar {
+  padding: 6px 18px 6px 8px !important;
+  background: linear-gradient(110deg, #064e3b 0%, var(--el-moc) 38%, var(--el-thuy) 72%, var(--el-tho) 100%) !important;
+  border-bottom: 4px solid transparent !important;
+  border-image: linear-gradient(90deg, var(--el-kim) 0%, var(--el-thuy) 25%, var(--el-moc) 50%, var(--el-hoa) 75%, #f59e0b 100%) 1 !important;
+}
+.brand-link {
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+}
+.brand-logo {
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 9px;
+  filter: none !important;
+  display: block;
+}
+.brand-title {
+  font-size: 1.3rem !important;
+}
+
+/* Nav bar — Kim base, Thủy links, Hỏa active */
+.nav {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 60%, var(--el-tho-soft) 100%) !important;
+  border-bottom: 2px solid var(--el-tho-border) !important;
+}
+.nav-home {
+  color: var(--el-thuy) !important;
+  border-color: #7dd3fc !important;
+  background: linear-gradient(180deg, #ffffff 0%, var(--el-thuy-soft) 100%) !important;
+}
+.nav-home:hover {
+  color: #ffffff !important;
+  border-color: var(--el-thuy) !important;
+  background: var(--el-thuy) !important;
+}
+.nav-group > summary:hover,
+.nav-direct:not(.nav-home):hover {
+  background: linear-gradient(180deg, var(--el-tho-soft) 0%, var(--el-hoa-soft) 100%) !important;
+  border-color: var(--el-hoa) !important;
+  color: #7c2d12 !important;
+}
+.nav-group > summary.active,
+.nav-group[open] > summary,
+.nav-direct.active {
+  background: linear-gradient(135deg, var(--el-hoa) 0%, var(--el-tho) 100%) !important;
+  border-color: #9a3412 !important;
+  color: #ffffff !important;
+}
+
+/* Cards & controls — Kim crispness + Thổ borders */
+.card,
+.metric,
+.table-wrap {
+  border-color: var(--el-tho-border) !important;
+  background: #ffffff;
+}
+
+/* Primary action — Mộc; Hover/Active — Hỏa */
+.btn-primary {
+  background: linear-gradient(135deg, #065f46 0%, var(--el-moc) 100%) !important;
+  border-color: #064e3b !important;
+  color: #ffffff !important;
+}
+.btn-primary:hover {
+  background: linear-gradient(135deg, var(--el-hoa) 0%, var(--el-tho) 100%) !important;
+  border-color: #9a3412 !important;
+}
+
+/* Filter tabs — Thủy/Thổ idle, Hỏa active */
+.lich-seg {
+  background: linear-gradient(180deg, var(--el-kim) 0%, var(--el-tho-soft) 100%) !important;
+  border-color: var(--el-tho-border) !important;
+}
+.lich-seg-btn.is-active,
+.chip.active {
+  background: linear-gradient(135deg, var(--el-hoa) 0%, var(--el-tho) 100%) !important;
+  border-color: #9a3412 !important;
+  color: #ffffff !important;
+}
+
+/* Grid headers — Thổ warm gold; Hover — Thủy mist; Click/Active — Hỏa glow */
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%) !important;
+  color: #451a03 !important;
+  border-bottom: 2px solid var(--el-tho) !important;
+}
+table tbody tr:hover td {
+  background-color: var(--el-thuy-soft) !important;
+}
+table tbody td:active,
+.btn:active,
+.lich-seg-btn:active,
+.lich-wk-pill:active,
+.lich-chip:active {
+  background-color: var(--el-hoa-soft) !important;
+  box-shadow: inset 0 0 0 2px var(--el-hoa) !important;
+}
+
+/* Status pills reflect 5 elements naturally */
+.lich-status-pill.is-pub {
+  background: var(--el-moc-soft) !important;
+  border-color: #10b981 !important;
+  color: #064e3b !important;
+}
+.lich-status-pill.is-pending {
+  background: var(--el-thuy-soft) !important;
+  border-color: #38bdf8 !important;
+  color: #0c4a6e !important;
+}
+.lich-status-pill.is-draft {
+  background: var(--el-hoa-soft) !important;
+  border-color: #fb923c !important;
+  color: #7c2d12 !important;
+}
+.lich-status-pill.is-lock {
+  background: var(--el-kim) !important;
+  border-color: #94a3b8 !important;
+  color: #334155 !important;
+}
