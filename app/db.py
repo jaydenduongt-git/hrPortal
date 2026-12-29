@@ -2329,6 +2329,25 @@ def resolve_alias_queue(
         return dict(row)
 
 
+def _resolve_default_week(
+    weeks: Sequence[datetime.date],
+    week_start: datetime.date | None = None,
+    *,
+    today: datetime.date | None = None,
+) -> datetime.date:
+    """Resolve active calendar week: explicit valid week -> current VN ISO week -> latest <= current."""
+    ref = today or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
+    current_monday = ref - datetime.timedelta(days=ref.weekday())
+    if week_start is not None and week_start in weeks:
+        return week_start
+    if current_monday in weeks:
+        return current_monday
+    past_or_current = [w for w in weeks if w <= current_monday]
+    if past_or_current:
+        return max(past_or_current)
+    return min(weeks) if weeks else current_monday
+
+
 def fetch_schedule_matrix_unified(
     engine: Engine,
     *,
@@ -2365,11 +2384,7 @@ def fetch_schedule_matrix_unified(
                 text('SELECT DISTINCT "periodStart" FROM hr."vwScheduleVersions" ORDER BY 1 DESC')
             ).fetchall()
         ]
-        active_week = (
-            week_start
-            if (week_start and week_start in weeks)
-            else (weeks[0] if weeks else datetime.date(2026, 12, 28))
-        )
+        active_week = _resolve_default_week(weeks, week_start)
         days = [active_week + datetime.timedelta(days=i) for i in range(7)]
 
         ver_rows = conn.execute(
@@ -2807,7 +2822,7 @@ def fetch_schedule_matrix(
             ).fetchall()
         ]
         active_branch = branch_code if branch_code in branches else (branches[0] if branches else "CN1")
-        active_week = week_start if (week_start and week_start in weeks) else (weeks[0] if weeks else datetime.date(2026, 12, 28))
+        active_week = _resolve_default_week(weeks, week_start)
 
         ver_row = conn.execute(
             text(
