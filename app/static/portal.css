@@ -4823,3 +4823,22 @@ table thead th,
   filter: grayscale(40%);
   transform: none !important;
 }
+
+/* Medium yellow highlight for cells & chips with schedule overlap warnings */
+td.lich-cell.lich-cell-warn {
+  background: #fef08a !important;
+  box-shadow: inset 0 0 0 1px #eab308 !important;
+}
+.lich-chip.lich-chip-warn {
+  background: #fde047 !important;
+  border-color: #ca8a04 !important;
+  color: #713f12 !important;
+}
+.lich-chip.lich-chip-warn:hover:not(:disabled) {
+  background: #facc15 !important;
+  border-color: #a16207 !important;
+}
+.lich-chip.lich-chip-warn .lich-chip-tag {
+  background: #a16207 !important;
+  color: #fefce8 !important;
+}
