@@ -58,9 +58,9 @@
   <div class="lich-flags-section">
     <div class="lich-flags-label">Quyền ca &amp; Ngoại lệ (tự chuyển sang Sơ duyệt)</div>
     <div class="lich-flags-row" aria-label="Quyền ca và ghi chú">
-      <label class="lich-flag-pill is-early"><input type="checkbox" name="allow_early" value="1"{% if cell.allowEarly %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Sớm (Vào sớm)</span></label>
-      <label class="lich-flag-pill is-late"><input type="checkbox" name="allow_late" value="1"{% if cell.allowLate %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Trễ (Ra trễ)</span></label>
-      <label class="lich-flag-pill is-ps"><input type="checkbox" name="extra_shift_flag" value="1"{% if cell.extraShiftFlag %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>PS (Phát sinh)</span></label>
+      <label class="lich-flag-pill is-early" title="Cho phép vào sớm"><input type="checkbox" name="allow_early" value="1"{% if cell.allowEarly %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Sớm</span></label>
+      <label class="lich-flag-pill is-late" title="Cho phép ra trễ"><input type="checkbox" name="allow_late" value="1"{% if cell.allowLate %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Trễ</span></label>
+      <label class="lich-flag-pill is-ps" title="Ca phát sinh"><input type="checkbox" name="extra_shift_flag" value="1"{% if cell.extraShiftFlag %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>PS</span></label>
     </div>
   </div>
   <input type="text"

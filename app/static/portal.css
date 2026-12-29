@@ -5146,26 +5146,41 @@ td.lich-cell.lich-drop-over {
   color: #334155;
 }
 
-/* World-class popped-out floating editor card for /lich (auto-fit & compact results) */
+/* World-class centered floating modal editor for /lich (NEVER clipped by table overflow!) */
 .lich-cell-editor {
-  position: relative !important;
-  z-index: 80 !important;
-  width: fit-content !important;
-  min-width: 248px !important;
-  max-width: min(320px, 92vw) !important;
-  padding: 10px !important;
-  border-radius: 10px !important;
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  z-index: 1200 !important;
+  width: min(370px, 92vw) !important;
+  min-width: 0 !important;
+  max-width: min(370px, 92vw) !important;
+  max-height: 90vh !important;
+  overflow-y: auto !important;
+  padding: 14px 16px !important;
+  border-radius: 12px !important;
   background: #ffffff !important;
   border: 1.5px solid #059669 !important;
-  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(6, 95, 70, 0.12) !important;
+  box-shadow: 0 0 0 100vmax rgba(15, 23, 42, 0.35), 0 24px 48px rgba(15, 23, 42, 0.28) !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 6px !important;
+  gap: 8px !important;
   text-align: left !important;
+  box-sizing: border-box !important;
 }
 .lich-cell-editor .lich-picker-results {
-  max-height: 112px !important;
+  max-height: 118px !important;
   overflow-y: auto !important;
+}
+.lich-cell-editor .lich-flags-row {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+.lich-cell-editor .lich-flag-pill {
+  justify-content: center !important;
+  white-space: nowrap !important;
 }
 .lich-ed-head {
   display: flex;
