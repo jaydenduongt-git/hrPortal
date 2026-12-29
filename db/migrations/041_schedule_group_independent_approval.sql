@@ -466,3 +466,30 @@ CREATE TRIGGER "trGuardApprovedGroupAssignment"
     BEFORE INSERT OR UPDATE OR DELETE ON hr."coreShiftAssignment"
     FOR EACH ROW
     EXECUTE FUNCTION hr."fnGuardApprovedGroupAssignment"();
+
+-- 9. Explicit least-privilege RBAC grants (matches migrations 037/039)
+REVOKE ALL ON TABLE hr."coreSchedGroupApproval" FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hr_portal_ro') THEN
+        REVOKE ALL ON TABLE hr."coreSchedGroupApproval" FROM hr_portal_ro;
+        GRANT SELECT ON hr."vwScheduleGroupApprovals" TO hr_portal_ro;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hr_portal_rw') THEN
+        GRANT SELECT ON hr."vwScheduleGroupApprovals" TO hr_portal_rw;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hr_app') THEN
+        GRANT SELECT ON hr."vwScheduleGroupApprovals" TO hr_app;
+    END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION hr."fnTransitionScheduleGroupApproval"(BIGINT, VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR) FROM PUBLIC;
+REVOKE ALL ON FUNCTION hr."fnTransitionScheduleGroupBatch"(BIGINT[], VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR) FROM PUBLIC;
+REVOKE ALL ON FUNCTION hr."fnTransitionScheduleApproval"(BIGINT, VARCHAR, TEXT, VARCHAR, VARCHAR) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hr_portal_rw') THEN
+        GRANT EXECUTE ON FUNCTION hr."fnTransitionScheduleGroupApproval"(BIGINT, VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR) TO hr_portal_rw;
+        GRANT EXECUTE ON FUNCTION hr."fnTransitionScheduleGroupBatch"(BIGINT[], VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR) TO hr_portal_rw;
+    END IF;
+END $$;

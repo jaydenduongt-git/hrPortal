@@ -8,7 +8,7 @@
 {% if gate_blocked %}
   {% set gate_group = gate.get('firstPendingGroup', 'KHO_HANG') %}
   {% set gate_branch = gate.get('firstPendingBranch', 'CN1') %}
-  {% set gate_href = '/lich?group=BAN_HANG&amp;week=' ~ gate.targetWeekStart.isoformat() if gate_group == 'BAN_HANG' else '/lich?group=KHO_HANG&amp;branch=' ~ gate_branch ~ '&amp;week=' ~ gate.targetWeekStart.isoformat() %}
+  {% set gate_href = '/lich?group=BAN_HANG&week=' ~ gate.targetWeekStart.isoformat() if gate_group == 'BAN_HANG' else '/lich?group=KHO_HANG&branch=' ~ gate_branch ~ '&week=' ~ gate.targetWeekStart.isoformat() %}
   <a href="{{ gate_href }}"
      class="sync-badge sync-badge-amber"
      hx-get="/partials/sync-badge"
