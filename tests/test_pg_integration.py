@@ -623,20 +623,26 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 (ver_id, emp_id, t2_id),
             )
 
-            # Real overlap (17:00-21:00 overlapping 11:00-18:00) MUST be blocked!
+            # Real overlap (17:00-21:00 overlapping 11:00-18:00) is allowed and flagged (Migration 043)!
             cur.execute("SAVEPOINT sp_overlap")
-            with self.assertRaises(psycopg2.errors.ExclusionViolation):
-                cur.execute(
-                    """
-                    INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin")
-                    VALUES (
-                        %s, %s, %s, DATE '2026-12-28',
-                        tstzrange(TIMESTAMPTZ '2026-12-28 17:00:00+07', TIMESTAMPTZ '2026-12-28 21:00:00+07', '[)'),
-                        'EXTRA'
-                    )
-                    """,
-                    (ver_id, emp_id, t2_id),
+            cur.execute(
+                """
+                INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin")
+                VALUES (
+                    %s, %s, %s, DATE '2026-12-28',
+                    tstzrange(TIMESTAMPTZ '2026-12-28 17:00:00+07', TIMESTAMPTZ '2026-12-28 21:00:00+07', '[)'),
+                    'EXTRA'
                 )
+                RETURNING "assignmentId"
+                """,
+                (ver_id, emp_id, t2_id),
+            )
+            ov_aid = cur.fetchone()[0]
+            cur.execute(
+                'SELECT COUNT(*) FROM hr."vwScheduleOverlapWarnings" WHERE "assignmentId" = %s',
+                (ov_aid,),
+            )
+            self.assertEqual(cur.fetchone()[0], 1)
             cur.execute("ROLLBACK TO SAVEPOINT sp_overlap")
 
             # Inter-day 11h rest gap (next day starts 09:00 after 22:00 end) MUST be flagged!
@@ -746,13 +752,18 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             a2_id = cur.fetchone()[0]
 
-            # Cross-branch overlap MUST be blocked!
+            # Cross-branch overlap is allowed and flagged with warning (Migration 043)!
             cur.execute("SAVEPOINT sp_xb")
-            with self.assertRaises(psycopg2.errors.ExclusionViolation):
-                cur.execute(
-                    'SELECT * FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
-                    (a1_id, e1_id, "", e2_code, "", "hr@ci.pmk", "HR"),
-                )
+            cur.execute(
+                'SELECT "restWarnings" FROM hr."fnUpdateScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
+                (a1_id, e1_id, "", e2_code, "", "hr@ci.pmk", "HR"),
+            )
+            self.assertGreaterEqual(cur.fetchone()[0], 1)
+            cur.execute(
+                'SELECT COUNT(*) FROM hr."vwScheduleOverlapWarnings" WHERE "assignmentId" = %s',
+                (a1_id,),
+            )
+            self.assertEqual(cur.fetchone()[0], 1)
             cur.execute("ROLLBACK TO SAVEPOINT sp_xb")
 
             # Stale expectedEmployeeId MUST be blocked (optimistic lock)!
@@ -1013,13 +1024,13 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone(), (True, False))
 
-            # Diagnostics for overlapping shift MUST return BLOCK + SHIFT_OVERLAP!
+            # Diagnostics for overlapping shift MUST return WARN + SHIFT_OVERLAP (Migration 044)!
             cur.execute(
                 'SELECT "level", "code" FROM hr."fnScheduleCellDiagnostics"(%s, %s, %s, %s, %s)',
                 (v1_id, "CI_B1_S1", "2026-12-28", emp_code, ""),
             )
             ov_codes = {(r[0], r[1]) for r in cur.fetchall()}
-            self.assertIn(("BLOCK", "SHIFT_OVERLAP"), ov_codes)
+            self.assertIn(("WARN", "SHIFT_OVERLAP"), ov_codes)
 
             # Clone Week 53 (2026-12-28) -> future test Monday (2027-06-07) via fnCloneScheduleWeek!
             cur.execute(
