@@ -1,10 +1,15 @@
-/* CSP-safe Drag & Drop (MOVE / Alt+COPY + Undo) & Employee Spotlight for /lich.
- * Zero inline style=, zero external dependencies.
+/* CSP-safe Drag & Drop (MOVE / Alt+COPY) with:
+ *   - Zero-flicker in-place DOM updates (no full page reload)
+ *   - 10-step persistent Undo stack (+ Cmd/Ctrl+Z shortcut)
+ *   - Smooth pulse highlight on moved & undone chips
+ *   - Live daily headcount recalculation
+ *   - Employee spotlight filter
  */
 (function () {
   "use strict";
 
-  var UNDO_KEY = "pmk_lich_last_move";
+  var UNDO_KEY = "pmk_lich_undo_stack_v1";
+  var MAX_UNDO = 10;
   var dragChip = null;
 
   function getCsrf() {
@@ -12,7 +17,53 @@
     return el ? el.value : "";
   }
 
-  function showToast(msg, kind, undoPayload) {
+  function loadUndoStack() {
+    try {
+      var raw = sessionStorage.getItem(UNDO_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_e) {
+      return [];
+    }
+  }
+
+  function saveUndoStack(stack) {
+    try {
+      sessionStorage.setItem(UNDO_KEY, JSON.stringify(stack.slice(-MAX_UNDO)));
+    } catch (_e) {
+      /* ignore quota */
+    }
+    syncUndoButton(stack.length);
+  }
+
+  function ensureUndoButton() {
+    var btn = document.getElementById("lich-undo-stack-btn");
+    if (btn) return btn;
+    var spot = document.getElementById("lich-emp-spotlight");
+    if (!spot || !spot.parentNode) return null;
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "lich-undo-stack-btn";
+    btn.className = "btn lich-ctl-btn lich-undo-stack-btn";
+    btn.hidden = true;
+    btn.addEventListener("click", triggerUndo);
+    spot.parentNode.insertBefore(btn, spot);
+    return btn;
+  }
+
+  function syncUndoButton(count) {
+    var btn = ensureUndoButton();
+    if (!btn) return;
+    if (count > 0) {
+      btn.hidden = false;
+      btn.textContent = "↺ Hoàn tác (" + count + "/" + MAX_UNDO + ")";
+      btn.title = "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)";
+    } else {
+      btn.hidden = true;
+    }
+  }
+
+  function showToast(msg, kind, showUndoBtn) {
     var t = document.getElementById("lich-toast");
     if (!t) return;
     t.textContent = "";
@@ -20,20 +71,104 @@
     var span = document.createElement("span");
     span.textContent = msg;
     t.appendChild(span);
-    if (undoPayload) {
+    if (showUndoBtn && loadUndoStack().length > 0) {
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "lich-undo-btn";
       btn.textContent = "↺ Hoàn tác";
-      btn.addEventListener("click", function () {
-        sessionStorage.removeItem(UNDO_KEY);
-        performMove(undoPayload, false);
-      });
+      btn.addEventListener("click", triggerUndo);
       t.appendChild(btn);
+    }
+    if (t._hideTimer) window.clearTimeout(t._hideTimer);
+    t._hideTimer = window.setTimeout(function () {
+      t.className = "lich-toast lich-toast-hidden";
+    }, 6000);
+  }
+
+  function flashChip(el, cls) {
+    if (!el) return;
+    el.classList.remove("lich-chip-flash", "lich-chip-undo-flash");
+    void el.offsetWidth;
+    el.classList.add(cls);
+    window.setTimeout(function () {
+      if (el && el.classList) el.classList.remove(cls);
+    }, 2200);
+  }
+
+  function recalcDailyTotals() {
+    var table = document.querySelector(".lich-matrix");
+    if (!table) return;
+    var totalCells = table.querySelectorAll("tfoot .lich-total-cell");
+    if (!totalCells.length) return;
+    var counts = [];
+    for (var c = 0; c < totalCells.length; c++) counts.push(0);
+
+    var rows = table.querySelectorAll("tbody tr");
+    for (var r = 0; r < rows.length; r++) {
+      var tds = rows[r].querySelectorAll("td.lich-cell");
+      if (tds.length !== totalCells.length) continue;
+      for (var i = 0; i < tds.length; i++) {
+        counts[i] += tds[i].querySelectorAll(".lich-chip").length;
+      }
+    }
+    for (var j = 0; j < totalCells.length; j++) {
+      totalCells[j].textContent = String(counts[j]);
     }
   }
 
-  function performMove(payload, saveUndo) {
+  function findTargetCell(versionId, shiftCode, dateIso) {
+    var cells = document.querySelectorAll('.lich-cell[data-drop-cell="1"]');
+    var scUpper = String(shiftCode || "").toUpperCase();
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      if (
+        String(c.getAttribute("data-version-id")) === String(versionId) &&
+        String(c.getAttribute("data-shift-code") || "").toUpperCase() === scUpper &&
+        String(c.getAttribute("data-date")) === String(dateIso)
+      ) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  function applyChipDomUpdate(srcChip, targetCell, data, isCopy, isUndo) {
+    var wrap = targetCell.querySelector(".lich-cell-items");
+    if (!wrap) return null;
+    var emptyMark = wrap.querySelector(".lich-empty");
+    if (emptyMark) emptyMark.remove();
+
+    var node = isCopy ? srcChip.cloneNode(true) : srcChip;
+    node.id = "cell-" + data.newAssignmentId;
+    node.setAttribute("data-assignment-id", String(data.newAssignmentId));
+    node.setAttribute("hx-get", "/partials/lich/cell/" + data.newAssignmentId + "/edit");
+    node.classList.remove("is-dragging");
+
+    if (data.overlapCount > 0) {
+      node.classList.add("lich-chip-warn");
+    } else {
+      node.classList.remove("lich-chip-warn");
+    }
+
+    var addBtn = wrap.querySelector(".lich-add-btn");
+    if (addBtn) {
+      wrap.insertBefore(node, addBtn);
+    } else {
+      wrap.appendChild(node);
+    }
+
+    if (window.htmx && typeof window.htmx.process === "function") {
+      window.htmx.process(node);
+    }
+    recalcDailyTotals();
+    flashChip(node, isUndo ? "lich-chip-undo-flash" : "lich-chip-flash");
+    if (node.scrollIntoView) {
+      node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    }
+    return node;
+  }
+
+  function performMove(payload, mode) {
     var body = {
       csrf_token: getCsrf(),
       assignment_id: Number(payload.assignment_id),
@@ -43,54 +178,91 @@
       copy_mode: payload.copy_mode ? "1" : "0"
     };
 
-    fetch("/api/lich/cell/move", {
+    var srcChip = document.getElementById("cell-" + payload.assignment_id);
+    if (srcChip) srcChip.classList.add("is-moving");
+
+    return fetch("/api/lich/cell/move", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     })
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (srcChip) srcChip.classList.remove("is-moving");
         if (!data || !data.ok) {
-          showToast("⚠ " + ((data && data.error) || "Không thể di chuyển ca."), "err", null);
-          return;
+          showToast("⚠ " + ((data && data.error) || "Không thể di chuyển ca."), "err", false);
+          return false;
         }
-        if (data.actionCode === "NOOP") return;
-        if (saveUndo && data.actionCode === "MOVE") {
-          sessionStorage.setItem(UNDO_KEY, JSON.stringify({
-            label: "Đã chuyển " + (data.employeeNickName || data.employeeCode) + " → " + data.targetShiftCode + " (" + data.targetDate + ")" + (data.overlapCount > 0 ? " · ⚠ Trùng ca" : ""),
-            undo: {
-              assignment_id: data.newAssignmentId,
-              target_version_id: data.sourceVersionId,
-              target_shift_code: data.sourceShiftCode,
-              target_date: data.sourceDate,
-              copy_mode: false
-            }
-          }));
-        } else if (saveUndo && data.actionCode === "COPY") {
-          sessionStorage.setItem(UNDO_KEY, JSON.stringify({
-            label: "Đã sao chép " + (data.employeeNickName || data.employeeCode) + " → " + data.targetShiftCode + " (" + data.targetDate + ")" + (data.overlapCount > 0 ? " · ⚠ Trùng ca" : ""),
-            undo: null
-          }));
+        if (data.actionCode === "NOOP") return true;
+
+        var targetCell = findTargetCell(data.targetVersionId, data.targetShiftCode, data.targetDate);
+        if (srcChip && targetCell) {
+          applyChipDomUpdate(srcChip, targetCell, data, data.actionCode === "COPY", mode === "UNDO");
+        } else {
+          window.location.reload();
+          return true;
         }
-        window.location.reload();
+
+        if (mode === "USER" && data.actionCode === "MOVE") {
+          var stack = loadUndoStack();
+          stack.push({
+            assignment_id: data.newAssignmentId,
+            target_version_id: data.sourceVersionId,
+            target_shift_code: data.sourceShiftCode,
+            target_date: data.sourceDate,
+            label: (data.employeeNickName || data.employeeCode) + " → " + data.sourceShiftCode + " (" + data.sourceDate + ")"
+          });
+          saveUndoStack(stack);
+          showToast(
+            "✓ Đã chuyển " + (data.employeeNickName || data.employeeCode) + " → " + data.targetShiftCode +
+              (data.overlapCount > 0 ? " · ⚠ Trùng ca" : ""),
+            data.overlapCount > 0 ? "warn" : "ok",
+            true
+          );
+        } else if (mode === "USER" && data.actionCode === "COPY") {
+          showToast(
+            "✓ Đã sao chép " + (data.employeeNickName || data.employeeCode) + " → " + data.targetShiftCode +
+              (data.overlapCount > 0 ? " · ⚠ Trùng ca" : ""),
+            data.overlapCount > 0 ? "warn" : "ok",
+            false
+          );
+        } else if (mode === "UNDO") {
+          showToast(
+            "↺ Đã hoàn tác: " + (data.employeeNickName || data.employeeCode) + " → " + data.targetShiftCode,
+            "ok",
+            true
+          );
+        }
+        return true;
       })
       .catch(function () {
-        showToast("⚠ Lỗi kết nối khi di chuyển ca.", "err", null);
+        if (srcChip) srcChip.classList.remove("is-moving");
+        showToast("⚠ Lỗi kết nối khi di chuyển ca.", "err", false);
+        return false;
       });
   }
 
-  function restoreLastMoveToast() {
-    var raw = sessionStorage.getItem(UNDO_KEY);
-    if (!raw) return;
-    sessionStorage.removeItem(UNDO_KEY);
-    try {
-      var info = JSON.parse(raw);
-      if (info && info.label) {
-        showToast(info.label, info.label.indexOf("⚠") >= 0 ? "warn" : "ok", info.undo || null);
-      }
-    } catch (_e) {
-      /* ignore malformed */
+  function triggerUndo() {
+    var stack = loadUndoStack();
+    if (!stack.length) {
+      showToast("Không có thao tác nào để hoàn tác.", "warn", false);
+      return;
     }
+    var item = stack.pop();
+    saveUndoStack(stack);
+    performMove({
+      assignment_id: item.assignment_id,
+      target_version_id: item.target_version_id,
+      target_shift_code: item.target_shift_code,
+      target_date: item.target_date,
+      copy_mode: false
+    }, "UNDO").then(function (ok) {
+      if (!ok) {
+        var restore = loadUndoStack();
+        restore.push(item);
+        saveUndoStack(restore);
+      }
+    });
   }
 
   function initDragDrop() {
@@ -147,7 +319,18 @@
         target_shift_code: tsc,
         target_date: tdt,
         copy_mode: !!(evt.altKey || evt.ctrlKey)
-      }, true);
+      }, "USER");
+    });
+
+    document.addEventListener("keydown", function (evt) {
+      var tag = evt.target && evt.target.tagName ? evt.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if ((evt.metaKey || evt.ctrlKey) && !evt.shiftKey && evt.key && evt.key.toLowerCase() === "z") {
+        if (loadUndoStack().length > 0) {
+          evt.preventDefault();
+          triggerUndo();
+        }
+      }
     });
   }
 
@@ -179,15 +362,15 @@
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      restoreLastMoveToast();
-      initDragDrop();
-      initSpotlight();
-    });
-  } else {
-    restoreLastMoveToast();
+  function boot() {
+    syncUndoButton(loadUndoStack().length);
     initDragDrop();
     initSpotlight();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
   }
 })();

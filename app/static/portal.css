@@ -4920,3 +4920,38 @@ td.lich-cell.lich-drop-over {
   padding: 5px 6px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Smooth in-place move & 10-step undo animations */
+.lich-chip.is-moving {
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+.lich-undo-stack-btn {
+  border-color: #38bdf8 !important;
+  background: #f0f9ff !important;
+  color: #0c4a6e !important;
+  font-weight: 600 !important;
+}
+.lich-undo-stack-btn:hover {
+  background: #e0f2fe !important;
+}
+@keyframes lichChipFlashMove {
+  0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); transform: scale(1.06); background: #d1fae5; }
+  60%  { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); transform: scale(1.02); background: #ecfdf5; }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); transform: scale(1); }
+}
+@keyframes lichChipFlashUndo {
+  0%   { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.85); transform: scale(1.07); background: #bae6fd; }
+  55%  { box-shadow: 0 0 0 7px rgba(2, 132, 199, 0); transform: scale(1.03); background: #e0f2fe; }
+  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); transform: scale(1); }
+}
+.lich-chip.lich-chip-flash {
+  animation: lichChipFlashMove 1.4s ease-out;
+}
+.lich-chip.lich-chip-undo-flash {
+  animation: lichChipFlashUndo 1.8s ease-out;
+  box-shadow: 0 0 0 2px #0284c7 !important;
+}
+td.lich-cell.lich-drop-over {
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
