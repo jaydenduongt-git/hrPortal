@@ -69,6 +69,7 @@ from app.db import (
     fetch_heartbeats,
     fetch_mita_sync_panel,
     fetch_mita_sync_status,
+    fetch_target_week_approval_gate,
     fetch_periods,
     fetch_punch_day_detail,
     fetch_schedule_cell,
@@ -1951,6 +1952,18 @@ def create_app() -> FastAPI:
         scope_end_raw = form.get("scope_end", "").strip()
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=csrf_token)
+        # Hard backend gate: ALL 4 branches (CN1..CN4) of yesterday's week must be APPROVED before pulling MITA
+        gate = fetch_target_week_approval_gate(get_engine())
+        if not gate["allApproved"]:
+            pending_txt = ", ".join(gate["pendingBranches"])
+            block_msg = (
+                f"⚠ Chưa thể Update from MITA: cần duyệt đủ 4 CN của Tuần {gate['targetWeekNum']} "
+                f"({gate['approvedCount']}/{gate['requiredCount']} đã duyệt). Chưa duyệt: {pending_txt}."
+            )
+            return RedirectResponse(
+                url=f"/lich?{urlencode({'group': 'KHO_HANG', 'week': gate['targetWeekStart'].isoformat(), 'msg': block_msg})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
         scope_start: datetime.date | None = None
         scope_end: datetime.date | None = None
         if scope_start_raw or scope_end_raw:
@@ -2001,7 +2014,17 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to spawn local syncDaemon --once")
         msg_text = str(res["message"])
         if triggered:
-            msg_text += " — Đã tự động kích hoạt đồng bộ MITACOSQL → PG chạy nền (chỉ đọc)."
+            msg_text += f" — Đã kích hoạt đồng bộ Tuần {gate['targetWeekNum']} (chỉ đọc)."
+        referer = request.headers.get("Referer", "").strip()
+        dest_path = "/sync"
+        if referer:
+            parsed_ref = urlsplit(referer)
+            if parsed_ref.path and parsed_ref.path.startswith("/") and not parsed_ref.path.startswith("/api/"):
+                dest_path = parsed_ref.path
+        if dest_path == "/sync":
+            dest_url = f"/sync?{urlencode({'msg': msg_text, 'sync_msg': msg_text})}"
+        else:
+            dest_url = f"{dest_path}?{urlencode({'sync_msg': msg_text})}"
         logger.info(
             "mita_sync_request id=%s status=%s coalesced=%s triggered=%s actorRole=%s",
             res["requestId"],
@@ -2022,7 +2045,7 @@ def create_app() -> FastAPI:
                 }
             )
         return RedirectResponse(
-            url=f"/sync?{urlencode({'msg': msg_text})}",
+            url=dest_url,
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

@@ -60,3 +60,27 @@ class SyncDaemonWindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScheduleApprovalGateTests(unittest.TestCase):
+    def test_gate_blocks_when_any_branch_missing_or_not_approved(self) -> None:
+        from ingest.mitaco.syncDaemon import check_target_week_all_approved
+
+        ok, pending = check_target_week_all_approved(
+            {"CN1": "APPROVED", "CN2": "APPROVED", "CN3": "DRAFT", "CN4": "APPROVED"}
+        )
+        self.assertFalse(ok)
+        self.assertEqual(pending, ["CN3"])
+
+        ok2, pending2 = check_target_week_all_approved({"CN1": "APPROVED", "CN2": "APPROVED"})
+        self.assertFalse(ok2)
+        self.assertEqual(pending2, ["CN3", "CN4"])
+
+    def test_gate_allows_when_all_four_branches_approved(self) -> None:
+        from ingest.mitaco.syncDaemon import check_target_week_all_approved
+
+        ok, pending = check_target_week_all_approved(
+            {"CN1": "APPROVED", "CN2": "APPROVED", "CN3": "APPROVED", "CN4": "APPROVED"}
+        )
+        self.assertTrue(ok)
+        self.assertEqual(pending, [])

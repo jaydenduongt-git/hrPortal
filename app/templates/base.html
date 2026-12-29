@@ -116,6 +116,12 @@
   </nav>
   </div>
   <main class="container">
+    {% if request is defined and request.query_params.get('sync_msg') %}
+      <div class="banner banner-info u-flex-between u-mb-12">
+        <span>✓ {{ request.query_params.get('sync_msg') }}</span>
+        <a href="/duyet-cong/so-bo" class="btn btn-primary pr-btn-xs">→ Mở Sơ duyệt (Prelim)</a>
+      </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">

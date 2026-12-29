@@ -1,36 +1,47 @@
 {% set age = sync.get('ageMinutes') %}
 {% set active = sync.get('isSyncActive', False) %}
 {% set last_dt = sync.get('lastPgDate') %}
+{% set gate = sync.get('weekGate') %}
+{% set gate_blocked = (gate is not none and not gate.get('allApproved', True)) %}
 {% set dt_short = (' · ' ~ last_dt.strftime('%d/%m/%Y')) if last_dt else '' %}
 {% set dt_full = (' · Dữ liệu PG tới: ' ~ last_dt.strftime('%d/%m/%Y')) if last_dt else '' %}
-{% if active %}
-  {% set badge_cls = 'sync-badge-amber' %}
-  {% set label = '↻ Đang đồng bộ…' %}
-{% elif age is not none and age <= 2880 %}
-  {% set badge_cls = 'sync-badge-green' %}
-  {% set label = 'Update from MITA' ~ dt_short %}
+{% if gate_blocked %}
+  <a href="/lich?group=KHO_HANG&amp;week={{ gate.targetWeekStart.isoformat() }}"
+     class="sync-badge sync-badge-amber"
+     hx-get="/partials/sync-badge"
+     hx-trigger="every 30s"
+     hx-swap="outerHTML"
+     title="Cần duyệt đủ 4 CN (CN1–CN4) của Tuần {{ gate.targetWeekNum }} trước khi kéo MITA. Chưa duyệt: {{ gate.pendingBranches | join(', ') }}">⚠ Cần duyệt lịch Tuần {{ gate.targetWeekNum }} ({{ gate.approvedCount }}/{{ gate.requiredCount }})</a>
 {% else %}
-  {% set badge_cls = 'sync-badge-red' %}
-  {% set label = 'Update from MITA' ~ dt_short %}
-{% endif %}
-{% if can_trigger_sync %}
-<form method="post"
-      action="/api/sync/request"
-      class="sync-badge-form"
-      hx-get="/partials/sync-badge"
-      hx-trigger="every {{ '5s' if active else '30s' }}"
-      hx-swap="outerHTML">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="reason" value="BADGE_CLICK">
-  <button type="submit"
-          class="sync-badge {{ badge_cls }}"
-          title="Bấm để cập nhật dữ liệu từ MITACOSQL → PostgreSQL 18 (chỉ đọc){{ dt_full }}{% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</button>
-</form>
-{% else %}
-<a href="/sync"
-   class="sync-badge {{ badge_cls }}"
-   hx-get="/partials/sync-badge"
-   hx-trigger="every {{ '5s' if active else '30s' }}"
-   hx-swap="outerHTML"
-   title="Trạng thái cập nhật từ MITACOSQL → PostgreSQL 18 (chỉ đọc){{ dt_full }}{% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</a>
+  {% if active %}
+    {% set badge_cls = 'sync-badge-amber' %}
+    {% set label = '↻ Đang đồng bộ…' %}
+  {% elif age is not none and age <= 2880 %}
+    {% set badge_cls = 'sync-badge-green' %}
+    {% set label = 'Update from MITA' ~ dt_short %}
+  {% else %}
+    {% set badge_cls = 'sync-badge-red' %}
+    {% set label = 'Update from MITA' ~ dt_short %}
+  {% endif %}
+  {% if can_trigger_sync %}
+  <form method="post"
+        action="/api/sync/request"
+        class="sync-badge-form"
+        hx-get="/partials/sync-badge"
+        hx-trigger="every {{ '5s' if active else '30s' }}"
+        hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="reason" value="BADGE_CLICK">
+    <button type="submit"
+            class="sync-badge {{ badge_cls }}"
+            title="Bấm để cập nhật dữ liệu từ MITACOSQL → PostgreSQL 18 (chỉ đọc){{ dt_full }}{% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</button>
+  </form>
+  {% else %}
+  <a href="/sync"
+     class="sync-badge {{ badge_cls }}"
+     hx-get="/partials/sync-badge"
+     hx-trigger="every {{ '5s' if active else '30s' }}"
+     hx-swap="outerHTML"
+     title="Trạng thái cập nhật từ MITACOSQL → PostgreSQL 18 (chỉ đọc){{ dt_full }}{% if age is not none %} · Lần cuối: {{ age }} phút trước{% endif %}">{{ label }}</a>
+  {% endif %}
 {% endif %}

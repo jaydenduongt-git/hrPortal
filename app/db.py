@@ -1929,6 +1929,42 @@ def fetch_dq_scorecard(engine: Engine) -> dict[str, Any]:
     }
 
 
+def fetch_target_week_approval_gate(
+    engine: Engine,
+    today: datetime.date | None = None,
+) -> dict[str, Any]:
+    """Check whether ALL 4 branches (CN1..CN4) of yesterday's week have approvalStatus = 'APPROVED'."""
+    required = ("CN1", "CN2", "CN3", "CN4")
+    ref = today or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
+    yesterday = ref - datetime.timedelta(days=1)
+    monday = yesterday - datetime.timedelta(days=yesterday.weekday())
+    week_num = monday.isocalendar()[1]
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT ON ("branchCode") "branchCode", "approvalStatus"
+                FROM hr."vwScheduleVersions"
+                WHERE "periodStart" = :ps
+                ORDER BY "branchCode" ASC, "versionId" DESC
+                """
+            ),
+            {"ps": monday},
+        ).mappings().all()
+    status_by_branch = {str(r["branchCode"]).strip().upper(): str(r["approvalStatus"] or "").strip().upper() for r in rows}
+    approved = [bc for bc in required if status_by_branch.get(bc) == "APPROVED"]
+    pending = [bc for bc in required if bc not in approved]
+    return {
+        "targetWeekStart": monday,
+        "targetWeekNum": week_num,
+        "approvedBranches": approved,
+        "pendingBranches": pending,
+        "approvedCount": len(approved),
+        "requiredCount": len(required),
+        "allApproved": len(pending) == 0,
+    }
+
+
 def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
     """Read-only topbar freshness & unsynced day count from hr.\"vw*\" views."""
     sql = text(
@@ -1957,6 +1993,7 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
                 """
             )
         ).scalar()
+    week_gate = fetch_target_week_approval_gate(engine)
     if not row:
         return {
             "freshnessTier": "RED",
@@ -1968,9 +2005,11 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
             "noMitaDataDayCount": 0,
             "sourceDeletedDayCount": 0,
             "lastPgDate": last_pg_date,
+            "weekGate": week_gate,
         }
     out = dict(row)
     out["lastPgDate"] = last_pg_date
+    out["weekGate"] = week_gate
     return out
 
 
