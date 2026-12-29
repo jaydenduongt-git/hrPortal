@@ -34,15 +34,20 @@
   }
 
   function performMove(payload, saveUndo) {
-    var fd = new FormData();
-    fd.append("csrf_token", getCsrf());
-    fd.append("assignment_id", String(payload.assignment_id));
-    fd.append("target_version_id", String(payload.target_version_id));
-    fd.append("target_shift_code", String(payload.target_shift_code));
-    fd.append("target_date", String(payload.target_date));
-    fd.append("copy_mode", payload.copy_mode ? "1" : "0");
+    var body = {
+      csrf_token: getCsrf(),
+      assignment_id: Number(payload.assignment_id),
+      target_version_id: Number(payload.target_version_id),
+      target_shift_code: String(payload.target_shift_code),
+      target_date: String(payload.target_date),
+      copy_mode: payload.copy_mode ? "1" : "0"
+    };
 
-    fetch("/api/lich/cell/move", { method: "POST", body: fd })
+    fetch("/api/lich/cell/move", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (!data || !data.ok) {

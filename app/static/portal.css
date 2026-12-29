@@ -4871,6 +4871,8 @@ td.lich-cell.lich-cell-warn {
 /* Drag & Drop, Undo toast button, Employee Spotlight, Daily headcount totals */
 .lich-chip[draggable="true"] {
   cursor: grab;
+  -webkit-user-drag: element;
+  user-select: none;
 }
 .lich-chip.is-dragging {
   opacity: 0.45;
