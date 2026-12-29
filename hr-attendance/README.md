@@ -33,4 +33,5 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 - `make daily-morning` — runs `extractScheduleFromPic` (auto-skips unchanged images via `.processed_images.json`) + `syncDailyReviewGsheet` for yesterday.
 - `make daily-evening` — runs `ingestReviewedToMssql` over the last 7 days + `FINAL` payroll refresh.
 - `make daily` — runs both phases sequentially.
+- `make prelim-refresh START=2026-12-28 END=2026-12-28` — safe `Prelim Review` refresh (`--prelim-only`): runs PK-safe `INSERT_SQL` (`tbl_weeklyAttendancePicExtract` → `tbl_attendanceSchedDailyReview`, deduped by 4-col PK so nickname punctuation variants like `A. BẢO` vs `A BẢO` never fail with `2627`), syncs shift punch rules, executes `usp_RefreshAttendancePayroll` (`PRELIM`), and updates **only** the `Prelim Review` Google Sheet tab (skips `Sheet1` / `Nháp`).
 - To schedule automatically on macOS, copy `ops/launchd/*.plist` to `~/Library/LaunchAgents/`, create `logs/`, and run `launchctl load ~/Library/LaunchAgents/com.thinhduong.hr-attendance.*.plist` *(ensure `/Library/Developer/CommandLineTools/usr/bin/python3` has Full Disk Access in macOS Privacy & Security)*.

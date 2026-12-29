@@ -1,7 +1,7 @@
 PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
-.PHONY: lint test check dq-check sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily local-report local-discrepancy
+.PHONY: lint test check dq-check prelim-refresh sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily local-report local-discrepancy
 
 lint:
 	"$(RUFF)" check --config ruff.toml src tests
@@ -29,6 +29,11 @@ daily-evening:
 
 daily:
 	"$(PYTHON)" -m src.runAttendanceDaily --phase all
+
+prelim-refresh:
+	@test -n "$(START)" || { echo "Usage: make prelim-refresh START=2026-12-28 END=2026-12-28"; exit 2; }
+	@END_DATE="$(if $(END),$(END),$(START))"; \
+	"$(PYTHON)" -m src.syncDailyReviewGsheet --prelim-only 0 "$(START)" "$$END_DATE"
 
 local-pic-extract: pic-extract
 local-daily: daily

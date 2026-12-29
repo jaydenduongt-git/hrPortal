@@ -138,7 +138,15 @@ CTE_Flags AS (
             WHEN totalShifts > 2 THEN N'Vượt quá 2 ca'
             WHEN totalShifts >= 2 AND (StartDT < PrevEndDT OR EndDT > NextStartDT) THEN N'Trùng giờ ca'
             ELSE NULL
-        END AS notes
+        END AS notes,
+        ROW_NUMBER() OVER (
+            PARTITION BY
+                UPPER(TRIM(employeeNum)),
+                UPPER(TRIM(ISNULL(employeeName, ''))) COLLATE Latin1_General_BIN,
+                CAST(attendanceDate AS DATE),
+                REPLACE(UPPER(TRIM(shiftAssigned)), N'Đ', N'D')
+            ORDER BY employeeNickName
+        ) AS rn
     FROM CTE_Windowing
 )
 INSERT INTO dbo.tbl_attendanceSchedDailyReview
@@ -162,12 +170,12 @@ SELECT
     shiftEndTime,
     notes
 FROM CTE_Flags f
-WHERE NOT EXISTS (
+WHERE f.rn = 1
+  AND NOT EXISTS (
     SELECT 1
     FROM dbo.tbl_attendanceSchedDailyReview AS r
     WHERE UPPER(TRIM(r.employeeNum)) = UPPER(TRIM(f.employeeNum))
       AND UPPER(TRIM(ISNULL(r.employeeName, ''))) COLLATE Latin1_General_BIN = UPPER(TRIM(ISNULL(f.employeeName, ''))) COLLATE Latin1_General_BIN
-      AND UPPER(TRIM(ISNULL(r.employeeNickName, ''))) COLLATE Latin1_General_BIN = UPPER(TRIM(ISNULL(f.employeeNickName, ''))) COLLATE Latin1_General_BIN
       AND CAST(r.attendanceDate AS DATE) = CAST(f.attendanceDate AS DATE)
       AND REPLACE(UPPER(TRIM(r.shiftAssigned)), N'Đ', N'D') = REPLACE(UPPER(TRIM(f.shiftAssigned)), N'Đ', N'D')
 );
@@ -318,7 +326,9 @@ def ensure_headers(worksheet, expected_headers: list[str], *, dry_run: bool = Fa
             with_retry(worksheet.update, values=[expected_headers], range_name="A1", value_input_option="RAW")
         return
     if existing_headers != expected_headers:
-        raise RuntimeError(f"Header mismatch in '{worksheet.title}'.")
+        raise RuntimeError(
+            f"Header mismatch in '{worksheet.title}'. got={existing_headers!r} expected={expected_headers!r}"
+        )
 
 
 def read_tab(spreadsheet, tab_name: str) -> pd.DataFrame:
@@ -410,33 +420,35 @@ def run(args, start_date_str: str, end_date_str: str) -> None:
     error = None
 
     try:
+        spreadsheet = open_sheet()
+
         if not args.dry_run:
             with engine.begin() as conn:
                 totals["INSERT"] = conn.execute(
                     text(INSERT_SQL), {"start_date": start_date_str, "end_date": end_date_str}
                 ).rowcount
 
-        df = pd.read_sql_query(text(SELECT_SQL), engine, params={"start_date": start_date_str, "end_date": end_date_str})
-        if list(df.columns) != EXPECTED_HEADERS:
-            raise RuntimeError("SQL result columns mismatch.")
+        if not args.prelim_only:
+            df = pd.read_sql_query(text(SELECT_SQL), engine, params={"start_date": start_date_str, "end_date": end_date_str})
+            if list(df.columns) != EXPECTED_HEADERS:
+                raise RuntimeError("SQL result columns mismatch.")
 
-        spreadsheet = open_sheet()
-        main_ws = with_retry(spreadsheet.worksheet, MAIN_TAB)
-        ensure_headers(main_ws, EXPECTED_HEADERS, dry_run=args.dry_run)
+            main_ws = with_retry(spreadsheet.worksheet, MAIN_TAB)
+            ensure_headers(main_ws, EXPECTED_HEADERS, dry_run=args.dry_run)
 
-        if not df.empty:
-            df["_dedupe_key"] = df.apply(make_key, axis=1)
-            df = df.drop_duplicates(subset=["_dedupe_key"], keep="first").drop(columns=["_dedupe_key"])
+            if not df.empty:
+                df["_dedupe_key"] = df.apply(make_key, axis=1)
+                df = df.drop_duplicates(subset=["_dedupe_key"], keep="first").drop(columns=["_dedupe_key"])
 
-            existing_keys = keys_in(read_tab(spreadsheet, MAIN_TAB))
-            for tab_name in CHECKED_TABS:
-                if tab_name != MAIN_TAB:
-                    existing_keys.update(keys_in(read_tab(spreadsheet, tab_name)))
+                existing_keys = keys_in(read_tab(spreadsheet, MAIN_TAB))
+                for tab_name in CHECKED_TABS:
+                    if tab_name != MAIN_TAB:
+                        existing_keys.update(keys_in(read_tab(spreadsheet, tab_name)))
 
-            fresh_df = df.loc[~df.apply(lambda row: make_key(row) in existing_keys, axis=1)].copy()
-            if not fresh_df.empty and not args.dry_run:
-                rows_to_insert = [[to_cell(r[c]) for c in EXPECTED_HEADERS] for _, r in fresh_df.iterrows()]
-                totals["UPDATE"] = insert_rows_at_top(main_ws, rows_to_insert)
+                fresh_df = df.loc[~df.apply(lambda row: make_key(row) in existing_keys, axis=1)].copy()
+                if not fresh_df.empty and not args.dry_run:
+                    rows_to_insert = [[to_cell(r[c]) for c in EXPECTED_HEADERS] for _, r in fresh_df.iterrows()]
+                    totals["UPDATE"] = insert_rows_at_top(main_ws, rows_to_insert)
 
         if not args.dry_run:
             prelim_rows = sync_prelim_review(engine, spreadsheet, start_date_str, end_date_str)
@@ -461,6 +473,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Daily attendance review sync")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--prelim-only", action="store_true", help="Skip Sheet1/MAIN_TAB and sync only Prelim Review")
     parser.add_argument("run_id", nargs="?", type=int)
     parser.add_argument("from_date", nargs="?")
     parser.add_argument("to_date", nargs="?")
