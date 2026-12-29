@@ -1,7 +1,7 @@
 {% set has_suffix = (cell.cellSuffix is not none and cell.cellSuffix != '') %}
 {% set was_added = (cell.wasAdded if cell.wasAdded is defined else false) %}
 {% set was_reassigned = (cell.wasReassigned if cell.wasReassigned is defined else (cell.origin == 'OVERRIDE' and not was_added)) %}
-{% set cell_locked = (is_locked if is_locked is defined else false) %}
+{% set cell_locked = (cell_read_only if cell_read_only is defined else (is_locked if is_locked is defined else false)) %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
         class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}"
