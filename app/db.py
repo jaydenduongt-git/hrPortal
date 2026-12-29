@@ -3312,16 +3312,34 @@ def toggle_schedule_day_lock_all(
     return results
 
 
+def fetch_week_version_ids(engine: Engine, period_start: datetime.date) -> list[int]:
+    """Return latest versionId per branch (CN1..CN4) for a given Monday from hr.\"vwScheduleVersions\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT ON ("branchCode") "versionId"
+                FROM hr."vwScheduleVersions"
+                WHERE "periodStart" = :ps
+                ORDER BY "branchCode" ASC, "versionId" DESC
+                """
+            ),
+            {"ps": period_start},
+        ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
 def clone_schedule_week_all(
     write_engine: Engine,
     *,
     source_version_ids: Sequence[int],
     target_period_start: datetime.date,
     copy_suffixes: bool = False,
+    schedule_group: str = "ALL",
     actor_email: str,
     actor_role: str,
 ) -> dict[str, int]:
-    """Clone all provided branch versions for 1 week; skips branches that already have a target DRAFT."""
+    """Clone all provided branch versions for 1 week (scoped to schedule_group); skips already-populated branches."""
     sql = text(
         """
         SELECT * FROM hr."fnCloneScheduleWeek"(
@@ -3329,10 +3347,12 @@ def clone_schedule_week_all(
             CAST(:target_period_start AS DATE),
             CAST(:copy_suffixes AS BOOLEAN),
             CAST(:actor_email AS VARCHAR),
-            CAST(:actor_role AS VARCHAR)
+            CAST(:actor_role AS VARCHAR),
+            CAST(:schedule_group AS VARCHAR)
         )
         """
     )
+    grp = schedule_group.strip().upper() or "ALL"
     cloned = skipped = warnings = branches_ok = branches_skipped = 0
     for vid in source_version_ids:
         try:
@@ -3345,6 +3365,7 @@ def clone_schedule_week_all(
                         "copy_suffixes": bool(copy_suffixes),
                         "actor_email": actor_email.strip(),
                         "actor_role": actor_role.strip().upper(),
+                        "schedule_group": grp,
                     },
                 ).mappings().one()
             cloned += int(row["clonedCount"])

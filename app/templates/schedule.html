@@ -168,14 +168,14 @@
           </form>
         {% endif %}
       {% elif not is_unified and can_edit_role and matrix.activeVersionId %}
-        <form method="post" action="/api/schedule/clone-week" class="lich-inline-form">
+        <form method="post" action="/api/schedule/clone-week-all" class="lich-inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="source_version_id" value="{{ matrix.activeVersionId }}">
           <input type="hidden" name="source_week" value="{{ matrix.activeWeek }}">
           <input type="hidden" name="target_period_start" value="{{ matrix.nextWeek }}">
           <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
-          <input type="hidden" name="group" value="{{ grp }}">
-          <button type="submit" class="btn lich-ctl-btn" title="Copy cả Kho Hàng và Bán Hàng sang tuần {{ matrix.nextWeek }} (DRAFT mới, không copy ghi chú TC)">📋 Copy tuần sau (Kho + Bán)</button>
+          <input type="hidden" name="group" value="KHO_HANG">
+          <input type="hidden" name="schedule_group" value="KHO_HANG">
+          <button type="submit" class="btn lich-ctl-btn" title="Chỉ sao chép lịch Kho Hàng của TẤT CẢ CN1–CN4 sang tuần {{ matrix.nextWeek }} (không copy Bán Hàng)">📋 Copy Kho Hàng (CN1–CN4)</button>
         </form>
       {% endif %}
       <button type="button"

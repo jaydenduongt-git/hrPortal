@@ -95,6 +95,7 @@ from app.db import (
     add_schedule_cell,
     clone_schedule_week,
     clone_schedule_week_all,
+    fetch_week_version_ids,
     fetch_schedule_cell_diagnostics,
     fetch_shift_template_options,
     is_schedule_day_locked,
@@ -2930,28 +2931,41 @@ def create_app() -> FastAPI:
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
         try:
-            vids = [int(x) for x in form.get("source_version_ids", "").split(",") if x.strip()]
+            raw_vids = form.get("source_version_ids", "").strip()
+            vids = [int(x) for x in raw_vids.split(",") if x.strip()]
+            raw_src_week = form.get("source_week", "").strip()
             target_monday = datetime.date.fromisoformat(form.get("target_period_start", "").strip())
+            if not vids and raw_src_week:
+                vids = fetch_week_version_ids(get_engine(), datetime.date.fromisoformat(raw_src_week))
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Tham số sao chép tuần không hợp lệ.",
             ) from exc
         grp = "BAN_HANG" if form.get("group", "BAN_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch_code = form.get("branch_code", "").strip().upper()
+        scope_grp = form.get("schedule_group", grp).strip().upper()
+        if scope_grp not in ("ALL", "KHO_HANG", "BAN_HANG"):
+            scope_grp = grp
         res = clone_schedule_week_all(
             get_write_engine(),
             source_version_ids=vids,
             target_period_start=target_monday,
             copy_suffixes=False,
+            schedule_group=scope_grp,
             actor_email=user.email,
             actor_role=user.role_code,
         )
+        grp_label = "Kho Hàng" if scope_grp == "KHO_HANG" else ("Bán Hàng" if scope_grp == "BAN_HANG" else "Kho + Bán")
         msg = (
-            f"✓ Đã sao chép {res['clonedCount']} ca ({res['branchesCloned']} CN) sang tuần {target_monday.isoformat()} "
-            f"(bỏ qua {res['branchesSkipped']} CN đã có dữ liệu)."
+            f"✓ Đã sao chép {res['clonedCount']} ca {grp_label} ({res['branchesCloned']} CN) sang tuần {target_monday.isoformat()} "
+            f"(bỏ qua {res['branchesSkipped']} CN đã có dữ liệu {grp_label})."
         )
+        q_params: dict[str, str] = {"group": grp, "week": target_monday.isoformat(), "msg": msg}
+        if branch_code:
+            q_params["branch"] = branch_code
         return RedirectResponse(
-            url=f"/lich?{urlencode({'group': grp, 'week': target_monday.isoformat(), 'msg': msg})}",
+            url=f"/lich?{urlencode(q_params)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
