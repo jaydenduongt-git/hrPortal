@@ -4497,3 +4497,53 @@ table tbody td:active,
   color: #ffffff !important;
   transform: scale(1.06);
 }
+
+/* --- v43: Auto-sizing menu & buttons to fit text + crisp thinner 1px borders --- */
+.nav-group > summary,
+.nav-direct,
+.btn,
+button:not(.pr-link-btn):not(.pr-cf-close):not(.pr-preset-chip),
+.lich-ctl-btn,
+.lich-seg-btn,
+.lich-cal-trigger,
+.sync-badge {
+  width: auto !important;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  border-width: 1px !important;
+}
+.nav-group > summary,
+.nav-direct {
+  padding: 6px 12px !important;
+  min-height: 0 !important;
+}
+.btn,
+.lich-ctl-btn,
+.lich-seg-btn,
+.lich-cal-trigger {
+  padding: 5px 11px !important;
+  min-height: 0 !important;
+}
+.card,
+.metric,
+.table-wrap,
+.lich-seg,
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea,
+.nav-menu,
+.nav-submenu,
+.lich-cal-popover,
+.lich-lock-icon-btn {
+  border-width: 1px !important;
+}
+.nav {
+  border-bottom-width: 1px !important;
+}
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  border-bottom-width: 1.5px !important;
+}

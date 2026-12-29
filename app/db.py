@@ -1945,6 +1945,7 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
     )
     with engine.connect() as conn:
         row = conn.execute(sql).mappings().first()
+        last_pg_date = conn.execute(text('SELECT MAX("attendanceDate") FROM hr."vwPayrollCurrent"')).scalar()
     if not row:
         return {
             "freshnessTier": "RED",
@@ -1955,8 +1956,11 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
             "unsyncedDayCount": 0,
             "noMitaDataDayCount": 0,
             "sourceDeletedDayCount": 0,
+            "lastPgDate": last_pg_date,
         }
-    return dict(row)
+    out = dict(row)
+    out["lastPgDate"] = last_pg_date
+    return out
 
 
 def fetch_mita_sync_panel(engine: Engine) -> dict[str, Any]:
