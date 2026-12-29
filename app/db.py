@@ -1945,7 +1945,18 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
     )
     with engine.connect() as conn:
         row = conn.execute(sql).mappings().first()
-        last_pg_date = conn.execute(text('SELECT MAX("attendanceDate") FROM hr."vwPayrollCurrent"')).scalar()
+        last_pg_date = conn.execute(
+            text(
+                """
+                SELECT timezone('Asia/Ho_Chi_Minh', "finishedDate")::date
+                FROM hr."vwMitaSyncRuns"
+                WHERE "statusCode" = 'OK'
+                  AND "finishedDate" IS NOT NULL
+                ORDER BY "finishedDate" DESC
+                LIMIT 1
+                """
+            )
+        ).scalar()
     if not row:
         return {
             "freshnessTier": "RED",

@@ -71,9 +71,11 @@
 
   <div class="lich-cmd-row lich-cmd-bottom">
     <div class="lich-cmd-left">
-      <span class="lich-status-pill{% if matrix.activeVersionStatus == 'PUBLISHED' %} is-pub{% elif matrix.activeVersionStatus == 'LOCKED' %} is-lock{% else %} is-draft{% endif %}">
-        {{ 'TỔNG HỢP' if is_unified else (matrix.activeVersionStatus or 'DRAFT') }}
-      </span>
+      {% if is_unified %}
+        <span class="lich-status-pill is-pub">TỔNG HỢP</span>
+      {% elif not matrix.activeVersionId %}
+        <span class="lich-status-pill is-draft">NHÁP</span>
+      {% endif %}
       {% if not is_unified and matrix.activeVersionId %}
         {% set app_st = matrix.activeApprovalStatus | default('DRAFT') %}
         <span class="lich-status-pill{% if app_st == 'APPROVED' %} is-pub{% elif app_st == 'PENDING_APPROVAL' %} is-pending{% elif app_st == 'REJECTED' %} is-lock{% else %} is-draft{% endif %}"
@@ -228,15 +230,15 @@
                               aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if all_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
                               title="{{ 'Ngày đã khóa cả 4 CN — bấm để mở khóa' if all_locked else 'Khóa ngày cho toàn bộ CN1–CN4' }}">
                         {% if all_locked %}
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                         {% else %}
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
                         {% endif %}
                       </button>
                     </form>
                   {% elif all_locked %}
                     <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                     </span>
                   {% endif %}
                 </div>
@@ -262,15 +264,15 @@
                               aria-label="{{ 'Mở khóa ngày ' ~ d.strftime('%d/%m') if is_locked else 'Khóa ngày ' ~ d.strftime('%d/%m') }}"
                               title="{{ 'Ngày đã khóa bởi HR (' ~ (matrix.dayLocks[d].lockedBy or '') ~ ') — bấm để mở khóa' if is_locked else 'Khóa ngày sau khi HR đã kiểm tra xong' }}">
                         {% if is_locked %}
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                         {% else %}
-                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1"/></svg>
                         {% endif %}
                       </button>
                     </form>
                   {% elif is_locked %}
                     <span class="lich-lock-icon-btn is-locked" title="Ngày đã được HR khóa">
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                     </span>
                   {% endif %}
                 </div>

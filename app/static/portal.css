@@ -4728,3 +4728,89 @@ table tbody td,
   border-right: 1px solid #bae6fd !important;
   border-bottom: 1px solid #bae6fd !important;
 }
+
+/* --- v46: Compact lock icons, thinner headers, calm decluttered command bar --- */
+.lich-lock-icon-btn {
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 6px !important;
+  border-width: 1px !important;
+}
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  padding: 5px 8px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2;
+}
+.lich-day-hdr-top {
+  gap: 5px !important;
+}
+
+/* Decluttered calm schedule command bar */
+.lich-cmd-card,
+.lich-toolbar {
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  padding: 8px 12px !important;
+  gap: 8px !important;
+}
+.lich-cmd-row {
+  gap: 8px !important;
+}
+.lich-cmd-bottom {
+  border-top: 1px solid #f1f5f9 !important;
+  padding-top: 8px !important;
+}
+.lich-branch-bar,
+.lich-branch-tabs {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px !important;
+}
+.lich-branch-pill,
+.lich-branch-tab {
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-weight: 600 !important;
+  padding: 4px 10px !important;
+  border-radius: 7px !important;
+  font-size: 12.5px !important;
+}
+.lich-branch-pill:hover,
+.lich-branch-tab:hover {
+  background: #ffffff !important;
+  color: #0c4a6e !important;
+}
+.lich-branch-pill.is-active,
+.lich-branch-tab.is-active,
+.lich-branch-pill.active,
+.lich-branch-tab.active {
+  background: #0369a1 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 3px rgba(3, 105, 161, 0.25);
+}
+#lich-add-shift-select {
+  max-width: 190px;
+  border-color: #cbd5e1 !important;
+  font-size: 12.5px !important;
+  padding: 4px 8px !important;
+}
+.lich-cmd-card .btn:not(.btn-primary),
+.lich-toolbar .btn:not(.btn-primary) {
+  border-color: #cbd5e1 !important;
+  background: #ffffff !important;
+  color: #334155 !important;
+  font-size: 12.5px !important;
+}
+.lich-cmd-card .btn:not(.btn-primary):hover,
+.lich-toolbar .btn:not(.btn-primary):hover {
+  background: #f8fafc !important;
+  border-color: #94a3b8 !important;
+}
