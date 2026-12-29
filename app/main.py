@@ -2896,7 +2896,24 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} ({bc})." if res["isLocked"] else ""
+            if res["isLocked"]:
+                msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} ({bc}). Dữ liệu đã chuyển sang Sơ duyệt."
+                try:
+                    gate = fetch_target_week_approval_gate(get_engine())
+                    if gate.get("allApproved"):
+                        req = request_mita_sync(
+                            get_write_engine(),
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                            reason="DAY_LOCK_AUTO",
+                            scope_start=adate,
+                            scope_end=adate,
+                        )
+                        msg += f" ↻ Đã tự động kích hoạt Update from MITA (#{req['requestId']})."
+                except DBAPIError:
+                    pass
+            else:
+                msg = ""
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
@@ -2939,7 +2956,24 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh." if lock else ""
+            if lock:
+                msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh. Dữ liệu đã chuyển sang Sơ duyệt."
+                try:
+                    gate = fetch_target_week_approval_gate(get_engine())
+                    if gate.get("allApproved"):
+                        req = request_mita_sync(
+                            get_write_engine(),
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                            reason="DAY_LOCK_AUTO",
+                            scope_start=adate,
+                            scope_end=adate,
+                        )
+                        msg += f" ↻ Đã tự động kích hoạt Update from MITA (#{req['requestId']})."
+                except DBAPIError:
+                    pass
+            else:
+                msg = ""
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"

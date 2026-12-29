@@ -2348,6 +2348,34 @@ def _resolve_default_week(
     return min(weeks) if weeks else current_monday
 
 
+def _fetch_overlap_warnings(
+    engine: Engine,
+    assignment_ids: Sequence[int],
+) -> dict[int, dict[str, Any]]:
+    """Read-only soft overlap flags across CN1-CN4 from hr.\"vwScheduleOverlapWarnings\"."""
+    clean_ids = sorted({int(x) for x in assignment_ids if int(x) > 0})
+    if not clean_ids:
+        return {}
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT "assignmentId", "overlapCount", "overlapSummary"
+                FROM hr."vwScheduleOverlapWarnings"
+                WHERE "assignmentId" = ANY(:aids)
+                """
+            ),
+            {"aids": clean_ids},
+        ).mappings().all()
+    return {
+        int(r["assignmentId"]): {
+            "overlapCount": int(r["overlapCount"] or 0),
+            "overlapSummary": str(r["overlapSummary"] or ""),
+        }
+        for r in rows
+    }
+
+
 def fetch_schedule_matrix_unified(
     engine: Engine,
     *,
@@ -2633,6 +2661,7 @@ def fetch_schedule_matrix_unified(
         "lockCountsByDay": lock_counts_by_day,
         "sections": sections,
         "groupApprovalSummary": group_approval_summary,
+        "overlapWarnings": _fetch_overlap_warnings(engine, [int(r["assignmentId"]) for r in rows]),
         "shifts": [s for sec in sections for s in sec["shifts"]],
         "cells": cells,
         "totalShifts": len(rows),
@@ -3011,6 +3040,7 @@ def fetch_schedule_matrix(
         "activeRejectionReason": active_rejection_reason,
         "days": days,
         "dayLocks": day_locks,
+        "overlapWarnings": _fetch_overlap_warnings(engine, [int(r["assignmentId"]) for r in rows]),
         "shifts": shift_order,
         "cells": cells,
         "totalShifts": len(rows),

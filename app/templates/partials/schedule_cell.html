@@ -2,16 +2,20 @@
 {% set was_added = (cell.wasAdded if cell.wasAdded is defined else false) %}
 {% set was_reassigned = (cell.wasReassigned if cell.wasReassigned is defined else (cell.origin == 'OVERRIDE' and not was_added)) %}
 {% set cell_locked = (cell_read_only if cell_read_only is defined else (is_locked if is_locked is defined else false)) %}
+{% set ov_map = (matrix.overlapWarnings if matrix is defined and matrix.overlapWarnings is defined else {}) %}
+{% set ov_info = ov_map.get(cell.assignmentId) %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
-        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}"
+        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-override{% endif %}"
         {% if cell_locked %}disabled{% else %}hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
-        title="{{ cell.employeeCode }} · {{ cell.displayName or cell.employeeNickName }}">
+        title="{{ cell.employeeCode }} · {{ cell.displayName or cell.employeeNickName }}{% if ov_info %} · ⚠ Trùng ca: {{ ov_info.overlapSummary }}{% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>
     {% if has_suffix %}<span class="lich-chip-suffix">{{ cell.cellSuffix }}</span>{% endif %}
   </span>
-  {% if was_added %}
+  {% if ov_info %}
+    <span class="lich-chip-tag">⚠ Trùng ca</span>
+  {% elif was_added %}
     <span class="lich-added-emp-badge">+NV</span>
   {% elif was_reassigned %}
     <span class="lich-chip-tag">Sửa</span>

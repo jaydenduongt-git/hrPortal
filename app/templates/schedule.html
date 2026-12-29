@@ -6,7 +6,8 @@
 {% set png_url = '/lich/export.png?group=' ~ grp ~ '&branch=' ~ matrix.activeBranch ~ '&week=' ~ matrix.activeWeek %}
 {% for sc in matrix.addedShifts %}{% set png_url = png_url ~ '&add=' ~ (sc | urlencode) %}{% endfor %}
 {% set can_edit_role = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
-{% set can_edit_matrix = (can_edit_role and matrix.activeVersionId is not none and matrix.activeApprovalStatus not in ('PENDING_APPROVAL', 'APPROVED')) %}
+{% set is_hr_or_founder = (user.role_code in ('FOUNDER', 'HR')) %}
+{% set can_edit_matrix = (can_edit_role and matrix.activeVersionId is not none and (is_hr_or_founder or matrix.activeApprovalStatus not in ('PENDING_APPROVAL', 'APPROVED'))) %}
 {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
 
 <section class="card lich-shell {{ 'is-ban' if is_ban else 'is-kho' }}" aria-label="Điều khiển lịch xoay ca">
@@ -182,7 +183,7 @@
       {% if not writes_enabled %}
         <span class="badge badge-warn">Chỉ đọc</span>
       {% endif %}
-      {% set can_add_shift = (can_edit_matrix or (is_unified and can_edit_role and (matrix.groupApprovalSummary | default({})).get('draftOrRejectedCount', 0) > 0)) %}
+      {% set can_add_shift = (can_edit_matrix or (is_unified and can_edit_role and (is_hr_or_founder or (matrix.groupApprovalSummary | default({})).get('draftOrRejectedCount', 0) > 0))) %}
       {% if can_add_shift and matrix.shiftOptions %}
         <form method="get" action="/lich" class="lich-inline-add">
           <input type="hidden" name="group" value="{{ grp }}">
@@ -344,7 +345,7 @@
       <tbody>
         {% if is_unified %}
           {% for sec in matrix.sections %}
-            {% set sec_can_edit = (can_edit_role and sec.versionId is not none and sec.approvalStatus not in ('PENDING_APPROVAL', 'APPROVED')) %}
+            {% set sec_can_edit = (can_edit_role and sec.versionId is not none and (is_hr_or_founder or sec.approvalStatus not in ('PENDING_APPROVAL', 'APPROVED'))) %}
             <tr class="lich-sec-hdr-row">
               <th class="lich-sticky-col lich-sec-title-cell" scope="colgroup" colspan="8">
                 <span class="lich-sec-name">{{ sec.branchLabel }}</span>
