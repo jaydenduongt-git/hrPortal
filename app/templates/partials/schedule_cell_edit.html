@@ -7,7 +7,10 @@
       hx-swap="outerHTML"
       hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
   <input type="hidden" name="assignment_id" value="{{ cell.assignmentId }}">
+  <input type="hidden" name="version_id" value="{{ cell.versionId }}">
+  <input type="hidden" name="shift_code" value="{{ cell.shiftCode }}">
   <input type="hidden" name="expected_employee_id" value="{{ cell.employeeId }}">
+  <input type="hidden" name="expected_employee_code" value="{{ cell.employeeCode }}">
   <input type="hidden" name="expected_cell_suffix" value="{{ cell.cellSuffix or '' }}">
   <input type="hidden" name="picker_id" value="{{ picker_id }}">
   <input type="hidden" name="field_name" value="{{ field_name }}">
@@ -72,6 +75,7 @@
            aria-label="Ghi chú ca làm việc"
            {% if not writes_enabled %}disabled{% endif %}>
   </div>
+  <div id="{{ picker_id }}-diag" class="lich-inline-diag" aria-live="polite"></div>
   <div class="lich-editor-actions">
     <button type="submit" name="action" value="save" class="btn btn-primary lich-ed-save" {% if not writes_enabled %}disabled{% endif %}>✓ Lưu thay đổi</button>
     <button type="submit" name="action" value="clear" class="lich-ed-clear" {% if not writes_enabled %}disabled{% endif %} title="Bỏ nhân viên khỏi ca này">Bỏ ca</button>

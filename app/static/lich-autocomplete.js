@@ -71,16 +71,21 @@
   }
 
   function refreshInlineDiag(form) {
-    if (!form || !form.classList.contains("lich-cell-add-form")) return;
+    if (!form || !form.classList.contains("lich-cell-editor")) return;
+    if (form.classList.contains("lich-confirm-card")) return;
+    var isAdd = form.classList.contains("lich-cell-add-form");
     var diagBox = form.querySelector(".lich-inline-diag");
     var saveBtn = form.querySelector(".lich-ed-save");
     var checked = form.querySelector('input[type="radio"]:checked');
-    if (!checked) {
+    var expCode = String((form.querySelector('input[name="expected_employee_code"]') || {}).value || "").toUpperCase();
+    var defaultLabel = isAdd ? "✓ Thêm nhân viên" : "✓ Lưu thay đổi";
+
+    if (!checked || (!isAdd && expCode && String(checked.value || "").toUpperCase() === expCode)) {
       if (diagBox) diagBox.innerHTML = "";
       if (saveBtn) {
         saveBtn.disabled = false;
         saveBtn.classList.remove("is-warn");
-        saveBtn.textContent = "✓ Thêm nhân viên";
+        saveBtn.textContent = defaultLabel;
       }
       return;
     }
@@ -106,6 +111,7 @@
         if (!bar || !saveBtn) return;
         var lvl = bar.getAttribute("data-diag-level") || "OK";
         var lbl = bar.getAttribute("data-emp-label") || checked.value;
+        var verb = isAdd ? "thêm " : "đổi sang ";
         saveBtn.classList.remove("is-warn");
         if (lvl === "BLOCK") {
           saveBtn.disabled = true;
@@ -113,10 +119,10 @@
         } else if (lvl === "WARN") {
           saveBtn.disabled = false;
           saveBtn.classList.add("is-warn");
-          saveBtn.textContent = "⚠ Vẫn thêm " + lbl;
+          saveBtn.textContent = "⚠ Vẫn " + verb + lbl;
         } else {
           saveBtn.disabled = false;
-          saveBtn.textContent = "✓ Thêm " + lbl;
+          saveBtn.textContent = "✓ " + (isAdd ? "Thêm " : "Đổi sang ") + lbl;
         }
       })
       .catch(function () { /* ignore */ });
