@@ -444,31 +444,260 @@
     }, true);
   }
 
+  function normalizeVi(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function collectWeekEmployees() {
+    var map = {};
+    var chips = document.querySelectorAll(".lich-matrix .lich-chip[data-emp-code]");
+    for (var i = 0; i < chips.length; i++) {
+      var c = chips[i];
+      var code = (c.getAttribute("data-emp-code") || "").trim().toUpperCase();
+      if (!code) continue;
+      if (!map[code]) {
+        var nameEl = c.querySelector(".lich-chip-name");
+        var nick = nameEl ? nameEl.textContent.trim() : "";
+        var fullName = (c.getAttribute("data-emp-name") || "").trim();
+        map[code] = {
+          code: code,
+          nick: nick || fullName || code,
+          fullName: fullName,
+          count: 0,
+          normCode: normalizeVi(code),
+          normNick: normalizeVi(nick),
+          normFull: normalizeVi(fullName),
+        };
+      }
+      map[code].count += 1;
+    }
+    return Object.keys(map)
+      .map(function (k) { return map[k]; })
+      .sort(function (a, b) {
+        return a.nick.localeCompare(b.nick, "vi");
+      });
+  }
+
+  function scoreEmployee(emp, qNorm) {
+    if (!qNorm) return 100;
+    if (emp.normCode === qNorm || emp.normNick === qNorm || emp.normFull === qNorm) return 1;
+    if (emp.normNick.indexOf(qNorm) === 0) return 2;
+    if (emp.normCode.indexOf(qNorm) >= 0) return 3;
+    if (emp.normNick.indexOf(qNorm) >= 0) return 4;
+    if (emp.normFull.indexOf(qNorm) >= 0) return 5;
+    return -1;
+  }
+
+  function applySpotlightByCode(empCode) {
+    var target = String(empCode || "").toUpperCase();
+    var chips = document.querySelectorAll(".lich-matrix .lich-chip");
+    for (var i = 0; i < chips.length; i++) {
+      var c = chips[i];
+      if (!target) {
+        c.classList.remove("is-spot-match", "is-spot-dim");
+        continue;
+      }
+      var code = (c.getAttribute("data-emp-code") || "").trim().toUpperCase();
+      if (code === target) {
+        c.classList.add("is-spot-match");
+        c.classList.remove("is-spot-dim");
+      } else {
+        c.classList.add("is-spot-dim");
+        c.classList.remove("is-spot-match");
+      }
+    }
+  }
+
+  function applySpotlightFuzzy(qNorm) {
+    var chips = document.querySelectorAll(".lich-matrix .lich-chip");
+    for (var i = 0; i < chips.length; i++) {
+      var c = chips[i];
+      if (!qNorm) {
+        c.classList.remove("is-spot-match", "is-spot-dim");
+        continue;
+      }
+      var hay = normalizeVi(
+        (c.getAttribute("data-emp-code") || "") + " " +
+        (c.getAttribute("data-emp-name") || "") + " " +
+        (c.textContent || "")
+      );
+      if (hay.indexOf(qNorm) >= 0) {
+        c.classList.add("is-spot-match");
+        c.classList.remove("is-spot-dim");
+      } else {
+        c.classList.add("is-spot-dim");
+        c.classList.remove("is-spot-match");
+      }
+    }
+  }
+
   function initSpotlight() {
     var input = document.getElementById("lich-emp-spotlight");
-    if (!input) return;
-    input.addEventListener("input", function () {
-      var q = (input.value || "").trim().toLowerCase();
-      var chips = document.querySelectorAll(".lich-matrix .lich-chip");
-      for (var i = 0; i < chips.length; i++) {
-        var c = chips[i];
-        if (!q) {
-          c.classList.remove("is-spot-match", "is-spot-dim");
-          continue;
-        }
-        var hay = (
-          (c.getAttribute("data-emp-code") || "") + " " +
-          (c.getAttribute("data-emp-name") || "") + " " +
-          (c.textContent || "")
-        ).toLowerCase();
-        if (hay.indexOf(q) >= 0) {
-          c.classList.add("is-spot-match");
-          c.classList.remove("is-spot-dim");
-        } else {
-          c.classList.add("is-spot-dim");
-          c.classList.remove("is-spot-match");
-        }
+    if (!input || !input.parentNode) return;
+
+    var wrap = document.createElement("div");
+    wrap.className = "lich-spot-wrap";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    var clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "lich-spot-clear";
+    clearBtn.textContent = "✕";
+    clearBtn.title = "Xóa tìm kiếm";
+    clearBtn.hidden = true;
+    wrap.appendChild(clearBtn);
+
+    var menu = document.createElement("div");
+    menu.className = "lich-spot-menu";
+    menu.setAttribute("role", "listbox");
+    menu.hidden = true;
+    wrap.appendChild(menu);
+
+    var matches = [];
+    var activeIdx = -1;
+    var lockedCode = "";
+
+    function hideMenu() {
+      menu.hidden = true;
+      activeIdx = -1;
+    }
+
+    function pickEmployee(emp) {
+      if (!emp) return;
+      lockedCode = emp.code;
+      input.value = emp.nick + " (" + emp.code + ")";
+      clearBtn.hidden = false;
+      applySpotlightByCode(emp.code);
+      hideMenu();
+    }
+
+    function renderMenu(qRaw) {
+      var qNorm = normalizeVi(qRaw);
+      var all = collectWeekEmployees();
+      var scored = [];
+      for (var i = 0; i < all.length; i++) {
+        var s = scoreEmployee(all[i], qNorm);
+        if (s > 0) scored.push({ emp: all[i], score: s });
       }
+      scored.sort(function (a, b) {
+        if (a.score !== b.score) return a.score - b.score;
+        return a.emp.nick.localeCompare(b.emp.nick, "vi");
+      });
+      matches = scored.slice(0, 12).map(function (x) { return x.emp; });
+      menu.innerHTML = "";
+      if (!matches.length) {
+        var empty = document.createElement("div");
+        empty.className = "lich-spot-empty";
+        empty.textContent = "Không thấy nhân viên trong tuần này.";
+        menu.appendChild(empty);
+        menu.hidden = false;
+        activeIdx = -1;
+        return;
+      }
+      activeIdx = qNorm ? 0 : -1;
+      for (var j = 0; j < matches.length; j++) {
+        var e = matches[j];
+        var item = document.createElement("button");
+        item.type = "button";
+        item.className = "lich-spot-item" + (j === activeIdx ? " is-active" : "");
+        item.setAttribute("role", "option");
+        item.setAttribute("data-emp-code", e.code);
+        var top = document.createElement("span");
+        top.className = "lich-spot-item-top";
+        var strong = document.createElement("strong");
+        strong.textContent = e.nick;
+        var cnt = document.createElement("span");
+        cnt.className = "lich-spot-cnt";
+        cnt.textContent = e.count + " ca";
+        top.appendChild(strong);
+        top.appendChild(cnt);
+        var meta = document.createElement("span");
+        meta.className = "lich-spot-meta";
+        meta.textContent = e.code + (e.fullName && e.fullName !== e.nick ? " · " + e.fullName : "");
+        item.appendChild(top);
+        item.appendChild(meta);
+        (function (empObj) {
+          item.addEventListener("pointerdown", function (evt) {
+            evt.preventDefault();
+            pickEmployee(empObj);
+          });
+        })(e);
+        menu.appendChild(item);
+      }
+      menu.hidden = false;
+    }
+
+    function syncActive() {
+      var items = menu.querySelectorAll(".lich-spot-item");
+      for (var i = 0; i < items.length; i++) {
+        items[i].classList.toggle("is-active", i === activeIdx);
+      }
+      if (activeIdx >= 0 && items[activeIdx]) {
+        items[activeIdx].scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    input.addEventListener("focus", function () {
+      if (!lockedCode) renderMenu(input.value);
+    });
+
+    input.addEventListener("input", function () {
+      lockedCode = "";
+      var val = (input.value || "").trim();
+      clearBtn.hidden = !val;
+      if (!val) {
+        applySpotlightByCode("");
+        renderMenu("");
+        return;
+      }
+      applySpotlightFuzzy(normalizeVi(val));
+      renderMenu(val);
+    });
+
+    input.addEventListener("keydown", function (evt) {
+      if (evt.key === "ArrowDown") {
+        evt.preventDefault();
+        if (menu.hidden) renderMenu(input.value);
+        if (matches.length) {
+          activeIdx = (activeIdx + 1) % matches.length;
+          syncActive();
+        }
+      } else if (evt.key === "ArrowUp") {
+        evt.preventDefault();
+        if (matches.length) {
+          activeIdx = activeIdx <= 0 ? matches.length - 1 : activeIdx - 1;
+          syncActive();
+        }
+      } else if (evt.key === "Enter") {
+        if (!menu.hidden && matches.length) {
+          evt.preventDefault();
+          pickEmployee(matches[activeIdx >= 0 ? activeIdx : 0]);
+        }
+      } else if (evt.key === "Escape") {
+        hideMenu();
+        if (!input.value) applySpotlightByCode("");
+      }
+    });
+
+    clearBtn.addEventListener("click", function () {
+      lockedCode = "";
+      input.value = "";
+      clearBtn.hidden = true;
+      applySpotlightByCode("");
+      hideMenu();
+      input.focus();
+    });
+
+    document.addEventListener("click", function (evt) {
+      if (!wrap.contains(evt.target)) hideMenu();
     });
   }
 
