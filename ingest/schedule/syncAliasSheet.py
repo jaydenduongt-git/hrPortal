@@ -129,6 +129,22 @@ def sync_alias_sheet(
 
             if existing:
                 stats["already_present"] += 1
+                if apply and existing["employeeId"] == emp_id:
+                    full_vi = (row["employeeName"] or "").strip()
+                    if full_vi:
+                        conn.execute(
+                            text(
+                                """
+                                UPDATE hr."coreEmployeeAlias"
+                                SET "fullNameVi" = :full_vi
+                                WHERE "employeeId" = :eid
+                                  AND "branchId" IS NULL
+                                  AND upper_inf("effectivePeriod")
+                                  AND COALESCE("fullNameVi", '') <> :full_vi
+                                """
+                            ),
+                            {"eid": emp_id, "full_vi": full_vi},
+                        )
                 if apply and existing["employeeId"] == emp_id and not existing["isPreferredDisplay"]:
                     # Check if employee already has another active preferred display alias
                     has_pref = conn.execute(
