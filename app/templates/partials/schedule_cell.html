@@ -4,14 +4,22 @@
 {% set cell_locked = (cell_read_only if cell_read_only is defined else (is_locked if is_locked is defined else false)) %}
 {% set ov_map = (matrix.overlapWarnings if matrix is defined and matrix.overlapWarnings is defined else {}) %}
 {% set ov_info = ov_map.get(cell.assignmentId) %}
+{% set f_early = (cell.allowEarly if cell.allowEarly is defined else false) %}
+{% set f_late = (cell.allowLate if cell.allowLate is defined else false) %}
+{% set f_ps = (cell.extraShiftFlag if cell.extraShiftFlag is defined else false) %}
+{% set f_note = (cell.note if cell.note is defined and cell.note else '') %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
         class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-warn{% endif %}"
         {% if cell_locked %}disabled{% else %}draggable="true" data-assignment-id="{{ cell.assignmentId }}" data-emp-code="{{ cell.employeeCode }}" data-emp-name="{{ cell.displayName or cell.employeeNickName }}" hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
-        title="{{ cell.employeeCode }}&#10;{{ cell.displayName or cell.employeeNickName }}{% if ov_info %}&#10;⚠ Trùng ca: {{ ov_info.overlapSummary }}{% endif %}">
+        title="{{ cell.employeeCode }}&#10;{{ cell.displayName or cell.employeeNickName }}{% if f_early or f_late or f_ps %}&#10;{% if f_early %}✓ Vào sớm{% endif %}{% if f_late %}{% if f_early %} · {% endif %}✓ Ra trễ{% endif %}{% if f_ps %}{% if f_early or f_late %} · {% endif %}PS{% endif %}{% endif %}{% if f_note %}&#10;Ghi chú: {{ f_note }}{% endif %}{% if ov_info %}&#10;⚠ Trùng ca: {{ ov_info.overlapSummary }}{% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>
     {% if has_suffix %}<span class="lich-chip-suffix">{{ cell.cellSuffix }}</span>{% endif %}
+    {% if f_early %}<span class="lich-flag-dot is-early" title="Cho phép vào sớm">S</span>{% endif %}
+    {% if f_late %}<span class="lich-flag-dot is-late" title="Cho phép ra trễ">T</span>{% endif %}
+    {% if f_ps %}<span class="lich-flag-dot is-ps" title="Ca phát sinh">PS</span>{% endif %}
+    {% if f_note %}<span class="lich-flag-dot is-note" title="Có ghi chú">!</span>{% endif %}
   </span>
   {% if ov_info %}
     <span class="lich-chip-tag">⚠ Trùng ca</span>

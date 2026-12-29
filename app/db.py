@@ -3301,6 +3301,45 @@ def fetch_schedule_cell_diagnostics(
     return result
 
 
+def update_schedule_cell_flags(
+    write_engine: Engine,
+    *,
+    assignment_id: int,
+    allow_early: bool,
+    allow_late: bool,
+    extra_shift_flag: bool,
+    note: str = "",
+    actor_email: str,
+    actor_role: str,
+) -> None:
+    """Update allowEarly, allowLate, extraShiftFlag, and note via hr.\"fnUpdateScheduleCellFlags\"."""
+    with write_engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                SELECT hr."fnUpdateScheduleCellFlags"(
+                    CAST(:aid AS BIGINT),
+                    CAST(:ae AS BOOLEAN),
+                    CAST(:al AS BOOLEAN),
+                    CAST(:ex AS BOOLEAN),
+                    CAST(:note AS TEXT),
+                    CAST(:email AS VARCHAR),
+                    CAST(:role AS VARCHAR)
+                )
+                """
+            ),
+            {
+                "aid": int(assignment_id),
+                "ae": bool(allow_early),
+                "al": bool(allow_late),
+                "ex": bool(extra_shift_flag),
+                "note": note.strip(),
+                "email": actor_email.strip(),
+                "role": actor_role.strip().upper(),
+            },
+        )
+
+
 def move_schedule_cell(
     write_engine: Engine,
     *,

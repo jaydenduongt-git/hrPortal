@@ -95,6 +95,7 @@ from app.db import (
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
+    update_schedule_cell_flags,
     move_schedule_cell,
     clone_schedule_week,
     clone_schedule_week_all,
@@ -2847,6 +2848,10 @@ def create_app() -> FastAPI:
         exp_suffix = form.get("expected_cell_suffix", "")
         new_code = "" if action == "clear" else form.get("new_employee_code", "").strip()
         new_suffix = form.get("cell_suffix", "")
+        allow_early = form.get("allow_early", "") == "1"
+        allow_late = form.get("allow_late", "") == "1"
+        extra_shift_flag = form.get("extra_shift_flag", "") == "1"
+        sched_note = form.get("sched_note", "").strip()
         # Safety guard: missing new_employee_code without explicit action=clear must NEVER delete!
         if action != "clear" and not new_code:
             old_cell = fetch_schedule_cell(engine, aid)
@@ -2898,6 +2903,20 @@ def create_app() -> FastAPI:
             return HTMLResponse(
                 content='<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-ok">✓ Đã bỏ nhân viên khỏi ô ca (đã ghi audit).</div>'
             )
+        if action != "clear":
+            try:
+                update_schedule_cell_flags(
+                    get_write_engine(),
+                    assignment_id=aid,
+                    allow_early=allow_early,
+                    allow_late=allow_late,
+                    extra_shift_flag=extra_shift_flag,
+                    note=sched_note,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+            except DBAPIError:
+                pass
         updated_cell = fetch_schedule_cell(engine, aid)
         warn_cnt = int(res.get("restWarnings") or 0)
         nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))

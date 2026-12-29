@@ -40,8 +40,21 @@
          class="lich-suffix-input"
          value="{{ cell.cellSuffix or '' }}"
          maxlength="20"
-         placeholder="Ghi chú (vd: TC)"
-         aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
+         placeholder="Hậu tố tên (vd: TC)"
+         aria-label="Hậu tố cuối tên (tối đa 20 ký tự)"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-flags-row" aria-label="Quyền ca và ghi chú">
+    <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if cell.allowEarly %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}> Sớm</label>
+    <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if cell.allowLate %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}> Trễ</label>
+    <label class="pr-chk"><input type="checkbox" name="extra_shift_flag" value="1"{% if cell.extraShiftFlag %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}> PS</label>
+  </div>
+  <input type="text"
+         name="sched_note"
+         class="lich-suffix-input"
+         value="{{ cell.note or '' }}"
+         maxlength="200"
+         placeholder="Ghi chú ca (tự chuyển sang Sơ duyệt)"
+         aria-label="Ghi chú ca làm việc"
          {% if not writes_enabled %}disabled{% endif %}>
   <div class="lich-editor-actions">
     <button type="submit" name="action" value="save" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Lưu</button>
