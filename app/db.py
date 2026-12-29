@@ -3925,7 +3925,7 @@ def fetch_prelim_review(
     Default order: Chi Nhánh ASC, Date DESC, Name ASC.
     Supports allowlisted column sort and Excel-style multi-select distinct column filters.
     """
-    safe_tab = "all" if tab == "all" else "attention"
+    safe_tab = tab if tab in ("good", "attention", "all") else "all"
     safe_group = group.strip().upper()
     if safe_group not in ("KHO_HANG", "BAN_HANG"):
         safe_group = "ALL"
@@ -3941,6 +3941,12 @@ def fetch_prelim_review(
     base_params: dict[str, Any] = {}
     if safe_tab == "attention":
         base_clauses.append('"needsAttention" = TRUE')
+    elif safe_tab == "good":
+        base_clauses.append(
+            '"punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
+            'AND NOT COALESCE("extraShiftFlag", FALSE) '
+            'AND COALESCE("decisionStatus", \'UNREVIEWED\') <> \'APPROVED\''
+        )
     if safe_group in ("KHO_HANG", "BAN_HANG"):
         base_clauses.append('"scheduleGroup" = :sg')
         base_params["sg"] = safe_group
@@ -4010,6 +4016,9 @@ def fetch_prelim_review(
                     COUNT(*)::INTEGER AS total,
                     SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention,
                     SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good,
+                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS brd_good,
+                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_good,
+                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_good,
                     SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_attn,
                     SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_attn,
                     SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_total,

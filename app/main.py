@@ -3477,6 +3477,62 @@ def create_app() -> FastAPI:
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=str(form_data.get("csrf_token", "")))
         approve_all = str(form_data.get("approve_all_pending", "")) == "1"
+        approve_all_good = str(form_data.get("approve_all_good", "")) == "1"
+        tab = str(form_data.get("tab", "all")).strip()
+        grp = str(form_data.get("group", "ALL")).strip().upper()
+        branch_f = str(form_data.get("branch", "")).strip()
+        if approve_all_good:
+            df_raw = str(form_data.get("date_from", "")).strip()
+            dt_raw = str(form_data.get("date_to", "")).strip()
+            d_from = datetime.date.fromisoformat(df_raw) if df_raw else None
+            d_to = datetime.date.fromisoformat(dt_raw) if dt_raw else None
+            good_data = fetch_prelim_review(
+                get_engine(),
+                tab="good",
+                group=grp,
+                branch_code=branch_f,
+                date_from=d_from,
+                date_to=d_to,
+                limit=600,
+            )
+            created_ids: list[int] = []
+            skipped_locked = 0
+            for grow in good_data["rows"]:
+                try:
+                    did_cur = grow.get("decisionId")
+                    if did_cur is not None and str(grow.get("decisionStatus")) == "PENDING":
+                        created_ids.append(int(did_cur))
+                    else:
+                        saved = record_attendance_decision(
+                            get_write_engine(),
+                            employee_code=str(grow["employeeCode"]),
+                            attendance_date=grow["attendanceDate"],
+                            shift_code=str(grow["shiftCode"]),
+                            allow_early=bool(grow.get("allowEarly")),
+                            allow_late=bool(grow.get("allowLate")),
+                            extra_shift_flag=False,
+                            note="Duyệt nhanh danh sách Đạt chuẩn BRD",
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                        )
+                        created_ids.append(int(saved["decisionId"]))
+                except DBAPIError:
+                    skipped_locked += 1
+            res = bulk_approve_attendance_decisions(
+                get_write_engine(),
+                decision_ids=created_ids,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            total_skip = int(res["skippedCount"]) + skipped_locked
+            msg = (
+                f"✓ Đã duyệt nhanh {res['approvedCount']} dòng Đạt chuẩn BRD sang Đã duyệt"
+                + (f" (bỏ qua {total_skip} dòng đã khóa/trùng)." if total_skip else ".")
+            )
+            return RedirectResponse(
+                url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
         if approve_all:
             ids = fetch_pending_decision_ids(get_engine())
         else:
@@ -3485,8 +3541,6 @@ def create_app() -> FastAPI:
                 s = str(raw).strip()
                 if s.isdigit():
                     ids.append(int(s))
-        tab = str(form_data.get("tab", "attention")).strip()
-        grp = str(form_data.get("group", "ALL")).strip().upper()
         try:
             res = bulk_approve_attendance_decisions(
                 get_write_engine(),

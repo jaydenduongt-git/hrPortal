@@ -26,18 +26,22 @@
     <div class="pr-cmd-left">
       <nav class="lich-seg" aria-label="Chọn bộ phận">
         <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-           class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>
+           class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.brd_good if review.tab == 'good' else (review.counts.attention if review.tab == 'attention' else review.counts.total) }})</a>
         <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-           class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total }})</a>
+           class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_good if review.tab == 'good' else (review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total) }})</a>
         <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-           class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total }})</a>
+           class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_good if review.tab == 'good' else (review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total) }})</a>
       </nav>
       <span class="lich-sep" aria-hidden="true"></span>
       <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
+        <a href="/duyet-cong/so-bo?tab=good&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.tab == 'good' %} is-active{% endif %}"
+           title="Paired Punches &amp; 4 Punches (không có ca phát sinh)">✅ Đạt chuẩn ({{ review.counts.brd_good }})</a>
+        <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}"
+           title="Thiếu chấm, dư chấm, chưa có lịch hoặc ca phát sinh">⚠ Cần xử lý ({{ review.counts.attention }})</a>
         <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
-        <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-           class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
       </nav>
     </div>
 
@@ -151,6 +155,18 @@
         </details>
       {% endif %}
 
+      {% if can_write and review.tab == 'good' and review.counts.brd_good > 0 %}
+        <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="tab" value="good">
+          <input type="hidden" name="group" value="{{ review.group }}">
+          {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+          {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
+          {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+          <input type="hidden" name="approve_all_good" value="1">
+          <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt nhanh Đạt chuẩn</button>
+        </form>
+      {% endif %}
       {% if can_write and review.counts.pending > 0 %}
         <form id="pr-bulk-form" method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
