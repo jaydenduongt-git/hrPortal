@@ -3289,7 +3289,7 @@ def create_app() -> FastAPI:
     @application.get("/duyet-cong/so-bo", response_class=HTMLResponse)
     def prelim_review_page(
         request: Request,
-        tab: str = Query(default="attention"),
+        tab: str = Query(default="all"),
         group: str = Query(default="ALL"),
         branch: str = Query(default=""),
         date_from: str = Query(default=""),
