@@ -171,43 +171,43 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
     )
     y += header_h
 
-    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#f5ebd6", outline="#c49a6c", width=2)
-    draw.text((pad + 24, y + 40), _nfc("Ca ↑"), fill="#3b2f2f", font=f_hdr)
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#e0f2fe", outline="#38bdf8", width=2)
+    draw.text((pad + shift_col_w // 2, y + thead_h // 2), _nfc("Ca ↑"), fill="#0c4a6e", font=f_hdr, anchor="mm")
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#efe2c6" if is_wknd else "#fbf7ee", outline="#c49a6c", width=2)
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill="#e0f2fe" if is_wknd else "#f0f9ff", outline="#38bdf8", width=2)
         if is_wknd:
-            draw.rectangle((x, y + thead_h - 6, x + day_col_w, y + thead_h), fill="#d97706")
-        draw.text((x + 22, y + 18), _nfc(_DOW_VI[i]), fill="#7c2d12" if is_wknd else "#3b2f2f", font=f_hdr)
-        draw.text((x + 22, y + 68), _nfc(d.strftime("%d/%m/%Y")), fill="#1e3a5f", font=f_time)
+            draw.rectangle((x, y + thead_h - 5, x + day_col_w, y + thead_h), fill="#0284c7")
+        draw.text((x + day_col_w // 2, y + 36), _nfc(_DOW_VI[i]), fill="#0c4a6e", font=f_hdr, anchor="mm")
+        draw.text((x + day_col_w // 2, y + 90), _nfc(d.strftime("%d/%m/%Y")), fill="#0369a1", font=f_time, anchor="mm")
     y += thead_h
 
     for blk in rendered_blocks:
         sec = blk["sec"]
         sec_locks = blk["locks"]
-        draw.rectangle((pad, y, width - pad, y + sec_h), fill="#fef3c7", outline="#b45309", width=3)
-        draw.text((pad + 24, y + 18), _nfc(sec["branchLabel"]), fill="#78350f", font=f_sec)
+        draw.rectangle((pad, y, width - pad, y + sec_h), fill="#e0f2fe", outline="#7dd3fc", width=2)
+        draw.text((pad + 24, y + 18), _nfc(sec["branchLabel"]), fill="#0c4a6e", font=f_sec)
         for i, d in enumerate(days):
             if d in sec_locks:
                 lx = pad + shift_col_w + i * day_col_w
-                draw.rectangle((lx, y, lx + day_col_w, y + sec_h), fill="#e0e7ff", outline="#4338ca", width=2)
-                draw.text((lx + 22, y + 20), _nfc("[KHÓA]"), fill="#312e81", font=f_time)
+                draw.rectangle((lx, y, lx + day_col_w, y + sec_h), fill="#fee2e2", outline="#dc2626", width=2)
+                draw.text((lx + day_col_w // 2, y + sec_h // 2), _nfc("[KHÓA]"), fill="#b91c1c", font=f_time, anchor="mm")
         y += sec_h
 
         for r_idx, row in enumerate(blk["rows"]):
             s = row["shift"]
             rh = row["row_h"]
-            bg_row = "#fffcf6" if r_idx % 2 == 1 else "#ffffff"
-            draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=bg_row, outline="#d9c3a3", width=2)
-            draw.text((pad + 20, y + 14), _nfc(s["shiftCode"]), fill="#451a03", font=f_shift)
-            draw.text((pad + 20, y + 58), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#78350f", font=f_time)
+            bg_row = "#fcfcfa" if r_idx % 2 == 1 else "#ffffff"
+            draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=bg_row, outline="#bae6fd", width=2)
+            draw.text((pad + 20, y + 14), _nfc(s["shiftCode"]), fill="#0f172a", font=f_shift)
+            draw.text((pad + 20, y + 58), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#334155", font=f_time)
             for i, d in enumerate(days):
                 x = pad + shift_col_w + i * day_col_w
                 is_locked = d in sec_locks
                 is_wknd = i >= 5
-                c_bg = "#eef2ff" if is_locked else ("#fffbeb" if is_wknd else bg_row)
-                draw.rectangle((x, y, x + day_col_w, y + rh), fill=c_bg, outline="#94a3b8", width=2)
+                c_bg = "#fef2f2" if is_locked else ("#f8fafc" if is_wknd else bg_row)
+                draw.rectangle((x, y, x + day_col_w, y + rh), fill=c_bg, outline="#bae6fd", width=2)
                 cy = y + cell_pad_y
                 for chip in row["days"][i]:
                     item = chip["item"]
@@ -218,24 +218,24 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
                     elif is_cover:
                         c_fill, c_out = "#e0f2fe", "#0369a1"
                     else:
-                        c_fill, c_out = "#ffffff", "#64748b"
+                        c_fill, c_out = "#ffffff", "#7dd3fc"
                     draw.rounded_rectangle(
                         (x + cell_pad_x, cy, x + day_col_w - cell_pad_x, cy + chip["h"]),
                         radius=10,
                         fill=c_fill,
                         outline=c_out,
-                        width=3,
+                        width=2,
                     )
                     ty = cy + chip_pad_y
                     for line in chip["lines"]:
-                        draw.text((x + cell_pad_x + chip_pad_x, ty), line, fill="#000000", font=f_chip)
+                        draw.text((x + cell_pad_x + chip_pad_x, ty), line, fill="#0f172a", font=f_chip)
                         ty += line_h
                     cy += chip["h"] + chip_gap_y
             y += rh
 
     draw.text(
         (pad + 12, y + 32),
-        _nfc("Chú giải:   Cam = Ghi chú (TC)   ·   Xanh dương = Hỗ trợ chéo CN   ·   Tím nhạt = Ngày đã khóa"),
+        _nfc("Chú giải:   Cam = Ghi chú (TC)   ·   Xanh dương = Hỗ trợ chéo CN   ·   Đỏ nhạt = Ngày đã khóa"),
         fill="#334155",
         font=f_leg,
     )
@@ -362,69 +362,74 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
         draw.text((pad + 40, y + 14), _nfc("BẢN NHÁP (DRAFT) — Vui lòng kiểm tra trước khi áp dụng chính thức"), fill="#7f1d1d", font=f_tag)
         y += draft_h
 
-    # Table header (dark slate-900 band matching live /lich grid, amber underline on T7/CN)
-    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#fde68a", outline="#b45309", width=3)
-    draw.text((pad + 24, y + 46), _nfc("Ca / Giờ"), fill="#ffffff", font=f_hdr)
+    # Table header (true live light sea-blue grid palette, centered, full dd/mm/yyyy)
+    draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#e0f2fe", outline="#38bdf8", width=2)
+    draw.text((pad + shift_col_w // 2, y + thead_h // 2), _nfc("Ca ↑"), fill="#0c4a6e", font=f_hdr, anchor="mm")
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5
         is_locked = d in day_locks
-        hdr_fill = "#312e81" if is_locked else ("#1e293b" if is_wknd else "#0f172a")
-        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill=hdr_fill, outline="#334155", width=3)
+        hdr_fill = "#fee2e2" if is_locked else ("#e0f2fe" if is_wknd else "#f0f9ff")
+        hdr_out = "#dc2626" if is_locked else "#38bdf8"
+        hdr_fg = "#b91c1c" if is_locked else "#0c4a6e"
+        draw.rectangle((x, y, x + day_col_w, y + thead_h), fill=hdr_fill, outline=hdr_out, width=2)
         if is_locked:
-            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#818cf8")
+            draw.rectangle((x, y + thead_h - 6, x + day_col_w, y + thead_h), fill="#dc2626")
         elif is_wknd:
-            draw.rectangle((x, y + thead_h - 10, x + day_col_w, y + thead_h), fill="#f59e0b")
+            draw.rectangle((x, y + thead_h - 5, x + day_col_w, y + thead_h), fill="#0284c7")
         lbl = f"{_DOW_VI[i]} [KHÓA]" if is_locked else _DOW_VI[i]
-        draw.text((x + 28, y + 16), _nfc(lbl), fill="#ffffff", font=f_hdr)
-        draw.text((x + 28, y + 82), _nfc(d.strftime("%d/%m")), fill="#e2e8f0", font=f_hdr_dt)
+        draw.text((x + day_col_w // 2, y + 36), _nfc(lbl), fill=hdr_fg, font=f_hdr, anchor="mm")
+        draw.text((x + day_col_w // 2, y + 92), _nfc(d.strftime("%d/%m/%Y")), fill="#b91c1c" if is_locked else "#0369a1", font=f_hdr_dt, anchor="mm")
     y += thead_h
 
-    # Body rows (zebra striping, weekend tint, crisp borders, bold black text, ZERO clipping)
+    # Body rows (crisp light sea-blue gridlines #bae6fd matching live /lich grid)
     for r_idx, row in enumerate(wrapped_rows):
         s = row["shift"]
         rh = int(row["row_h"])
         is_even = (r_idx % 2 == 1)
         is_added_row = bool(s.get("isAddedRow"))
-        hdr_bg = "#dbeafe" if is_added_row else ("#cbd5e1" if is_even else "#e2e8f0")
+        hdr_bg = "#e0f2fe" if is_added_row else ("#f0f9ff" if is_even else "#ffffff")
 
-        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#475569", width=3)
+        draw.rectangle((pad, y, pad + shift_col_w, y + rh), fill=hdr_bg, outline="#bae6fd", width=2)
         if is_added_row:
-            draw.rectangle((pad, y, pad + 14, y + rh), fill="#1d4ed8")
+            draw.rectangle((pad, y, pad + 10, y + rh), fill="#0369a1")
         sy = y + cell_pad_y
         for line in row["sc_lines"]:
-            draw.text((pad + 24, sy), line, fill="#000000", font=f_shift)
+            draw.text((pad + 24, sy), line, fill="#0f172a", font=f_shift)
             sy += line_h_shift
-        draw.text((pad + 24, sy + 4), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#0f172a", font=f_shift_tm)
+        draw.text((pad + 24, sy + 4), _nfc(f"{s['startLocal']}–{s['endLocal']}"), fill="#334155", font=f_shift_tm)
 
         for i, chips in enumerate(row["day_chips"]):
             x = pad + shift_col_w + i * day_col_w
             is_wknd = i >= 5
-            if is_added_row:
-                cell_bg = "#eff6ff"
+            is_locked = days[i] in day_locks
+            if is_locked:
+                cell_bg = "#fef2f2"
+            elif is_added_row:
+                cell_bg = "#f0f9ff"
             elif is_wknd:
-                cell_bg = "#fef3c7" if is_even else "#fffbeb"
+                cell_bg = "#f8fafc"
             else:
-                cell_bg = "#f1f5f9" if is_even else "#ffffff"
-            draw.rectangle((x, y, x + day_col_w, y + rh), fill=cell_bg, outline="#64748b", width=3)
+                cell_bg = "#fcfcfa" if is_even else "#ffffff"
+            draw.rectangle((x, y, x + day_col_w, y + rh), fill=cell_bg, outline="#bae6fd", width=2)
             cy = y + cell_pad_y
             for chip in chips:
                 ch = int(chip["height"])
                 if chip["suffix"]:
-                    fill, border, fg = "#ff8c00", "#7c2d12", "#000000"
+                    fill, border, fg = "#ffedd5", "#c2410c", "#0f172a"
                 elif chip["wasAdded"]:
-                    fill, border, fg = "#bbf7d0", "#14532d", "#000000"
+                    fill, border, fg = "#dcfce7", "#15803d", "#0f172a"
                 elif chip["wasReassigned"]:
-                    fill, border, fg = "#e2e8f0", "#334155", "#000000"
+                    fill, border, fg = "#e2e8f0", "#475569", "#0f172a"
                 else:
-                    fill, border, fg = "#ffffff", "#475569", "#000000"
+                    fill, border, fg = "#ffffff", "#7dd3fc", "#0f172a"
 
                 draw.rounded_rectangle(
                     (x + 12, cy, x + day_col_w - 12, cy + ch),
                     radius=14,
                     fill=fill,
                     outline=border,
-                    width=3,
+                    width=2,
                 )
                 ty = cy + chip_pad_y
                 for line in chip["lines"]:
