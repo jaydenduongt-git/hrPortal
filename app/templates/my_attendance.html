@@ -76,7 +76,7 @@
           {% for r in data.rows %}
             <tr>
               <td>
-                <strong>{{ r.attendanceDate.strftime('%d/%m') }}</strong>
+                <strong>{{ r.attendanceDate.strftime('%d/%m/%Y') }}</strong>
                 <span class="muted">({{ r.dayOfWeek }})</span>
               </td>
               <td>

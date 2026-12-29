@@ -1,7 +1,7 @@
 {% set age = sync.get('ageMinutes') %}
 {% set active = sync.get('isSyncActive', False) %}
 {% set last_dt = sync.get('lastPgDate') %}
-{% set dt_short = (' · ' ~ last_dt.strftime('%d/%m')) if last_dt else '' %}
+{% set dt_short = (' · ' ~ last_dt.strftime('%d/%m/%Y')) if last_dt else '' %}
 {% set dt_full = (' · Dữ liệu PG tới: ' ~ last_dt.strftime('%d/%m/%Y')) if last_dt else '' %}
 {% if active %}
   {% set badge_cls = 'sync-badge-amber' %}

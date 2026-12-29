@@ -128,7 +128,7 @@
             <td>{{ c.periodMonth.strftime('%m/%Y') }}</td>
             <td><code>{{ c.employeeCode }}</code></td>
             <td>{{ c.displayName }}</td>
-            <td>{{ c.attendanceDate.strftime('%d/%m') }} · <code>{{ c.shiftCode }}</code></td>
+            <td>{{ c.attendanceDate.strftime('%d/%m/%Y') }} · <code>{{ c.shiftCode }}</code></td>
             <td>{{ c.deltaWorkingMin }}p / {{ c.deltaOtMin }}p / <strong>{{ c.deltaManDay }}</strong></td>
             <td>{{ c.settlementPeriodMonth.strftime('%m/%Y') if c.settlementPeriodMonth else '—' }}</td>
             <td>{{ c.reason }}</td>

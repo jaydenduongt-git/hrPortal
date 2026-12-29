@@ -213,7 +213,7 @@
                 <div class="lich-day-hdr-top">
                   <div class="lich-day-title">
                     <span>{{ dow_names[loop.index0] }}</span>
-                    <span class="lich-day-date">{{ d.strftime('%d/%m') }}</span>
+                    <span class="lich-day-date">{{ d.strftime('%d/%m/%Y') }}</span>
                   </div>
                   {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
                     <form method="post" action="/api/lich/day-lock-all" class="lich-lock-form">
@@ -247,7 +247,7 @@
                 <div class="lich-day-hdr-top">
                   <div class="lich-day-title">
                     <span>{{ dow_names[loop.index0] }}</span>
-                    <span class="lich-day-date">{{ d.strftime('%d/%m') }}</span>
+                    <span class="lich-day-date">{{ d.strftime('%d/%m/%Y') }}</span>
                   </div>
                   {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
                     <form method="post" action="/api/lich/day-lock" class="lich-lock-form">

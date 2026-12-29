@@ -250,7 +250,7 @@
             {% set val = r.get(col.key) %}
             <td class="pr-dyn-td pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
               {% if col.key == 'attendanceDate' %}
-                <strong>{{ val.strftime('%d/%m') if val else '—' }}</strong>
+                <strong>{{ val.strftime('%d/%m/%Y') if val else '—' }}</strong>
               {% elif col.key in ('branchCode', 'workBranchCode', 'employeeCode', 'deviceEmployeeCode', 'positionCode') %}
                 <code class="pr-code-sm">{{ val if val is not none and val != '' else '—' }}</code>
               {% elif col.key == 'shiftCode' %}

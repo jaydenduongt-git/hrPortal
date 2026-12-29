@@ -180,7 +180,7 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
         if is_wknd:
             draw.rectangle((x, y + thead_h - 6, x + day_col_w, y + thead_h), fill="#d97706")
         draw.text((x + 22, y + 18), _nfc(_DOW_VI[i]), fill="#7c2d12" if is_wknd else "#3b2f2f", font=f_hdr)
-        draw.text((x + 22, y + 68), _nfc(d.strftime("%d/%m")), fill="#78350f", font=f_time)
+        draw.text((x + 22, y + 68), _nfc(d.strftime("%d/%m/%Y")), fill="#1e3a5f", font=f_time)
     y += thead_h
 
     for blk in rendered_blocks:

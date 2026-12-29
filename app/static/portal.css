@@ -4667,3 +4667,64 @@ table tbody tr:hover td {
   color: #ffffff !important;
   box-shadow: 0 2px 6px rgba(234, 88, 12, 0.22) !important;
 }
+
+/* --- v45: Light sea-blue gridlines + centered, high-contrast headers --- */
+table,
+.data-table,
+.pr-table,
+.lich-matrix,
+.lich-table {
+  border-color: #7dd3fc !important;
+}
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  background: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%) !important;
+  color: #0c4a6e !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.1px;
+  text-align: center !important;
+  vertical-align: middle !important;
+  border-right: 1px solid #bae6fd !important;
+  border-bottom: 1.5px solid #38bdf8 !important;
+  padding: 9px 10px !important;
+}
+table thead th.is-frozen,
+.pr-table thead th.is-frozen {
+  background: #e0f2fe !important;
+}
+.pr-th-inner {
+  justify-content: center !important;
+  text-align: center;
+}
+.pr-sort-link {
+  justify-content: center !important;
+  color: #0c4a6e !important;
+  font-weight: 800;
+}
+.lich-day-hdr-top {
+  justify-content: center !important;
+  gap: 8px;
+}
+.lich-day-title {
+  align-items: center !important;
+  text-align: center !important;
+}
+.lich-day-date {
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  color: #0369a1 !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+table tbody td,
+.data-table tbody td,
+.pr-table tbody td,
+.lich-matrix tbody td,
+.lich-table tbody td {
+  border-right: 1px solid #bae6fd !important;
+  border-bottom: 1px solid #bae6fd !important;
+}
