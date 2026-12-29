@@ -1145,35 +1145,56 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             vid = cur.fetchone()[0]
 
-            # SUBMIT by HR
+            # Legacy un-grouped RPC MUST fail closed (0A000)
+            cur.execute("SAVEPOINT sp_legacy_rpc")
+            with self.assertRaises(psycopg2.errors.FeatureNotSupported):
+                cur.execute(
+                    'SELECT * FROM hr."fnTransitionScheduleApproval"(%s, \'APPROVE\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                    (vid,),
+                )
+            cur.execute("ROLLBACK TO SAVEPOINT sp_legacy_rpc")
+
+            # SUBMIT KHO_HANG by HR
             cur.execute(
-                'SELECT "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'SUBMIT\', \'\', \'hr1@ci.pmk\', \'HR\')',
+                'SELECT "groupApprovalStatus", "parentApprovalStatus" FROM hr."fnTransitionScheduleGroupApproval"(%s, \'KHO_HANG\', \'SUBMIT\', \'\', \'hr1@ci.pmk\', \'HR\')',
                 (vid,),
             )
-            self.assertEqual(cur.fetchone()[0], "PENDING_APPROVAL")
+            self.assertEqual(cur.fetchone(), ("PENDING_APPROVAL", "PENDING_APPROVAL"))
 
             # Self-approval by HR MUST fail with 42501
             cur.execute("SAVEPOINT sp_self_app")
             with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
                 cur.execute(
-                    'SELECT * FROM hr."fnTransitionScheduleApproval"(%s, \'APPROVE\', \'\', \'hr1@ci.pmk\', \'HR\')',
+                    'SELECT * FROM hr."fnTransitionScheduleGroupApproval"(%s, \'KHO_HANG\', \'APPROVE\', \'\', \'hr1@ci.pmk\', \'HR\')',
                     (vid,),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_self_app")
 
-            # Approve by FOUNDER -> APPROVED + PUBLISHED
+            # Approve KHO_HANG only -> parent stays DRAFT until BAN_HANG is also approved
             cur.execute(
-                'SELECT "versionStatus", "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'APPROVE\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                'SELECT "versionStatus", "groupApprovalStatus", "parentApprovalStatus" FROM hr."fnTransitionScheduleGroupApproval"(%s, \'KHO_HANG\', \'APPROVE\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
                 (vid,),
             )
-            self.assertEqual(cur.fetchone(), ("PUBLISHED", "APPROVED"))
+            self.assertEqual(cur.fetchone(), ("DRAFT", "APPROVED", "DRAFT"))
 
-            # Reopen -> DRAFT + DRAFT
+            # Submit & approve BAN_HANG -> parent becomes PUBLISHED + APPROVED
             cur.execute(
-                'SELECT "versionStatus", "approvalStatus" FROM hr."fnTransitionScheduleApproval"(%s, \'REOPEN\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                'SELECT "groupApprovalStatus" FROM hr."fnTransitionScheduleGroupApproval"(%s, \'BAN_HANG\', \'SUBMIT\', \'\', \'ops1@ci.pmk\', \'OPS_PAYROLL\')',
                 (vid,),
             )
-            self.assertEqual(cur.fetchone(), ("DRAFT", "DRAFT"))
+            self.assertEqual(cur.fetchone()[0], "PENDING_APPROVAL")
+            cur.execute(
+                'SELECT "versionStatus", "groupApprovalStatus", "parentApprovalStatus" FROM hr."fnTransitionScheduleGroupApproval"(%s, \'BAN_HANG\', \'APPROVE\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                (vid,),
+            )
+            self.assertEqual(cur.fetchone(), ("PUBLISHED", "APPROVED", "APPROVED"))
+
+            # Reopen KHO_HANG -> parent returns to DRAFT, BAN_HANG stays APPROVED
+            cur.execute(
+                'SELECT "versionStatus", "groupApprovalStatus", "parentApprovalStatus" FROM hr."fnTransitionScheduleGroupApproval"(%s, \'KHO_HANG\', \'REOPEN\', \'\', \'founder@ci.pmk\', \'FOUNDER\')',
+                (vid,),
+            )
+            self.assertEqual(cur.fetchone(), ("DRAFT", "DRAFT", "DRAFT"))
 
             # Preview 12-week generator flags Tết 2027 (2027-02-01 & 2027-02-08)
             cur.execute(

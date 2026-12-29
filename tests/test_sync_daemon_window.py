@@ -63,24 +63,34 @@ if __name__ == "__main__":
 
 
 class ScheduleApprovalGateTests(unittest.TestCase):
-    def test_gate_blocks_when_any_branch_missing_or_not_approved(self) -> None:
+    def test_gate_blocks_when_any_branch_or_group_missing_or_not_approved(self) -> None:
         from ingest.mitaco.syncDaemon import check_target_week_all_approved
 
-        ok, pending = check_target_week_all_approved(
-            {"CN1": "APPROVED", "CN2": "APPROVED", "CN3": "DRAFT", "CN4": "APPROVED"}
-        )
+        statuses = {
+            (bc, sg): "APPROVED"
+            for bc in ("CN1", "CN2", "CN3", "CN4")
+            for sg in ("KHO_HANG", "BAN_HANG")
+        }
+        # 7/8 approved (missing BAN_HANG on CN3) MUST block
+        statuses[("CN3", "BAN_HANG")] = "DRAFT"
+        ok, pending = check_target_week_all_approved(statuses)
         self.assertFalse(ok)
-        self.assertEqual(pending, ["CN3"])
+        self.assertEqual(pending, ["Bán:CN3"])
 
-        ok2, pending2 = check_target_week_all_approved({"CN1": "APPROVED", "CN2": "APPROVED"})
+        # Missing KHO_HANG on CN4 MUST block
+        del statuses[("CN4", "KHO_HANG")]
+        ok2, pending2 = check_target_week_all_approved(statuses)
         self.assertFalse(ok2)
-        self.assertEqual(pending2, ["CN3", "CN4"])
+        self.assertEqual(pending2, ["Bán:CN3", "Kho:CN4"])
 
-    def test_gate_allows_when_all_four_branches_approved(self) -> None:
+    def test_gate_allows_only_when_all_eight_branch_group_pairs_approved(self) -> None:
         from ingest.mitaco.syncDaemon import check_target_week_all_approved
 
-        ok, pending = check_target_week_all_approved(
-            {"CN1": "APPROVED", "CN2": "APPROVED", "CN3": "APPROVED", "CN4": "APPROVED"}
-        )
+        statuses = {
+            (bc, sg): "APPROVED"
+            for bc in ("CN1", "CN2", "CN3", "CN4")
+            for sg in ("KHO_HANG", "BAN_HANG")
+        }
+        ok, pending = check_target_week_all_approved(statuses)
         self.assertTrue(ok)
         self.assertEqual(pending, [])

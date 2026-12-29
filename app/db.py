@@ -1933,8 +1933,9 @@ def fetch_target_week_approval_gate(
     engine: Engine,
     today: datetime.date | None = None,
 ) -> dict[str, Any]:
-    """Check whether ALL 4 branches (CN1..CN4) of yesterday's week have approvalStatus = 'APPROVED'."""
-    required = ("CN1", "CN2", "CN3", "CN4")
+    """Check whether ALL 8 (branch x scheduleGroup) pairs of yesterday's week are APPROVED."""
+    required_branches = ("CN1", "CN2", "CN3", "CN4")
+    required_groups = ("KHO_HANG", "BAN_HANG")
     ref = today or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
     yesterday = ref - datetime.timedelta(days=1)
     monday = yesterday - datetime.timedelta(days=yesterday.weekday())
@@ -1943,25 +1944,46 @@ def fetch_target_week_approval_gate(
         rows = conn.execute(
             text(
                 """
-                SELECT DISTINCT ON ("branchCode") "branchCode", "approvalStatus"
-                FROM hr."vwScheduleVersions"
+                SELECT DISTINCT ON ("branchCode", "scheduleGroup")
+                    "branchCode", "scheduleGroup", "approvalStatus"
+                FROM hr."vwScheduleGroupApprovals"
                 WHERE "periodStart" = :ps
-                ORDER BY "branchCode" ASC, "versionId" DESC
+                ORDER BY "branchCode" ASC, "scheduleGroup" ASC, "versionId" DESC
                 """
             ),
             {"ps": monday},
         ).mappings().all()
-    status_by_branch = {str(r["branchCode"]).strip().upper(): str(r["approvalStatus"] or "").strip().upper() for r in rows}
-    approved = [bc for bc in required if status_by_branch.get(bc) == "APPROVED"]
-    pending = [bc for bc in required if bc not in approved]
+    status_map = {
+        (str(r["branchCode"]).strip().upper(), str(r["scheduleGroup"]).strip().upper()): str(
+            r["approvalStatus"] or ""
+        )
+        .strip()
+        .upper()
+        for r in rows
+    }
+    kho_approved = [bc for bc in required_branches if status_map.get((bc, "KHO_HANG")) == "APPROVED"]
+    kho_pending = [bc for bc in required_branches if bc not in kho_approved]
+    ban_approved = [bc for bc in required_branches if status_map.get((bc, "BAN_HANG")) == "APPROVED"]
+    ban_pending = [bc for bc in required_branches if bc not in ban_approved]
+    approved_count = len(kho_approved) + len(ban_approved)
+    required_count = len(required_branches) * len(required_groups)
+    first_pending_group = "KHO_HANG" if kho_pending else ("BAN_HANG" if ban_pending else "KHO_HANG")
+    first_pending_branch = kho_pending[0] if kho_pending else (ban_pending[0] if ban_pending else "CN1")
     return {
         "targetWeekStart": monday,
         "targetWeekNum": week_num,
-        "approvedBranches": approved,
-        "pendingBranches": pending,
-        "approvedCount": len(approved),
-        "requiredCount": len(required),
-        "allApproved": len(pending) == 0,
+        "khoApprovedCount": len(kho_approved),
+        "khoPendingBranches": kho_pending,
+        "banApprovedCount": len(ban_approved),
+        "banPendingBranches": ban_pending,
+        "approvedBranches": kho_approved,
+        "pendingBranches": [f"Kho:{b}" for b in kho_pending] + [f"Bán:{b}" for b in ban_pending],
+        "approvedCount": approved_count,
+        "requiredCount": required_count,
+        "branchRequiredCount": len(required_branches),
+        "firstPendingGroup": first_pending_group,
+        "firstPendingBranch": first_pending_branch,
+        "allApproved": approved_count == required_count,
     }
 
 
@@ -2353,18 +2375,25 @@ def fetch_schedule_matrix_unified(
         ver_rows = conn.execute(
             text(
                 """
-                SELECT DISTINCT ON ("branchCode") "branchCode", "versionId", "versionStatus"
-                FROM hr."vwScheduleVersions"
+                SELECT DISTINCT ON ("branchCode")
+                    "branchCode", "versionId", "versionStatus", "approvalStatus",
+                    "submittedBy", "approvedBy", "rejectionReason"
+                FROM hr."vwScheduleGroupApprovals"
                 WHERE "periodStart" = :ws
+                  AND "scheduleGroup" = :sg
                 ORDER BY "branchCode" ASC, "versionId" DESC
                 """
             ),
-            {"ws": active_week},
+            {"ws": active_week, "sg": active_group},
         ).mappings().all()
         ver_by_branch: dict[str, dict[str, Any]] = {
             str(r["branchCode"]): {
                 "versionId": int(r["versionId"]),
                 "versionStatus": str(r["versionStatus"]),
+                "approvalStatus": str(r["approvalStatus"] or "DRAFT"),
+                "submittedBy": str(r["submittedBy"]) if r["submittedBy"] else None,
+                "approvedBy": str(r["approvedBy"]) if r["approvedBy"] else None,
+                "rejectionReason": str(r["rejectionReason"]) if r["rejectionReason"] else None,
             }
             for r in ver_rows
         }
@@ -2498,10 +2527,37 @@ def fetch_schedule_matrix_unified(
                 "branchLabel": _BRANCH_LABELS.get(bc, bc),
                 "versionId": ver["versionId"] if ver else None,
                 "versionStatus": ver["versionStatus"] if ver else None,
+                "approvalStatus": ver["approvalStatus"] if ver else "DRAFT",
+                "submittedBy": ver["submittedBy"] if ver else None,
+                "approvedBy": ver["approvedBy"] if ver else None,
+                "rejectionReason": ver["rejectionReason"] if ver else None,
                 "shifts": sec_shifts,
                 "dayLocks": locks_by_branch.get(bc, {}),
             }
         )
+
+    approval_items = [
+        {
+            "branchCode": sec["branchCode"],
+            "versionId": sec["versionId"],
+            "approvalStatus": sec["approvalStatus"],
+        }
+        for sec in sections
+        if sec["versionId"] is not None
+    ]
+    submit_vids = [it["versionId"] for it in approval_items if it["approvalStatus"] in ("DRAFT", "REJECTED")]
+    approve_vids = [it["versionId"] for it in approval_items if it["approvalStatus"] == "PENDING_APPROVAL"]
+    reopen_vids = [it["versionId"] for it in approval_items if it["approvalStatus"] == "APPROVED"]
+    group_approval_summary = {
+        "items": approval_items,
+        "totalCount": len(approval_items),
+        "approvedCount": len(reopen_vids),
+        "pendingCount": len(approve_vids),
+        "draftOrRejectedCount": len(submit_vids),
+        "submitVersionIds": submit_vids,
+        "approveVersionIds": approve_vids,
+        "reopenVersionIds": reopen_vids,
+    }
 
     lock_counts_by_day: dict[datetime.date, int] = {
         d: sum(1 for sec in sections if d in sec["dayLocks"]) for d in days
@@ -2561,6 +2617,7 @@ def fetch_schedule_matrix_unified(
         "dayLocks": {},
         "lockCountsByDay": lock_counts_by_day,
         "sections": sections,
+        "groupApprovalSummary": group_approval_summary,
         "shifts": [s for sec in sections for s in sec["shifts"]],
         "cells": cells,
         "totalShifts": len(rows),
@@ -2757,13 +2814,15 @@ def fetch_schedule_matrix(
                 """
                 SELECT "versionId", "versionStatus", "approvalStatus",
                        "submittedBy", "approvedBy", "rejectionReason"
-                FROM hr."vwScheduleVersions"
-                WHERE "branchCode" = :bc AND "periodStart" = :ws
+                FROM hr."vwScheduleGroupApprovals"
+                WHERE "branchCode" = :bc
+                  AND "periodStart" = :ws
+                  AND "scheduleGroup" = :sg
                 ORDER BY "versionId" DESC
                 LIMIT 1
                 """
             ),
-            {"bc": active_branch, "ws": active_week},
+            {"bc": active_branch, "ws": active_week, "sg": active_group},
         ).mappings().first()
 
         rows = [
@@ -3479,16 +3538,21 @@ def transition_schedule_approval(
     write_engine: Engine,
     *,
     version_id: int,
+    schedule_group: str = "KHO_HANG",
     action: str,
     reason: str = "",
     actor_email: str,
     actor_role: str,
 ) -> dict[str, Any]:
-    """Transition weekly approval status via hr.\"fnTransitionScheduleApproval\"."""
+    """Transition weekly group approval status via hr.\"fnTransitionScheduleGroupApproval\"."""
+    sg = str(schedule_group or "").strip().upper()
+    if sg not in ("KHO_HANG", "BAN_HANG"):
+        raise ValueError(f"Nhóm lịch không hợp lệ: {schedule_group}")
     sql = text(
         """
-        SELECT * FROM hr."fnTransitionScheduleApproval"(
+        SELECT * FROM hr."fnTransitionScheduleGroupApproval"(
             CAST(:version_id AS BIGINT),
+            CAST(:schedule_group AS VARCHAR),
             CAST(:action AS VARCHAR),
             CAST(:reason AS TEXT),
             CAST(:actor_email AS VARCHAR),
@@ -3501,6 +3565,7 @@ def transition_schedule_approval(
             sql,
             {
                 "version_id": int(version_id),
+                "schedule_group": sg,
                 "action": action.strip().upper(),
                 "reason": reason.strip(),
                 "actor_email": actor_email.strip(),
@@ -3508,6 +3573,50 @@ def transition_schedule_approval(
             },
         ).mappings().one()
         return dict(row)
+
+
+def transition_schedule_group_batch(
+    write_engine: Engine,
+    *,
+    version_ids: Sequence[int],
+    schedule_group: str,
+    action: str,
+    reason: str = "",
+    actor_email: str,
+    actor_role: str,
+) -> list[dict[str, Any]]:
+    """Atomically transition multiple branches for ONE scheduleGroup via hr.\"fnTransitionScheduleGroupBatch\"."""
+    sg = str(schedule_group or "").strip().upper()
+    if sg not in ("KHO_HANG", "BAN_HANG"):
+        raise ValueError(f"Nhóm lịch không hợp lệ: {schedule_group}")
+    clean_ids = sorted({int(v) for v in version_ids if int(v) > 0})
+    if not clean_ids:
+        return []
+    sql = text(
+        """
+        SELECT * FROM hr."fnTransitionScheduleGroupBatch"(
+            CAST(:version_ids AS BIGINT[]),
+            CAST(:schedule_group AS VARCHAR),
+            CAST(:action AS VARCHAR),
+            CAST(:reason AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        rows = conn.execute(
+            sql,
+            {
+                "version_ids": clean_ids,
+                "schedule_group": sg,
+                "action": action.strip().upper(),
+                "reason": reason.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().all()
+        return [dict(r) for r in rows]
 
 
 def generate_weeks_from_anchor(

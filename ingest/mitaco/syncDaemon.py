@@ -444,30 +444,43 @@ def filter_open_payroll_dates(
 
 
 def check_target_week_all_approved(
-    branch_statuses: dict[str, str],
+    group_statuses: dict[tuple[str, str], str] | dict[str, str],
     required_branches: tuple[str, ...] = ("CN1", "CN2", "CN3", "CN4"),
+    required_groups: tuple[str, ...] = ("KHO_HANG", "BAN_HANG"),
 ) -> tuple[bool, list[str]]:
-    """Return (all_approved, pending_branches) requiring every branch to be APPROVED."""
-    pending = [
-        bc for bc in required_branches if str(branch_statuses.get(bc, "")).strip().upper() != "APPROVED"
-    ]
+    """Return (all_approved, pending_labels) requiring every (branch, scheduleGroup) to be APPROVED."""
+    pending: list[str] = []
+    for bc in required_branches:
+        for sg in required_groups:
+            val = group_statuses.get((bc, sg), "")  # type: ignore[arg-type]
+            if str(val).strip().upper() != "APPROVED":
+                label = "Kho" if sg == "KHO_HANG" else "Bán"
+                pending.append(f"{label}:{bc}")
     return len(pending) == 0, pending
 
 
-def _load_target_week_approval_statuses(pg_eng, week_monday: datetime.date) -> dict[str, str]:
+def _load_target_week_approval_statuses(pg_eng, week_monday: datetime.date) -> dict[tuple[str, str], str]:
     with pg_eng.connect() as conn:
         rows = conn.execute(
             text(
                 """
-                SELECT DISTINCT ON ("branchCode") "branchCode", "approvalStatus"
-                FROM hr."vwScheduleVersions"
+                SELECT DISTINCT ON ("branchCode", "scheduleGroup")
+                    "branchCode", "scheduleGroup", "approvalStatus"
+                FROM hr."vwScheduleGroupApprovals"
                 WHERE "periodStart" = :ps
-                ORDER BY "branchCode" ASC, "versionId" DESC
+                ORDER BY "branchCode" ASC, "scheduleGroup" ASC, "versionId" DESC
                 """
             ),
             {"ps": week_monday},
         ).mappings().all()
-    return {str(r["branchCode"]).strip().upper(): str(r["approvalStatus"] or "").strip().upper() for r in rows}
+    return {
+        (str(r["branchCode"]).strip().upper(), str(r["scheduleGroup"]).strip().upper()): str(
+            r["approvalStatus"] or ""
+        )
+        .strip()
+        .upper()
+        for r in rows
+    }
 
 
 def _load_locked_attendance_dates(pg_eng) -> set[datetime.date]:
@@ -587,29 +600,29 @@ def run_sync_cycle(
         synced_day_keys: set[tuple[str, datetime.date]] = set()
 
         try:
-            # Defense-in-depth gate: ALL 4 branches (CN1..CN4) of target week must be APPROVED
-            if not force_all:
-                br_statuses = _load_target_week_approval_statuses(pg_eng, win_start)
-                all_ok, pending_br = check_target_week_all_approved(br_statuses)
-                if not all_ok:
-                    logger.warning(
-                        "Sync blocked: week %s not fully approved. Pending branches: %s",
-                        win_start.isoformat(),
-                        pending_br,
+            # Defense-in-depth gate: ALL 8 (CN1..CN4 x KHO_HANG/BAN_HANG) pairs must be APPROVED (never bypassed by --full)
+            grp_statuses = _load_target_week_approval_statuses(pg_eng, win_start)
+            all_ok, pending_items = check_target_week_all_approved(grp_statuses)
+            if not all_ok:
+                logger.warning(
+                    "Sync blocked: week %s not fully approved. Pending: %s",
+                    win_start.isoformat(),
+                    pending_items,
+                )
+                if request_id is not None:
+                    _finish_request(
+                        pg_eng,
+                        request_id,
+                        status_code="ERROR",
+                        changed_sources=[],
+                        error_message=f"Cần duyệt đủ Kho Hàng & Bán Hàng CN1–CN4 tuần {win_start.isoformat()} (chưa duyệt: {', '.join(pending_items)})",
                     )
-                    if request_id is not None:
-                        _finish_request(
-                            pg_eng,
-                            request_id,
-                            status_code="ERROR",
-                            error_text=f"Cần duyệt đủ CN1–CN4 tuần {win_start.isoformat()} (chưa duyệt: {', '.join(pending_br)})",
-                        )
-                    return {
-                        "status": "BLOCKED_SCHEDULE_UNAPPROVED",
-                        "weekStart": win_start.isoformat(),
-                        "pendingBranches": pending_br,
-                        "changedSources": [],
-                    }
+                return {
+                    "status": "BLOCKED_SCHEDULE_UNAPPROVED",
+                    "weekStart": win_start.isoformat(),
+                    "pendingBranches": pending_items,
+                    "changedSources": [],
+                }
 
             # Determine reconciliation window (45 days rolling or explicit override)
             rec_start, rec_end = default_reconcile_window()

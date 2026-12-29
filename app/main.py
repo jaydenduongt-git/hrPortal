@@ -91,6 +91,7 @@ from app.db import (
     fetch_schedule_rules_page,
     generate_weeks_from_anchor,
     transition_schedule_approval,
+    transition_schedule_group_batch,
     generate_rotation_draft,
     get_write_engine,
     add_schedule_cell,
@@ -3340,22 +3341,92 @@ def create_app() -> FastAPI:
         action = form.get("action", "").strip().upper()
         reason = form.get("reason", "").strip()
         branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
-        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        raw_grp = form.get("group", "").strip().upper()
+        if raw_grp not in ("KHO_HANG", "BAN_HANG"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Nhóm lịch không hợp lệ (chỉ chấp nhận KHO_HANG hoặc BAN_HANG).",
+            )
+        grp = raw_grp
+        grp_label = "Bán Hàng" if grp == "BAN_HANG" else "Kho Hàng"
         week = form.get("week", "").strip()
         try:
             res = transition_schedule_approval(
                 get_write_engine(),
                 version_id=vid,
+                schedule_group=grp,
                 action=action,
                 reason=reason,
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã cập nhật trạng thái duyệt {res['branchCode']} tuần {res['periodStart']}: {res['approvalStatus']} ({res['versionStatus']})."
-        except DBAPIError as exc:
+            msg = (
+                f"✓ Đã cập nhật trạng thái duyệt {grp_label} {res['branchCode']} "
+                f"tuần {res['periodStart']}: {res['groupApprovalStatus']} "
+                f"(Lịch chung: {res['parentApprovalStatus']})."
+            )
+        except (DBAPIError, ValueError) as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật trạng thái duyệt: {orig_msg}"
-        params = {"group": grp, "branch": branch_code, "msg": msg}
+        params = {"group": grp, "msg": msg}
+        if grp == "KHO_HANG":
+            params["branch"] = branch_code
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/schedule/approval-batch")
+    async def api_schedule_approval_batch(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        raw_grp = form.get("group", "BAN_HANG").strip().upper()
+        if raw_grp not in ("KHO_HANG", "BAN_HANG"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Nhóm lịch không hợp lệ (chỉ chấp nhận KHO_HANG hoặc BAN_HANG).",
+            )
+        action = form.get("action", "").strip().upper()
+        reason = form.get("reason", "").strip()
+        week = form.get("week", "").strip()
+        raw_ids = form.get("version_ids", "")
+        try:
+            vids = [int(x.strip()) for x in raw_ids.split(",") if x.strip()]
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="version_ids không hợp lệ.",
+            ) from exc
+        grp_label = "Bán Hàng" if raw_grp == "BAN_HANG" else "Kho Hàng"
+        try:
+            results = transition_schedule_group_batch(
+                get_write_engine(),
+                version_ids=vids,
+                schedule_group=raw_grp,
+                action=action,
+                reason=reason,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            if results:
+                b_list = ", ".join(str(r["branchCode"]) for r in results)
+                msg = (
+                    f"✓ Đã cập nhật {grp_label} ({b_list}) tuần {results[0]['periodStart']}: "
+                    f"{results[0]['groupApprovalStatus']}."
+                )
+            else:
+                msg = f"Không có chi nhánh nào phù hợp để thực hiện thao tác {action}."
+        except (DBAPIError, ValueError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật hàng loạt {grp_label}: {orig_msg}"
+        params = {"group": raw_grp, "msg": msg}
         if week:
             params["week"] = week
         return RedirectResponse(

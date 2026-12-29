@@ -6,7 +6,7 @@
 {% set png_url = '/lich/export.png?group=' ~ grp ~ '&branch=' ~ matrix.activeBranch ~ '&week=' ~ matrix.activeWeek %}
 {% for sc in matrix.addedShifts %}{% set png_url = png_url ~ '&add=' ~ (sc | urlencode) %}{% endfor %}
 {% set can_edit_role = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
-{% set can_edit_matrix = (can_edit_role and matrix.activeVersionId is not none and matrix.activeVersionStatus == 'DRAFT') %}
+{% set can_edit_matrix = (can_edit_role and matrix.activeVersionId is not none and matrix.activeApprovalStatus not in ('PENDING_APPROVAL', 'APPROVED')) %}
 {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
 
 <section class="card lich-shell {{ 'is-ban' if is_ban else 'is-kho' }}" aria-label="Điều khiển lịch xoay ca">
@@ -72,7 +72,58 @@
   <div class="lich-cmd-row lich-cmd-bottom">
     <div class="lich-cmd-left">
       {% if is_unified %}
+        {% set ga = matrix.groupApprovalSummary | default({}) %}
         <span class="lich-status-pill is-pub">TỔNG HỢP</span>
+        <span class="lich-approval-bar" aria-label="Trạng thái duyệt Bán Hàng theo chi nhánh">
+          {% for it in ga.get('items', []) %}
+            {% set st = it.approvalStatus %}
+            <span class="lich-status-pill{% if st == 'APPROVED' %} is-pub{% elif st == 'PENDING_APPROVAL' %} is-pending{% elif st == 'REJECTED' %} is-lock{% else %} is-draft{% endif %}"
+                  title="{{ it.branchCode }} · Bán Hàng: {{ st }}">
+              {{ it.branchCode }} {% if st == 'APPROVED' %}✓{% elif st == 'PENDING_APPROVAL' %}⏳{% elif st == 'REJECTED' %}✕{% else %}—{% endif %}
+            </span>
+          {% endfor %}
+          {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+            {% if ga.get('submitVersionIds') %}
+              <form method="post" action="/api/schedule/approval-batch" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_ids" value="{{ ga.submitVersionIds | join(',') }}">
+                <input type="hidden" name="action" value="SUBMIT">
+                <input type="hidden" name="group" value="BAN_HANG">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn lich-ctl-btn">Gửi duyệt ({{ ga.submitVersionIds | length }} CN)</button>
+              </form>
+            {% endif %}
+            {% if ga.get('approveVersionIds') and user.role_code in ('FOUNDER', 'HR') %}
+              <form method="post" action="/api/schedule/approval-batch" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_ids" value="{{ ga.approveVersionIds | join(',') }}">
+                <input type="hidden" name="action" value="APPROVE">
+                <input type="hidden" name="group" value="BAN_HANG">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt ({{ ga.approveVersionIds | length }} CN)</button>
+              </form>
+              <form method="post" action="/api/schedule/approval-batch" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_ids" value="{{ ga.approveVersionIds | join(',') }}">
+                <input type="hidden" name="action" value="REJECT">
+                <input type="hidden" name="group" value="BAN_HANG">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <input type="text" name="reason" class="lich-reject-input" placeholder="Lý do từ chối..." required>
+                <button type="submit" class="btn lich-ctl-btn">✕ Từ chối</button>
+              </form>
+            {% endif %}
+            {% if ga.get('reopenVersionIds') and user.role_code in ('FOUNDER', 'HR') %}
+              <form method="post" action="/api/schedule/approval-batch" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="version_ids" value="{{ ga.reopenVersionIds | join(',') }}">
+                <input type="hidden" name="action" value="REOPEN">
+                <input type="hidden" name="group" value="BAN_HANG">
+                <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                <button type="submit" class="btn lich-ctl-btn">↺ Mở lại ({{ ga.reopenVersionIds | length }} CN)</button>
+              </form>
+            {% endif %}
+          {% endif %}
+        </span>
       {% elif not matrix.activeVersionId %}
         <span class="lich-status-pill is-draft">NHÁP</span>
       {% endif %}
