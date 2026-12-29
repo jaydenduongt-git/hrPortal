@@ -3922,3 +3922,30 @@ a.role-pill {
     padding: 8px 6px;
   }
 }
+
+/* --- Global Instant Tooltip (hr-tooltip.js · 60ms delay) --- */
+.hr-tip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: pre-line;
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.25);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 70ms ease, transform 70ms ease;
+}
+.hr-tip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.hr-tip[hidden] {
+  display: none;
+}
