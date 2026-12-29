@@ -5146,21 +5146,26 @@ td.lich-cell.lich-drop-over {
   color: #334155;
 }
 
-/* World-class popped-out floating editor card for /lich */
+/* World-class popped-out floating editor card for /lich (auto-fit & compact results) */
 .lich-cell-editor {
   position: relative !important;
   z-index: 80 !important;
-  min-width: 300px !important;
-  max-width: 340px !important;
-  padding: 12px !important;
+  width: fit-content !important;
+  min-width: 248px !important;
+  max-width: min(320px, 92vw) !important;
+  padding: 10px !important;
   border-radius: 10px !important;
   background: #ffffff !important;
   border: 1.5px solid #059669 !important;
   box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(6, 95, 70, 0.12) !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 8px !important;
+  gap: 6px !important;
   text-align: left !important;
+}
+.lich-cell-editor .lich-picker-results {
+  max-height: 112px !important;
+  overflow-y: auto !important;
 }
 .lich-ed-head {
   display: flex;
