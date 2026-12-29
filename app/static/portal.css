@@ -3950,3 +3950,316 @@ a.role-pill {
 .hr-tip[hidden] {
   display: none;
 }
+
+/* =====================================================================
+   WARM WORLD-CLASS THEME OVERRIDE — Phú Minh Khang (v39)
+   Cohesive warm hospitality palette, crisp borders on every element,
+   exciting top banner & tabs, warm lovely grid headers & click states.
+   ===================================================================== */
+:root {
+  --pmk-border: #d9c3a3;
+  --pmk-border-strong: #c49a6c;
+  --pmk-warm-bg: #fffaf2;
+  --pmk-warm-hdr-1: #fef3c7;
+  --pmk-warm-hdr-2: #fde68a;
+  --pmk-warm-hover: #ffedd5;
+  --pmk-warm-active: #fed7aa;
+  --pmk-amber: #d97706;
+  --pmk-amber-dark: #92400e;
+  --pmk-espresso: #451a03;
+  --pmk-terracotta: #c2410c;
+  --pmk-emerald-deep: #064e3b;
+}
+
+body {
+  background: linear-gradient(180deg, #fffaf2 0%, #fef6ea 45%, #f8f5ef 100%);
+  color: #292524;
+}
+
+/* Exciting warm top banner with PMK logo */
+.topbar {
+  background: linear-gradient(115deg, #064e3b 0%, #0f766e 48%, #b45309 100%);
+  border-bottom: 3px solid #f59e0b;
+  box-shadow: 0 4px 18px rgba(146, 64, 14, 0.2);
+  padding: 10px 20px;
+}
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  color: #fffbeb;
+}
+.brand-link:hover .brand-logo {
+  transform: scale(1.06) rotate(-2deg);
+}
+.brand-logo {
+  flex-shrink: 0;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  transition: transform 140ms ease;
+}
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.brand-title {
+  font-size: 1.22rem;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  color: #fffbeb;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.brand-sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #fde68a;
+  margin-top: 2px;
+}
+.topbar-right .role-pill {
+  background: rgba(255, 251, 235, 0.18);
+  border: 1.5px solid rgba(253, 230, 138, 0.75);
+  color: #fffbeb;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 5px 12px;
+  transition: background 120ms ease, transform 120ms ease;
+}
+.topbar-right .role-pill:hover {
+  background: rgba(255, 251, 235, 0.3);
+  transform: translateY(-1px);
+}
+
+/* Exciting warm menu bar */
+.nav {
+  background: linear-gradient(180deg, #fffdf8 0%, #fef5e7 100%);
+  border-bottom: 2px solid var(--pmk-border-strong);
+  box-shadow: 0 3px 12px rgba(120, 53, 15, 0.08);
+  padding: 6px 18px;
+  gap: 8px;
+  display: flex;
+  align-items: center;
+}
+.nav-push-end {
+  margin-left: auto;
+}
+.nav-group > summary,
+.nav-direct {
+  border: 1.5px solid var(--pmk-border);
+  background: #ffffff;
+  color: var(--pmk-espresso);
+  font-weight: 700;
+  border-radius: 9px;
+  padding: 6px 12px;
+  transition: all 120ms ease;
+}
+.nav-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  color: #b45309;
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+}
+.nav-group > summary:hover,
+.nav-direct:hover {
+  background: linear-gradient(180deg, #fffbeb 0%, #ffedd5 100%);
+  border-color: #d97706;
+  color: #78350f;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.16);
+}
+.nav-group > summary.active,
+.nav-group[open] > summary,
+.nav-direct.active {
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+}
+.nav-menu,
+.nav-submenu {
+  border: 1.5px solid var(--pmk-border-strong);
+  background: #fffdf8;
+  box-shadow: 0 12px 28px rgba(120, 53, 15, 0.16);
+  border-radius: 10px;
+}
+.nav-menu a {
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: var(--pmk-espresso);
+}
+.nav-menu a:hover,
+.nav-menu a.active {
+  background: linear-gradient(90deg, #fef3c7 0%, #ffedd5 100%);
+  border-color: #f59e0b;
+  color: #7c2d12;
+  font-weight: 700;
+}
+
+/* Borders on ALL cards, inputs, selects, buttons, pills across ALL pages */
+.card,
+.metric,
+.table-wrap {
+  border: 1.5px solid var(--pmk-border) !important;
+  border-radius: 12px;
+  background: #fffefb;
+  box-shadow: 0 2px 10px rgba(120, 53, 15, 0.06);
+}
+.btn,
+button:not(.pr-link-btn):not(.pr-cf-close):not(.pr-preset-chip) {
+  border: 1.5px solid var(--pmk-border-strong);
+  border-radius: 8px;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease, box-shadow 110ms ease;
+}
+.btn:hover,
+button:not(.pr-link-btn):not(.pr-cf-close):not(.pr-preset-chip):hover {
+  border-color: #d97706;
+  background-color: #ffedd5;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+  border-color: #0f766e;
+  color: #ffffff;
+}
+.btn-primary:hover {
+  background: linear-gradient(135deg, #b45309 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+}
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border: 1.5px solid var(--pmk-border-strong);
+  border-radius: 8px;
+  background: #ffffff;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus,
+.btn:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+td:focus-within {
+  outline: 2.5px solid #f59e0b;
+  outline-offset: 1px;
+  border-color: #d97706;
+}
+
+/* Exciting warm filter tabs */
+.lich-seg {
+  background: #fdf2e3;
+  border: 1.5px solid var(--pmk-border-strong);
+  border-radius: 11px;
+  padding: 3px;
+  gap: 3px;
+}
+.lich-seg-btn,
+.chip {
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  font-weight: 700;
+  color: #78350f;
+  transition: all 120ms ease;
+}
+.chip {
+  border-color: var(--pmk-border);
+  background: #fffbeb;
+}
+.lich-seg-btn:hover,
+.chip:hover {
+  background: #ffedd5;
+  border-color: #f59e0b;
+  color: #7c2d12;
+  transform: translateY(-1px);
+}
+.lich-seg-btn.is-active,
+.chip.active {
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+  box-shadow: 0 3px 9px rgba(234, 88, 12, 0.28);
+}
+
+/* Warm Calendar Icon / Week Trigger */
+.lich-cal-trigger,
+.lich-wk-arrow {
+  background: linear-gradient(180deg, #fffbeb 0%, #fde68a 100%);
+  border: 1.5px solid #d97706;
+  color: #78350f;
+  font-weight: 800;
+  border-radius: 9px;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.16);
+  transition: all 120ms ease;
+}
+.lich-cal-trigger:hover,
+.lich-cal-picker[open] > .lich-cal-trigger,
+.lich-wk-arrow:hover {
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.26);
+}
+.lich-cal-popover {
+  border: 2px solid #d97706;
+  background: #fffdf8;
+  box-shadow: 0 14px 36px rgba(120, 53, 15, 0.22);
+  border-radius: 12px;
+}
+
+/* Warm lovely grid headers + crisp cell borders + warm click/hover states */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--pmk-border);
+  border-radius: 10px;
+}
+table thead th,
+.data-table thead th,
+.pr-table thead th,
+.lich-matrix thead th,
+.lich-table thead th {
+  background: linear-gradient(180deg, var(--pmk-warm-hdr-1) 0%, var(--pmk-warm-hdr-2) 100%) !important;
+  color: var(--pmk-espresso) !important;
+  border-right: 1px solid #e2c799 !important;
+  border-bottom: 2px solid #d97706 !important;
+  font-weight: 800;
+}
+table thead th.is-frozen,
+.pr-table thead th.is-frozen {
+  background: linear-gradient(180deg, #fde68a 0%, #fcd34d 100%) !important;
+}
+table tbody td,
+.data-table tbody td,
+.pr-table tbody td,
+.lich-matrix tbody td,
+.lich-table tbody td {
+  border-right: 1px solid #eadbc2;
+  border-bottom: 1px solid #eadbc2;
+}
+table tbody tr:nth-child(even) td {
+  background-color: #fffcf6;
+}
+table tbody tr:hover td {
+  background-color: var(--pmk-warm-hover) !important;
+}
+table tbody td:active,
+.btn:active,
+.lich-seg-btn:active,
+.lich-wk-pill:active,
+.lich-chip:active {
+  background-color: var(--pmk-warm-active) !important;
+  box-shadow: inset 0 0 0 2px #d97706;
+  transform: scale(0.99);
+}
+
+/* Footer warm border */
+.footer {
+  border-top: 2px solid var(--pmk-border);
+  background: #fdf6ea;
+  color: #78350f;
+}

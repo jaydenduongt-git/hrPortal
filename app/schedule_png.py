@@ -171,7 +171,7 @@ def _render_unified_schedule_png(matrix: dict[str, Any]) -> bytes:
     y += header_h
 
     draw.rectangle((pad, y, pad + shift_col_w, y + thead_h), fill="#0f172a", outline="#334155", width=3)
-    draw.text((pad + 24, y + 40), _nfc("Ca / Khung giờ ↑"), fill="#ffffff", font=f_hdr)
+    draw.text((pad + 24, y + 40), _nfc("Ca ↑"), fill="#ffffff", font=f_hdr)
     for i, d in enumerate(days):
         x = pad + shift_col_w + i * day_col_w
         is_wknd = i >= 5

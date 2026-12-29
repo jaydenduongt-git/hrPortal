@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=38">
+  <link rel="stylesheet" href="/static/portal.css?v=39">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -24,7 +24,22 @@
 <body hx-history="false"{% if active_nav == 'lich' %} class="page-lich"{% elif active_nav in ('prelim_review', 'reviewed_ledger', 'chot_cong', 'aliases', 'sync') %} class="page-wide"{% endif %}>
   <div class="app-header">
   <header class="topbar">
-    <div class="brand">PMK Foods · Cổng Nhân Sự (Chỉ đọc)</div>
+    <a href="/" class="brand brand-link" title="Phú Minh Khang — Trang chủ">
+      <svg class="brand-logo" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+        <defs>
+          <linearGradient id="pmkGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fde68a"/>
+            <stop offset="100%" stop-color="#f59e0b"/>
+          </linearGradient>
+        </defs>
+        <rect x="1.5" y="1.5" width="37" height="37" rx="10" fill="url(#pmkGold)" stroke="#fff7ed" stroke-width="2"/>
+        <text x="20" y="25" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="900" fill="#451a03" letter-spacing="0.4">PMK</text>
+      </svg>
+      <span class="brand-text">
+        <span class="brand-title">Phú Minh Khang</span>
+        <span class="brand-sub">HR &amp; Chấm Công</span>
+      </span>
+    </a>
     <div class="topbar-right">
       <a href="/sync"
          class="sync-badge sync-badge-loading"
@@ -37,10 +52,15 @@
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
     {% if user.role_code == 'EMPLOYEE' %}
+      <a href="/my" class="nav-direct nav-home{{ ' active' if active_nav == 'my_attendance' else '' }}" title="Trang chủ" aria-label="Trang chủ">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/><path d="M9.5 20v-6h5v6"/></svg>
+      </a>
       <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
-      <a href="/logout" class="nav-direct">Đăng xuất</a>
+      <a href="/logout" class="nav-direct nav-push-end">Đăng xuất</a>
     {% else %}
-    <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
+    <a href="/" class="nav-direct nav-home{{ ' active' if active_nav == 'cockpit' else '' }}" title="Trang chủ" aria-label="Trang chủ">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/><path d="M9.5 20v-6h5v6"/></svg>
+    </a>
     <details class="nav-group">
       <summary class="{{ 'active' if active_nav in ('lich', 'lich_rules', 'aliases') else '' }}">Lịch <span class="nav-caret">▾</span></summary>
       <div class="nav-menu">
@@ -101,6 +121,7 @@
         </details>
       </div>
     </details>
+    <a href="/my" class="nav-direct nav-push-end{{ ' active' if active_nav == 'my_attendance' else '' }}">Giờ Làm Của Tôi</a>
     {% endif %}
   </nav>
   </div>

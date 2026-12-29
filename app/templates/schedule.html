@@ -142,7 +142,7 @@
                   class="lich-inline-select"
                   aria-label="Chọn ca hoặc khung giờ chưa có trong bảng"
                   required>
-            <option value="">+ Thêm ca ({{ matrix.shiftOptions | length }} còn thiếu)</option>
+            <option value="">+ Thêm ca</option>
             {% for opt in matrix.shiftOptions %}
               <option value="{{ opt.shiftCode }}">{{ opt.startLocal }}–{{ opt.endLocal }} · {{ opt.shiftCode }}</option>
             {% endfor %}
@@ -203,7 +203,7 @@
     <table class="lich-matrix">
       <thead>
         <tr>
-          <th class="lich-sticky-col">Ca / Khung giờ ↑</th>
+          <th class="lich-sticky-col">Ca ↑</th>
           {% set dow_names = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] %}
           {% for d in matrix.days %}
             {% if is_unified %}
