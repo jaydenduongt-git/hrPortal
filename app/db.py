@@ -3362,6 +3362,73 @@ def is_schedule_day_locked(
         )
 
 
+def check_schedule_day_lock_status(
+    engine: Engine,
+    *,
+    branch_codes: Sequence[str],
+    attendance_date: datetime.date,
+) -> list[dict[str, Any]]:
+    """Read-only pre-lock verification via hr.\"fnCheckScheduleDayLockStatus\"."""
+    clean_bcs = [str(b).strip().upper() for b in branch_codes if str(b).strip()]
+    if not clean_bcs:
+        return []
+    out: list[dict[str, Any]] = []
+    with engine.connect() as conn:
+        for bc in clean_bcs:
+            row = conn.execute(
+                text(
+                    'SELECT * FROM hr."fnCheckScheduleDayLockStatus"(CAST(:bc AS VARCHAR), CAST(:ad AS DATE))'
+                ),
+                {"bc": bc, "ad": attendance_date},
+            ).mappings().first()
+            if row:
+                out.append(dict(row))
+    return out
+
+
+def record_schedule_day_lock_audit(
+    write_engine: Engine,
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+    action_code: str,
+    reason: str = "",
+    mita_count: int = 0,
+    approved_count: int = 0,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    """Append immutable day-lock/unlock audit row via hr.\"fnRecordScheduleDayLockAudit\"."""
+    with write_engine.begin() as conn:
+        aid = conn.execute(
+            text(
+                """
+                SELECT hr."fnRecordScheduleDayLockAudit"(
+                    CAST(:bc AS VARCHAR),
+                    CAST(:ad AS DATE),
+                    CAST(:act AS VARCHAR),
+                    CAST(:reason AS TEXT),
+                    CAST(:mc AS INTEGER),
+                    CAST(:ac AS INTEGER),
+                    CAST(:email AS VARCHAR),
+                    CAST(:role AS VARCHAR)
+                )
+                """
+            ),
+            {
+                "bc": branch_code.strip().upper(),
+                "ad": attendance_date,
+                "act": action_code.strip().upper(),
+                "reason": reason.strip(),
+                "mc": int(mita_count),
+                "ac": int(approved_count),
+                "email": actor_email.strip(),
+                "role": actor_role.strip().upper(),
+            },
+        ).scalar_one()
+        return int(aid)
+
+
 def toggle_schedule_day_lock(
     write_engine: Engine,
     *,

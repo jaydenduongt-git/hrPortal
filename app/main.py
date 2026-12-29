@@ -107,6 +107,8 @@ from app.db import (
     resolve_alias_queue,
     search_schedule_employee_aliases,
     set_preferred_display_alias,
+    check_schedule_day_lock_status,
+    record_schedule_day_lock_audit,
     toggle_schedule_day_lock,
     toggle_schedule_day_lock_all,
     propose_punch_adjustment,
@@ -2311,6 +2313,10 @@ def create_app() -> FastAPI:
         add: list[str] = Query(default=[]),
         version_id: int | None = Query(default=None),
         msg: str = Query(default=""),
+        lock_check: str = Query(default=""),
+        lock_branch: str = Query(default=""),
+        lock_mode: str = Query(default="LOCK"),
+        retry_sync: str = Query(default="0"),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -2344,6 +2350,53 @@ def create_app() -> FastAPI:
         locked_payroll_months = {
             p["periodMonth"] for p in fetch_payroll_period_summary(engine) if p.get("periodStatus") == "LOCKED"
         }
+        lock_verify: dict[str, Any] | None = None
+        if lock_check.strip() and user.role_code in ("FOUNDER", "HR"):
+            try:
+                lc_date = datetime.date.fromisoformat(lock_check.strip())
+                raw_lb = lock_branch.strip().upper() or safe_branch
+                is_all = raw_lb == "ALL"
+                lc_branches = list(matrix_data.get("branches") or ["CN1", "CN2", "CN3", "CN4"]) if is_all else [raw_lb]
+                items = check_schedule_day_lock_status(
+                    engine, branch_codes=lc_branches, attendance_date=lc_date
+                )
+                lv_mode = "UNLOCK" if lock_mode.strip().upper() == "UNLOCK" else "LOCK"
+                all_approved = bool(items) and all(it.get("allGroupsApproved") for it in items)
+                total_punches = sum(int(it.get("mitaPunchCount") or 0) for it in items)
+                total_approved_dec = sum(int(it.get("approvedDecisionCount") or 0) for it in items)
+                sync_queued_msg = ""
+                if (
+                    lv_mode == "LOCK"
+                    and all_approved
+                    and (retry_sync == "1" or total_punches == 0)
+                    and settings.allow_local_dev_writes
+                ):
+                    try:
+                        req = request_mita_sync(
+                            get_write_engine(),
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                            reason="PRE_LOCK_VERIFY",
+                            scope_start=lc_date,
+                            scope_end=lc_date,
+                        )
+                        sync_queued_msg = f"↻ Đã gửi yêu cầu đồng bộ MITA (#{req['requestId']})."
+                    except DBAPIError:
+                        sync_queued_msg = "⚠ Không gửi được yêu cầu đồng bộ LAN (kiểm tra /sync)."
+                lock_verify = {
+                    "attendanceDate": lc_date,
+                    "isAll": is_all,
+                    "branchCodes": lc_branches,
+                    "branchLabel": "CN1–CN4" if is_all else lc_branches[0],
+                    "mode": lv_mode,
+                    "items": items,
+                    "allApproved": all_approved,
+                    "totalPunches": total_punches,
+                    "totalApprovedDecisions": total_approved_dec,
+                    "syncQueuedMsg": sync_queued_msg,
+                }
+            except (ValueError, DBAPIError):
+                lock_verify = None
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2354,6 +2407,7 @@ def create_app() -> FastAPI:
                 "active_group": safe_group,
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
+                "lock_verify": lock_verify,
                 "matrix": matrix_data,
                 "today_vn": today_vn,
                 "locked_payroll_months": locked_payroll_months,
@@ -2887,34 +2941,82 @@ def create_app() -> FastAPI:
         grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
         week = form.get("week", "").strip()
         lock = form.get("lock", "1") == "1"
-        try:
-            res = toggle_schedule_day_lock(
-                get_write_engine(),
-                branch_code=bc,
-                attendance_date=adate,
-                lock=lock,
-                actor_email=user.email,
-                actor_role=user.role_code,
+        confirmed = form.get("confirmed", "0") == "1"
+        reason = form.get("reason", "").strip()
+        lock_mode_req = form.get("lock_mode", "NORMAL").strip().upper()
+        if not confirmed:
+            params_check = {
+                "group": grp,
+                "branch": bc,
+                "lock_check": adate.isoformat(),
+                "lock_branch": bc,
+                "lock_mode": "LOCK" if lock else "UNLOCK",
+            }
+            if week:
+                params_check["week"] = week
+            return RedirectResponse(
+                url=f"/lich?{urlencode(params_check)}",
+                status_code=status.HTTP_303_SEE_OTHER,
             )
-            if res["isLocked"]:
+        try:
+            checks = check_schedule_day_lock_status(get_engine(), branch_codes=[bc], attendance_date=adate)
+            chk = checks[0] if checks else {}
+            if lock:
+                if not chk.get("allGroupsApproved"):
+                    raise ValueError("Lịch chưa được Operations duyệt (APPROVED) — chưa thể khóa ngày.")
+                mita_cnt = int(chk.get("mitaPunchCount") or 0)
+                act_code = "LOCK_ZERO_MITA" if mita_cnt == 0 else "LOCK"
+                if act_code == "LOCK_ZERO_MITA" and not reason:
+                    raise ValueError("Ngày chưa có dữ liệu MITA — vui lòng nhập lý do xác nhận ngày nghỉ.")
+                toggle_schedule_day_lock(
+                    get_write_engine(),
+                    branch_code=bc,
+                    attendance_date=adate,
+                    lock=True,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                record_schedule_day_lock_audit(
+                    get_write_engine(),
+                    branch_code=bc,
+                    attendance_date=adate,
+                    action_code=act_code,
+                    reason=reason or ("Đã xác nhận đủ điều kiện khóa" if lock_mode_req == "NORMAL" else ""),
+                    mita_count=mita_cnt,
+                    approved_count=int(chk.get("approvedDecisionCount") or 0),
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
                 msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} ({bc}). Dữ liệu đã chuyển sang Sơ duyệt."
-                try:
-                    gate = fetch_target_week_approval_gate(get_engine())
-                    if gate.get("allApproved"):
-                        req = request_mita_sync(
-                            get_write_engine(),
-                            actor_email=user.email,
-                            actor_role=user.role_code,
-                            reason="DAY_LOCK_AUTO",
-                            scope_start=adate,
-                            scope_end=adate,
-                        )
-                        msg += f" ↻ Đã tự động kích hoạt Update from MITA (#{req['requestId']})."
-                except DBAPIError:
-                    pass
+                if mita_cnt == 0:
+                    msg += " (Ghi nhận xác nhận không có chấm công MITA)."
             else:
+                if chk.get("isPayrollLocked"):
+                    raise ValueError("Kỳ lương tháng đã chốt khóa (LOCKED) — không thể mở khóa ngày.")
+                app_cnt = int(chk.get("approvedDecisionCount") or 0)
+                if app_cnt > 0 and not reason:
+                    raise ValueError(f"Đang có {app_cnt} dòng đã duyệt ở Sơ bộ — vui lòng nhập lý do mở khóa.")
+                toggle_schedule_day_lock(
+                    get_write_engine(),
+                    branch_code=bc,
+                    attendance_date=adate,
+                    lock=False,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                record_schedule_day_lock_audit(
+                    get_write_engine(),
+                    branch_code=bc,
+                    attendance_date=adate,
+                    action_code="UNLOCK",
+                    reason=reason,
+                    mita_count=int(chk.get("mitaPunchCount") or 0),
+                    approved_count=app_cnt,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
                 msg = ""
-        except DBAPIError as exc:
+        except (DBAPIError, ValueError) as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
         params = {"group": grp, "branch": bc}
@@ -2947,34 +3049,80 @@ def create_app() -> FastAPI:
         week = form.get("week", "").strip()
         lock = form.get("lock", "1") == "1"
         raw_branches = [b.strip().upper() for b in form.get("branch_codes", "CN1,CN2,CN3,CN4").split(",") if b.strip()]
-        try:
-            res = toggle_schedule_day_lock_all(
-                get_write_engine(),
-                branch_codes=raw_branches or ["CN1", "CN2", "CN3", "CN4"],
-                attendance_date=adate,
-                lock=lock,
-                actor_email=user.email,
-                actor_role=user.role_code,
+        b_list = raw_branches or ["CN1", "CN2", "CN3", "CN4"]
+        confirmed = form.get("confirmed", "0") == "1"
+        reason = form.get("reason", "").strip()
+        if not confirmed:
+            params_check = {
+                "group": grp,
+                "lock_check": adate.isoformat(),
+                "lock_branch": "ALL",
+                "lock_mode": "LOCK" if lock else "UNLOCK",
+            }
+            if week:
+                params_check["week"] = week
+            return RedirectResponse(
+                url=f"/lich?{urlencode(params_check)}",
+                status_code=status.HTTP_303_SEE_OTHER,
             )
+        try:
+            checks = check_schedule_day_lock_status(get_engine(), branch_codes=b_list, attendance_date=adate)
             if lock:
+                if not all(c.get("allGroupsApproved") for c in checks):
+                    raise ValueError("Chưa duyệt đủ cả Kho Hàng & Bán Hàng cho CN1–CN4 — chưa thể khóa ngày.")
+                total_mita = sum(int(c.get("mitaPunchCount") or 0) for c in checks)
+                act_code = "LOCK_ZERO_MITA" if total_mita == 0 else "LOCK"
+                if act_code == "LOCK_ZERO_MITA" and not reason:
+                    raise ValueError("Ngày chưa có dữ liệu MITA — vui lòng nhập lý do xác nhận ngày nghỉ.")
+                res = toggle_schedule_day_lock_all(
+                    get_write_engine(),
+                    branch_codes=b_list,
+                    attendance_date=adate,
+                    lock=True,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                for c in checks:
+                    record_schedule_day_lock_audit(
+                        get_write_engine(),
+                        branch_code=str(c["branchCode"]),
+                        attendance_date=adate,
+                        action_code=act_code,
+                        reason=reason or "Đã xác nhận đủ điều kiện khóa",
+                        mita_count=int(c.get("mitaPunchCount") or 0),
+                        approved_count=int(c.get("approvedDecisionCount") or 0),
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
                 msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} cho {len(res)} chi nhánh. Dữ liệu đã chuyển sang Sơ duyệt."
-                try:
-                    gate = fetch_target_week_approval_gate(get_engine())
-                    if gate.get("allApproved"):
-                        req = request_mita_sync(
-                            get_write_engine(),
-                            actor_email=user.email,
-                            actor_role=user.role_code,
-                            reason="DAY_LOCK_AUTO",
-                            scope_start=adate,
-                            scope_end=adate,
-                        )
-                        msg += f" ↻ Đã tự động kích hoạt Update from MITA (#{req['requestId']})."
-                except DBAPIError:
-                    pass
             else:
+                if any(c.get("isPayrollLocked") for c in checks):
+                    raise ValueError("Kỳ lương tháng đã chốt khóa (LOCKED) — không thể mở khóa ngày.")
+                total_app = sum(int(c.get("approvedDecisionCount") or 0) for c in checks)
+                if total_app > 0 and not reason:
+                    raise ValueError(f"Đang có {total_app} dòng đã duyệt ở Sơ bộ — vui lòng nhập lý do mở khóa.")
+                toggle_schedule_day_lock_all(
+                    get_write_engine(),
+                    branch_codes=b_list,
+                    attendance_date=adate,
+                    lock=False,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                for c in checks:
+                    record_schedule_day_lock_audit(
+                        get_write_engine(),
+                        branch_code=str(c["branchCode"]),
+                        attendance_date=adate,
+                        action_code="UNLOCK",
+                        reason=reason,
+                        mita_count=int(c.get("mitaPunchCount") or 0),
+                        approved_count=int(c.get("approvedDecisionCount") or 0),
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
                 msg = ""
-        except DBAPIError as exc:
+        except (DBAPIError, ValueError) as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể cập nhật khóa ngày: {orig_msg}"
         params = {"group": grp}

@@ -4843,3 +4843,27 @@ td.lich-cell.lich-cell-warn {
   background: #a16207 !important;
   color: #fefce8 !important;
 }
+
+/* Pre-lock / unlock verification card */
+.lich-verify-card {
+  padding: 0 !important;
+  margin-bottom: 10px !important;
+  overflow: hidden;
+}
+.lich-verify-card .banner {
+  margin: 0 !important;
+  border-radius: 8px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lich-verify-head p {
+  margin: 4px 0 0 0 !important;
+  font-size: 13px;
+}
+.lich-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

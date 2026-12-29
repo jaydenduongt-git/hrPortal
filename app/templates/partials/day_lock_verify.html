@@ -1,0 +1,97 @@
+{% if lock_verify %}
+  {% set lv = lock_verify %}
+  {% set lv_action = '/api/lich/day-lock-all' if lv.isAll else '/api/lich/day-lock' %}
+  {% set lv_date_str = lv.attendanceDate.strftime('%d/%m/%Y') %}
+  <section class="card lich-verify-card" aria-label="Xác minh trước khi khóa hoặc mở khóa ngày">
+    <div class="banner {% if lv.mode == 'UNLOCK' and lv.totalApprovedDecisions > 0 %}banner-warn{% elif lv.mode == 'LOCK' and lv.allApproved and lv.totalPunches > 0 %}banner-info{% else %}banner-warn{% endif %}">
+      <div class="lich-verify-head">
+        {% if lv.mode == 'UNLOCK' %}
+          <strong>🔓 Xác nhận mở khóa ngày {{ lv_date_str }} ({{ lv.branchLabel }})</strong>
+          {% if lv.totalApprovedDecisions > 0 %}
+            <p>⚠ Đang có <strong>{{ lv.totalApprovedDecisions }}</strong> dòng đã được duyệt ở Sơ bộ. Quyết định cũ sẽ <strong>không bị xóa</strong>; sau khi sửa &amp; khóa lại, các dòng bị đổi ca sẽ chuyển về <code>PENDING</code> để duyệt lại.</p>
+          {% else %}
+            <p>Ngày này hiện chưa có dòng nào được duyệt ở Sơ bộ. Mở khóa sẽ tạm rút khỏi màn hình Sơ duyệt để HR chỉnh sửa.</p>
+          {% endif %}
+        {% elif not lv.allApproved %}
+          <strong>⚠ Chưa đủ điều kiện khóa ngày {{ lv_date_str }} ({{ lv.branchLabel }})</strong>
+          <p>Lịch của chi nhánh/nhóm chưa được Operations duyệt (<code>APPROVED</code>):
+            {% for it in lv['items'] if not it.allGroupsApproved %}
+              <span><strong>{{ it.branchCode }}</strong> (Kho: {{ it.khoApprovalStatus }} · Bán: {{ it.banApprovalStatus }})</span>{% if not loop.last %}, {% endif %}
+            {% endfor %}.
+          </p>
+        {% elif lv.totalPunches > 0 %}
+          <strong>✓ Đủ điều kiện khóa ngày {{ lv_date_str }} ({{ lv.branchLabel }})</strong>
+          <p>✓ Đã duyệt lịch Operations · ✓ Có <strong>{{ lv.totalPunches }}</strong> lần chấm công MITA
+            ({% for it in lv['items'] %}{{ it.branchCode }}: {{ it.mitaPunchCount }}{% if not loop.last %}, {% endif %}{% endfor %}).
+            {% if lv.syncQueuedMsg %} · {{ lv.syncQueuedMsg }}{% endif %}
+          </p>
+        {% else %}
+          <strong>⚠ Chưa có dữ liệu chấm công MITA ngày {{ lv_date_str }} ({{ lv.branchLabel }})</strong>
+          <p>Lịch đã được Operations duyệt, nhưng PostgreSQL hiện có <strong>0 lần chấm công MITA</strong> cho ngày này.
+            {% if lv.syncQueuedMsg %} {{ lv.syncQueuedMsg }}{% endif %}
+            Hãy kiểm tra máy chấm công chi nhánh hoặc chọn hành động xác minh bên dưới trước khi khóa.
+          </p>
+        {% endif %}
+      </div>
+
+      <div class="lich-verify-actions">
+        {% if lv.mode == 'UNLOCK' %}
+          <form method="post" action="{{ lv_action }}" class="lich-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="confirmed" value="1">
+            <input type="hidden" name="lock" value="0">
+            <input type="hidden" name="group" value="{{ grp }}">
+            <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+            <input type="hidden" name="attendance_date" value="{{ lv.attendanceDate.isoformat() }}">
+            {% if lv.isAll %}
+              <input type="hidden" name="branch_codes" value="{{ lv.branchCodes | join(',') }}">
+            {% else %}
+              <input type="hidden" name="branch_code" value="{{ lv.branchCodes[0] }}">
+            {% endif %}
+            <input type="text" name="reason" class="lich-reject-input" placeholder="Lý do mở khóa..." {% if lv.totalApprovedDecisions > 0 %}required{% endif %}>
+            <button type="submit" class="btn btn-primary lich-ctl-btn">🔓 Xác nhận mở khóa</button>
+          </form>
+        {% elif not lv.allApproved %}
+          <a href="/lich?group=KHO_HANG&amp;branch={{ lv.branchCodes[0] }}&amp;week={{ matrix.activeWeek }}" class="btn btn-primary lich-ctl-btn">→ Mở lịch để duyệt</a>
+        {% elif lv.totalPunches > 0 %}
+          <form method="post" action="{{ lv_action }}" class="lich-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="confirmed" value="1">
+            <input type="hidden" name="lock" value="1">
+            <input type="hidden" name="lock_mode" value="NORMAL">
+            <input type="hidden" name="group" value="{{ grp }}">
+            <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+            <input type="hidden" name="attendance_date" value="{{ lv.attendanceDate.isoformat() }}">
+            {% if lv.isAll %}
+              <input type="hidden" name="branch_codes" value="{{ lv.branchCodes | join(',') }}">
+            {% else %}
+              <input type="hidden" name="branch_code" value="{{ lv.branchCodes[0] }}">
+            {% endif %}
+            <button type="submit" class="btn btn-primary lich-ctl-btn">🔒 Xác nhận khóa ngày &amp; Mở Sơ duyệt</button>
+          </form>
+        {% else %}
+          <a href="/lich?group={{ grp }}{% if not is_unified %}&amp;branch={{ matrix.activeBranch }}{% endif %}&amp;week={{ matrix.activeWeek }}&amp;lock_check={{ lv.attendanceDate.isoformat() }}&amp;lock_branch={{ 'ALL' if lv.isAll else lv.branchCodes[0] }}&amp;lock_mode=LOCK&amp;retry_sync=1"
+             class="btn lich-ctl-btn">↻ Thử kéo lại từ MITA</a>
+          <a href="/sync" class="btn lich-ctl-btn">→ Xem trạng thái /sync</a>
+          <form method="post" action="{{ lv_action }}" class="lich-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="confirmed" value="1">
+            <input type="hidden" name="lock" value="1">
+            <input type="hidden" name="lock_mode" value="LOCK_ZERO_MITA">
+            <input type="hidden" name="group" value="{{ grp }}">
+            <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+            <input type="hidden" name="attendance_date" value="{{ lv.attendanceDate.isoformat() }}">
+            {% if lv.isAll %}
+              <input type="hidden" name="branch_codes" value="{{ lv.branchCodes | join(',') }}">
+            {% else %}
+              <input type="hidden" name="branch_code" value="{{ lv.branchCodes[0] }}">
+            {% endif %}
+            <input type="text" name="reason" class="lich-reject-input" placeholder="Lý do (VD: Ngày nghỉ lễ)..." required>
+            <button type="submit" class="btn lich-ctl-btn">✓ Xác nhận ngày nghỉ → Vẫn khóa</button>
+          </form>
+        {% endif %}
+        <a href="/lich?group={{ grp }}{% if not is_unified %}&amp;branch={{ matrix.activeBranch }}{% endif %}&amp;week={{ matrix.activeWeek }}" class="btn lich-ctl-btn">Hủy</a>
+      </div>
+    </div>
+  </section>
+{% endif %}

@@ -249,8 +249,14 @@
 </section>
 
 {% if msg and 'Đã mở khóa' not in msg %}
-  <div class="banner banner-info lich-banner">{{ msg }}</div>
+  <div class="banner banner-info lich-banner">
+    {{ msg }}
+    {% if 'Sơ duyệt' in msg %}
+      <a href="/duyet-cong/so-bo" class="btn btn-primary lich-ctl-btn">→ Mở Sơ duyệt</a>
+    {% endif %}
+  </div>
 {% endif %}
+{% include "partials/day_lock_verify.html" %}
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
 
 <section class="card lich-matrix-card">

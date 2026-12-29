@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0f766e">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-  <link rel="stylesheet" href="/static/portal.css?v=50">
+  <link rel="stylesheet" href="/static/portal.css?v=51">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/filters.js" defer></script>
   <script src="/static/nav.js" defer></script>
@@ -31,14 +31,7 @@
         <span class="brand-sub">HR &amp; Chấm Công</span>
       </span>
     </a>
-    <div class="topbar-right">
-      <a href="/sync"
-         class="sync-badge sync-badge-loading"
-         hx-get="/partials/sync-badge"
-         hx-trigger="load, every 30s"
-         hx-swap="outerHTML"
-         title="Trạng thái đồng bộ MITACOSQL (chỉ đọc)">● Đang kiểm tra…</a>
-    </div>
+    <div class="topbar-right"></div>
   </header>
   <nav class="nav" aria-label="Điều hướng chính">
     {% if user.role_code == 'EMPLOYEE' %}
