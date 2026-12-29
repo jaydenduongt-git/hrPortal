@@ -9,15 +9,40 @@
   <input type="hidden" name="branch_code" value="{{ branch_code }}">
   <input type="hidden" name="employee_code" value="{{ emp.employeeCode }}">
   <input type="hidden" name="cell_suffix" value="{{ cell_suffix }}">
+  <input type="hidden" name="allow_early" value="{{ '1' if allow_early else '0' }}">
+  <input type="hidden" name="allow_late" value="{{ '1' if allow_late else '0' }}">
+  <input type="hidden" name="extra_shift_flag" value="{{ '1' if extra_shift_flag else '0' }}">
+  <input type="hidden" name="sched_note" value="{{ sched_note or '' }}">
   <input type="hidden" name="confirm_token" value="{{ confirm_token }}">
 
-  <div class="lich-confirm-title">Xác nhận thêm nhân viên</div>
+  <div class="lich-ed-head">
+    <div class="lich-ed-title">
+      <strong>Xác nhận thêm nhân viên</strong>
+      <span class="lich-ed-meta">{{ shift_code }} · {{ attendance_date[8:10] ~ '/' ~ attendance_date[5:7] if attendance_date and attendance_date|length >= 10 else attendance_date }}{% if branch_code %} · {{ branch_code }}{% endif %}</span>
+    </div>
+    <button type="button"
+            class="lich-ed-close"
+            hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ branch_code | urlencode }}"
+            hx-target="closest form"
+            hx-swap="outerHTML"
+            title="Đóng">✕</button>
+  </div>
   <div class="lich-confirm-detail">
     <div><strong>{{ emp.aliasRaw }}</strong>{% if emp.isPreferredDisplay %} <span class="lich-picker-star">★</span>{% endif %}{% if cell_suffix %} <span class="lich-chip-suffix">{{ cell_suffix }}</span>{% endif %}</div>
     <div class="lich-picker-meta">{{ emp.displayName }}</div>
     <div class="lich-picker-meta"><code>{{ emp.employeeCode }}</code> · CN gốc: <strong>{{ emp.branchCode }}</strong></div>
     <div class="lich-picker-meta">Ca: <code>{{ shift_code }}</code>{% if shift_time %} ({{ shift_time }}){% endif %}</div>
     <div class="lich-picker-meta">Ngày: <strong>{{ attendance_date }}</strong> · CN lịch: <strong>{{ branch_code }}</strong></div>
+    {% if allow_early or allow_late or extra_shift_flag %}
+      <div class="lich-picker-meta">Quyền ca:
+        {% if allow_early %}<span class="lich-flag-dot is-early">S</span> Sớm {% endif %}
+        {% if allow_late %}<span class="lich-flag-dot is-late">T</span> Trễ {% endif %}
+        {% if extra_shift_flag %}<span class="lich-flag-dot is-ps">PS</span> Phát sinh{% endif %}
+      </div>
+    {% endif %}
+    {% if sched_note %}
+      <div class="lich-picker-meta">Ghi chú: <strong>{{ sched_note }}</strong></div>
+    {% endif %}
   </div>
 
   {% if diagnostics %}
@@ -45,11 +70,11 @@
   {% endif %}
 
   <div class="lich-editor-actions">
-    <button type="submit" class="lich-save" {% if not writes_enabled or has_block %}disabled title="{% if has_block %}Đang bị chặn bởi lỗi BLOCK ở trên{% endif %}"{% endif %}>
+    <button type="submit" class="btn btn-primary lich-ed-save" {% if not writes_enabled or has_block %}disabled title="{% if has_block %}Đang bị chặn bởi lỗi BLOCK ở trên{% endif %}"{% endif %}>
       {% if has_block %}⛔ Bị chặn{% else %}✓ Xác nhận thêm{% endif %}
     </button>
     <button type="button"
-            class="lich-cancel"
+            class="lich-ed-cancel"
             hx-get="/partials/lich/cell/add?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ branch_code | urlencode }}"
             hx-target="closest form"
             hx-swap="outerHTML">← Quay lại</button>

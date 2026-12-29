@@ -12,6 +12,18 @@
   <input type="hidden" name="picker_id" value="{{ picker_id }}">
   <input type="hidden" name="field_name" value="{{ field_name }}">
   <input type="hidden" name="branch_code" value="{{ branch_code or '' }}">
+  <div class="lich-ed-head">
+    <div class="lich-ed-title">
+      <strong>Thêm nhân viên</strong>
+      <span class="lich-ed-meta">{{ shift_code }} · {{ attendance_date[8:10] ~ '/' ~ attendance_date[5:7] if attendance_date and attendance_date|length >= 10 else attendance_date }}{% if branch_code %} · {{ branch_code }}{% endif %}</span>
+    </div>
+    <button type="button"
+            class="lich-ed-close"
+            hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ (branch_code or '') | urlencode }}"
+            hx-target="closest form"
+            hx-swap="outerHTML"
+            title="Đóng">✕</button>
+  </div>
   <input type="search"
          name="q"
          class="lich-picker-search"
@@ -39,16 +51,31 @@
          class="lich-suffix-input"
          value="{{ cell_suffix or '' }}"
          maxlength="20"
-         placeholder="Ghi chú (vd: TC)"
-         aria-label="Ghi chú cuối tên (tối đa 20 ký tự)"
+         placeholder="Hậu tố tên (vd: TC)"
+         aria-label="Hậu tố cuối tên (tối đa 20 ký tự)"
+         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-flags-section">
+    <div class="lich-flags-label">Quyền ca &amp; Ngoại lệ (tự chuyển sang Sơ duyệt)</div>
+    <div class="lich-flags-row" aria-label="Quyền ca và ghi chú">
+      <label class="lich-flag-pill is-early" title="Cho phép vào sớm"><input type="checkbox" name="allow_early" value="1"{% if allow_early %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Sớm</span></label>
+      <label class="lich-flag-pill is-late" title="Cho phép ra trễ"><input type="checkbox" name="allow_late" value="1"{% if allow_late %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>Trễ</span></label>
+      <label class="lich-flag-pill is-ps" title="Ca phát sinh"><input type="checkbox" name="extra_shift_flag" value="1"{% if extra_shift_flag %} checked{% endif %}{% if not writes_enabled %} disabled{% endif %}><span>PS</span></label>
+    </div>
+  </div>
+  <input type="text"
+         name="sched_note"
+         class="lich-ed-note"
+         value="{{ sched_note or '' }}"
+         maxlength="200"
+         placeholder="Ghi chú ca (VD: Hỗ trợ xuất hàng sớm)..."
+         aria-label="Ghi chú ca làm việc"
          {% if not writes_enabled %}disabled{% endif %}>
   <div class="lich-editor-actions">
-    <button type="submit" class="lich-save" {% if not writes_enabled %}disabled{% endif %}>Xem lại →</button>
+    <button type="submit" class="btn btn-primary lich-ed-save" {% if not writes_enabled %}disabled{% endif %}>Xem lại →</button>
     <button type="button"
-            class="lich-cancel"
+            class="lich-ed-cancel"
             hx-get="/partials/lich/cell/add-btn?version_id={{ version_id }}&amp;shift_code={{ shift_code | urlencode }}&amp;attendance_date={{ attendance_date }}&amp;branch_code={{ (branch_code or '') | urlencode }}"
             hx-target="closest form"
-            hx-swap="outerHTML"
-            title="Hủy">✕</button>
+            hx-swap="outerHTML">Hủy</button>
   </div>
 </form>

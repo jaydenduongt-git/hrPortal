@@ -2599,6 +2599,10 @@ def create_app() -> FastAPI:
         bc = form.get("branch_code", "").strip().upper()
         emp_code = form.get("employee_code", "").strip().upper()
         suffix = form.get("cell_suffix", "").strip()
+        allow_early = form.get("allow_early", "") == "1"
+        allow_late = form.get("allow_late", "") == "1"
+        extra_shift_flag = form.get("extra_shift_flag", "") == "1"
+        sched_note = form.get("sched_note", "").strip()
         sc_url = quote(sc, safe="")
         ad_url = quote(adate.isoformat(), safe="")
         bc_url = quote(bc, safe="")
@@ -2661,6 +2665,10 @@ def create_app() -> FastAPI:
                 "branch_code": bc,
                 "emp": emp,
                 "cell_suffix": suffix,
+                "allow_early": allow_early,
+                "allow_late": allow_late,
+                "extra_shift_flag": extra_shift_flag,
+                "sched_note": sched_note,
                 "is_cross_branch": is_cross_branch,
                 "diagnostics": diagnostics,
                 "has_block": has_block,
@@ -2694,6 +2702,10 @@ def create_app() -> FastAPI:
         bc = form.get("branch_code", "").strip().upper()
         emp_code = form.get("employee_code", "").strip().upper()
         suffix = form.get("cell_suffix", "").strip()
+        allow_early = form.get("allow_early", "") == "1"
+        allow_late = form.get("allow_late", "") == "1"
+        extra_shift_flag = form.get("extra_shift_flag", "") == "1"
+        sched_note = form.get("sched_note", "").strip()
         confirm_token = form.get("confirm_token", "").strip()
         sc_esc = html.escape(sc)
         sc_url = quote(sc, safe="")
@@ -2743,6 +2755,20 @@ def create_app() -> FastAPI:
                     f'Không thể thêm ca: {safe_msg}</div>'
                 )
             )
+        if allow_early or allow_late or extra_shift_flag or sched_note:
+            try:
+                update_schedule_cell_flags(
+                    get_write_engine(),
+                    assignment_id=int(res["assignmentId"]),
+                    allow_early=allow_early,
+                    allow_late=allow_late,
+                    extra_shift_flag=extra_shift_flag,
+                    note=sched_note,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+            except DBAPIError:
+                pass
         new_cell = fetch_schedule_cell(engine, int(res["assignmentId"]))
         warn_cnt = int(res.get("restWarnings") or 0)
         nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
