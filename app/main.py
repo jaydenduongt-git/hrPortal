@@ -2617,7 +2617,16 @@ def create_app() -> FastAPI:
             cell_suffix=cell_suffix.strip(),
         )
         blocks = [d for d in diagnostics if d["level"] == "BLOCK"]
-        warns = [d for d in diagnostics if d["level"] == "WARN"]
+        warn_priority = {
+            "SHIFT_OVERLAP": 0,
+            "REST_GAP_LT_12H": 1,
+            "DOUBLE_SHIFT_SAME_DAY": 2,
+            "VERSION_PUBLISHED_HR_EDIT": 3,
+        }
+        warns = sorted(
+            (d for d in diagnostics if d["level"] == "WARN"),
+            key=lambda d: warn_priority.get(str(d["code"]), 5),
+        )
         if blocks:
             level = "BLOCK"
             summary = " · ".join(str(d["title"]) for d in blocks[:2])
