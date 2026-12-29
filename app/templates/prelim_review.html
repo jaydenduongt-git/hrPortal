@@ -184,6 +184,36 @@
       {% endif %}
     </div>
   </div>
+  <div class="pr-readiness-bar" aria-label="Tiến độ sẵn sàng chốt lương">
+    <div class="pr-readiness-info">
+      <strong>Sẵn sàng chốt lương: {{ review.counts.readiness_pct }}%</strong>
+      <span class="muted">
+        Đạt chuẩn: <strong>{{ review.counts.brd_good }}</strong> ·
+        Đã duyệt: <strong>{{ review.counts.approved }}</strong> ·
+        Cần xử lý: <strong>{{ review.counts.attention }}</strong>
+      </span>
+    </div>
+    <progress class="pr-readiness-prog" max="100" value="{{ review.counts.readiness_pct }}"></progress>
+    {% if review.counts.attention == 0 %}
+      <a href="/chot-cong" class="btn btn-primary pr-btn-xs">→ Chốt tháng Final</a>
+    {% endif %}
+  </div>
+
+  {% if review.tab == 'attention' %}
+    {% set exc_qs = '&exc=' ~ review.exc if review.exc else '' %}
+    <nav class="pr-triage-bar" aria-label="Lọc nhanh theo loại ngoại lệ">
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+         class="pr-triage-pill{% if not review.exc %} is-active{% endif %}">Tất cả lỗi ({{ review.counts.attention }})</a>
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=missing&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+         class="pr-triage-pill{% if review.exc == 'missing' %} is-active{% endif %}">Thiếu chấm ({{ review.counts.exc_missing }})</a>
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=excess&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+         class="pr-triage-pill{% if review.exc == 'excess' %} is-active{% endif %}">Dư chấm ({{ review.counts.exc_excess }})</a>
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=unscheduled&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+         class="pr-triage-pill{% if review.exc == 'unscheduled' %} is-active{% endif %}">Chưa có lịch ({{ review.counts.exc_unscheduled }})</a>
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=extra&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+         class="pr-triage-pill{% if review.exc == 'extra' %} is-active{% endif %}">Ca phát sinh ({{ review.counts.exc_extra }})</a>
+    </nav>
+  {% endif %}
 </section>
 
 <section class="card pr-table-card">
@@ -346,6 +376,75 @@
                     <input type="hidden" name="return_to" value="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}{{ cols_qs }}">
                     <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
                   </form>
+                {% endif %}
+                {% if r.needsAttention and r.decisionStatus != 'APPROVED' %}
+                  <div class="pr-quick-row">
+                    {% if r.punchStatusFlag in ('Missing Punch', 'Missing All Punches') %}
+                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                        <input type="hidden" name="quick_code" value="LEAVE_PAID">
+                        <input type="hidden" name="tab" value="{{ review.tab }}">
+                        <input type="hidden" name="group" value="{{ review.group }}">
+                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                        <button type="submit" class="pr-quick-chip" title="Ghi nhận nghỉ phép có lương &amp; duyệt ngay">Nghỉ phép</button>
+                      </form>
+                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                        <input type="hidden" name="quick_code" value="LEAVE_UNPAID">
+                        <input type="hidden" name="tab" value="{{ review.tab }}">
+                        <input type="hidden" name="group" value="{{ review.group }}">
+                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                        <button type="submit" class="pr-quick-chip is-warn" title="Ghi nhận vắng không phép &amp; duyệt ngay">Không phép</button>
+                      </form>
+                    {% elif r.punchStatusFlag == 'Excess Punches' %}
+                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                        <input type="hidden" name="quick_code" value="DISMISS_EXCESS">
+                        <input type="hidden" name="tab" value="{{ review.tab }}">
+                        <input type="hidden" name="group" value="{{ review.group }}">
+                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                        <button type="submit" class="pr-quick-chip" title="Xác nhận quẹt đúp / dư chấm công hợp lệ &amp; duyệt ngay">⚡ Bỏ qua dư</button>
+                      </form>
+                    {% elif r.punchStatusFlag == 'No Name on Calendar' %}
+                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                        <input type="hidden" name="quick_code" value="CONFIRM_UNSCHED">
+                        <input type="hidden" name="tab" value="{{ review.tab }}">
+                        <input type="hidden" name="group" value="{{ review.group }}">
+                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                        <button type="submit" class="pr-quick-chip" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">+ Duyệt ca PS</button>
+                      </form>
+                    {% elif r.extraShiftFlag %}
+                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
+                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
+                        <input type="hidden" name="quick_code" value="CONFIRM_EXTRA">
+                        <input type="hidden" name="tab" value="{{ review.tab }}">
+                        <input type="hidden" name="group" value="{{ review.group }}">
+                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                        <button type="submit" class="pr-quick-chip" title="Xác nhận ca phát sinh hợp lệ &amp; duyệt ngay">✓ Duyệt ca PS</button>
+                      </form>
+                    {% endif %}
+                  </div>
                 {% endif %}
               </div>
             {% else %}

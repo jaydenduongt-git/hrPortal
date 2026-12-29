@@ -3291,6 +3291,7 @@ def create_app() -> FastAPI:
         request: Request,
         tab: str = Query(default="all"),
         group: str = Query(default="ALL"),
+        exc: str = Query(default=""),
         branch: str = Query(default=""),
         date_from: str = Query(default=""),
         date_to: str = Query(default=""),
@@ -3333,6 +3334,7 @@ def create_app() -> FastAPI:
             engine,
             tab=tab,
             group=group,
+            exc=exc,
             branch_code=branches,
             date_from=d0,
             date_to=d1,
@@ -3464,6 +3466,77 @@ def create_app() -> FastAPI:
             msg = f"Không thể lưu quyết định: {orig_msg}"
         return RedirectResponse(
             url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/duyet-cong/quick-resolve")
+    async def api_quick_resolve_prelim(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        emp_code = form.get("employee_code", "").strip().upper()
+        shift_code = form.get("shift_code", "").strip()
+        quick_code = form.get("quick_code", "").strip().upper()
+        tab = form.get("tab", "attention").strip()
+        grp = form.get("group", "ALL").strip().upper()
+        exc = form.get("exc", "").strip().lower()
+        cols_csv = form.get("cols", "").strip()
+        try:
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc_err:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày không hợp lệ.",
+            ) from exc_err
+
+        presets = {
+            "LEAVE_PAID": (False, False, False, "Nghỉ phép có lương (HR xác nhận)"),
+            "LEAVE_UNPAID": (False, False, False, "Vắng không phép (HR xác nhận)"),
+            "DISMISS_EXCESS": (False, False, False, "Xác nhận quẹt đúp / dư chấm công hợp lệ"),
+            "CONFIRM_EXTRA": (False, False, True, "Xác nhận ca phát sinh hợp lệ"),
+            "CONFIRM_UNSCHED": (False, False, True, "Xác nhận đi làm ngoài lịch hợp lệ"),
+        }
+        if quick_code not in presets:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Hành động xử lý nhanh không hợp lệ.",
+            )
+        allow_early, allow_late, extra_flag, note_text = presets[quick_code]
+        try:
+            saved = record_attendance_decision(
+                get_write_engine(),
+                employee_code=emp_code,
+                attendance_date=adate,
+                shift_code=shift_code,
+                allow_early=allow_early,
+                allow_late=allow_late,
+                extra_shift_flag=extra_flag,
+                note=note_text,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            approve_attendance_decision(
+                get_write_engine(),
+                decision_id=int(saved["decisionId"]),
+                action="APPROVE",
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã xử lý nhanh & duyệt {emp_code} ({adate.strftime('%d/%m')}): {note_text}."
+        except DBAPIError as exc_err:
+            orig_msg = str(getattr(exc_err, "orig", exc_err)).splitlines()[0]
+            msg = f"Không thể xử lý nhanh: {orig_msg}"
+        q_params: dict[str, str] = {"tab": tab, "group": grp, "msg": msg}
+        if exc:
+            q_params["exc"] = exc
+        if cols_csv:
+            q_params["cols"] = cols_csv
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode(q_params)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

@@ -3910,6 +3910,7 @@ def fetch_prelim_review(
     *,
     tab: str = "attention",
     group: str = "ALL",
+    exc: str = "",
     branch_code: str | list[str] = "",
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
@@ -3929,6 +3930,9 @@ def fetch_prelim_review(
     safe_group = group.strip().upper()
     if safe_group not in ("KHO_HANG", "BAN_HANG"):
         safe_group = "ALL"
+    safe_exc = exc.strip().lower()
+    if safe_exc not in ("missing", "excess", "unscheduled", "extra"):
+        safe_exc = ""
     branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
     bc = ",".join(branches)
     q_norm = query.strip()
@@ -3941,6 +3945,14 @@ def fetch_prelim_review(
     base_params: dict[str, Any] = {}
     if safe_tab == "attention":
         base_clauses.append('"needsAttention" = TRUE')
+        if safe_exc == "missing":
+            base_clauses.append('"punchStatusFlag" IN (\'Missing Punch\', \'Missing All Punches\')')
+        elif safe_exc == "excess":
+            base_clauses.append('"punchStatusFlag" = \'Excess Punches\'')
+        elif safe_exc == "unscheduled":
+            base_clauses.append('"punchStatusFlag" = \'No Name on Calendar\'')
+        elif safe_exc == "extra":
+            base_clauses.append('COALESCE("extraShiftFlag", FALSE) = TRUE')
     elif safe_tab == "good":
         base_clauses.append(
             '"punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
@@ -4021,13 +4033,18 @@ def fetch_prelim_review(
                     SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_good,
                     SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_attn,
                     SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_attn,
+                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" IN ('Missing Punch', 'Missing All Punches') AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_missing,
+                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'Excess Punches' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_excess,
+                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'No Name on Calendar' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_unscheduled,
+                    SUM(CASE WHEN "needsAttention" AND COALESCE("extraShiftFlag", FALSE) = TRUE AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_extra,
                     SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_total,
                     SUM(CASE WHEN "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_total,
                     SUM(CASE WHEN "decisionStatus" = 'PENDING' THEN 1 ELSE 0 END)::INTEGER AS pending,
                     SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
                 FROM hr."vwPrelimReview"
                 """
-            )
+            ),
+            {"sg_c": safe_group},
         ).mappings().one()
         opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS]
         if opt_keys:
@@ -4061,11 +4078,16 @@ def fetch_prelim_review(
                 params,
             ).mappings().all()
         ]
+    counts_dict = {k: int(v or 0) for k, v in counts.items()}
+    total_cnt = counts_dict.get("total", 0)
+    ready_cnt = counts_dict.get("brd_good", 0) + counts_dict.get("approved", 0)
+    counts_dict["readiness_pct"] = int(round((ready_cnt / total_cnt) * 100)) if total_cnt > 0 else 100
     return {
         "rows": rows,
-        "counts": {k: int(v or 0) for k, v in counts.items()},
+        "counts": counts_dict,
         "tab": safe_tab,
         "group": safe_group,
+        "exc": safe_exc,
         "branch_code": bc,
         "date_from": date_from,
         "date_to": date_to,
