@@ -3821,8 +3821,8 @@ PRELIM_COLUMN_GROUPS: tuple[dict[str, str], ...] = (
 )
 
 PRELIM_COLUMNS: tuple[dict[str, Any], ...] = (
-    {"key": "employeeCode", "label": "Mã Nhân Viên", "default": False, "group": "emp"},
-    {"key": "displayName", "label": "Tên Nhân Viên", "default": False, "group": "emp"},
+    {"key": "employeeCode", "label": "Mã Nhân Viên", "default": True, "group": "emp"},
+    {"key": "displayName", "label": "Tên Nhân Viên", "default": True, "group": "emp"},
     {"key": "employeeNickName", "label": "Tên Thường Gọi", "default": True, "group": "emp"},
     {"key": "attendanceDate", "label": "Ngày Làm Việc", "default": True, "group": "shift"},
     {"key": "branchCode", "label": "Chi Nhánh Mặc Định", "default": True, "group": "emp"},
