@@ -4959,7 +4959,14 @@ td.lich-cell.lich-drop-over {
 }
 .lich-chip.lich-chip-undo-flash {
   animation: lichChipFlashUndo 1.8s ease-out;
+}
+.lich-chip.lich-chip-last-move {
+  box-shadow: 0 0 0 2px #10b981 !important;
+  border-color: #059669 !important;
+}
+.lich-chip.lich-chip-last-undo {
   box-shadow: 0 0 0 2px #0284c7 !important;
+  border-color: #0369a1 !important;
 }
 td.lich-cell.lich-drop-over {
   transition: background-color 120ms ease, box-shadow 120ms ease;

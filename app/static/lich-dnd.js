@@ -84,6 +84,34 @@
     }, 6000);
   }
 
+  function markLastStep(el, isUndo) {
+    var prev = document.querySelectorAll(".lich-chip-last-move, .lich-chip-last-undo");
+    for (var i = 0; i < prev.length; i++) {
+      prev[i].classList.remove("lich-chip-last-move", "lich-chip-last-undo");
+    }
+    if (!el) return;
+    el.classList.add(isUndo ? "lich-chip-last-undo" : "lich-chip-last-move");
+    try {
+      sessionStorage.setItem("pmk_lich_last_chip", JSON.stringify({ id: el.id, isUndo: !!isUndo }));
+    } catch (_e) {
+      /* ignore */
+    }
+  }
+
+  function restoreLastChipHighlight() {
+    try {
+      var raw = sessionStorage.getItem("pmk_lich_last_chip");
+      if (!raw) return;
+      var info = JSON.parse(raw);
+      if (info && info.id) {
+        var el = document.getElementById(info.id);
+        if (el) el.classList.add(info.isUndo ? "lich-chip-last-undo" : "lich-chip-last-move");
+      }
+    } catch (_e) {
+      /* ignore */
+    }
+  }
+
   function flashChip(el, cls) {
     if (!el) return;
     el.classList.remove("lich-chip-flash", "lich-chip-undo-flash");
@@ -91,7 +119,7 @@
     el.classList.add(cls);
     window.setTimeout(function () {
       if (el && el.classList) el.classList.remove(cls);
-    }, 2200);
+    }, 1800);
   }
 
   function recalcDailyTotals() {
@@ -160,6 +188,7 @@
       window.htmx.process(node);
     }
     recalcDailyTotals();
+    markLastStep(node, isUndo);
     flashChip(node, isUndo ? "lich-chip-undo-flash" : "lich-chip-flash");
     return node;
   }
@@ -360,6 +389,7 @@
 
   function boot() {
     syncUndoButton(loadUndoStack().length);
+    restoreLastChipHighlight();
     initDragDrop();
     initSpotlight();
   }
