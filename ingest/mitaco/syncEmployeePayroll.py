@@ -386,10 +386,24 @@ def sync_employees_and_payroll(
         pay_missing = 0
         pay_skipped_protected = 0
 
-        # Protect LOCKED attendance days & APPROVED review decisions from sync overwrites.
+        # Protect today/future, LOCKED/VERIFIED months, LOCKED attendance days & APPROVED decisions.
+        today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
         locked_dates: set[datetime.date] = set()
+        locked_months: set[datetime.date] = set()
         approved_keys: set[tuple[int, datetime.date, str]] = set()
         try:
+            locked_months = {
+                r[0]
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT "periodMonth"
+                        FROM hr."corePayrollPeriod"
+                        WHERE "periodStatus" IN ('LOCKED', 'VERIFIED')
+                        """
+                    )
+                ).fetchall()
+            }
             locked_dates = {
                 r[0]
                 for r in conn.execute(
@@ -488,7 +502,12 @@ def sync_employees_and_payroll(
             raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}|{int(a_early)}|{int(a_late)}|{int(x_shift)}"
             rhash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
             prev = existing_map.pop((eid, adate, scode), None)
-            if adate in locked_dates or (eid, adate, scode) in approved_keys:
+            if (
+                adate >= today_vn
+                or adate.replace(day=1) in locked_months
+                or adate in locked_dates
+                or (eid, adate, scode) in approved_keys
+            ):
                 pay_skipped_protected += 1
                 continue
             if prev is None:
@@ -542,10 +561,16 @@ def sync_employees_and_payroll(
                     },
                 )
                 pay_updated += 1
-        # Soft-close any row missing in source (never DELETE history, never touch LOCKED/APPROVED!)
+        # Soft-close any row missing in source (never DELETE history, never touch today/LOCKED/APPROVED!)
         for leftover in existing_map.values():
-            lkey = (int(leftover["employeeId"]), leftover["attendanceDate"], str(leftover["shiftCode"]))
-            if leftover["attendanceDate"] in locked_dates or lkey in approved_keys:
+            ldate = leftover["attendanceDate"]
+            lkey = (int(leftover["employeeId"]), ldate, str(leftover["shiftCode"]))
+            if (
+                ldate >= today_vn
+                or ldate.replace(day=1) in locked_months
+                or ldate in locked_dates
+                or lkey in approved_keys
+            ):
                 pay_skipped_protected += 1
                 continue
             conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": leftover["payrollFinalId"]})

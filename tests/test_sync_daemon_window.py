@@ -1,0 +1,62 @@
+"""Unit tests for yesterday-anchored weekly MITA sync window and lock filtering."""
+
+from __future__ import annotations
+
+import datetime
+import unittest
+
+from ingest.mitaco.syncDaemon import default_payroll_window, filter_open_payroll_dates
+
+
+class SyncDaemonWindowTests(unittest.TestCase):
+    def test_monday_pulls_previous_week_mon_to_sun(self) -> None:
+        # Monday 2026-12-28 -> yesterday is Sun 2026-12-27 -> [Mon 2026-12-21, Mon 2026-12-28)
+        start, end = default_payroll_window(datetime.date(2026, 12, 28))
+        self.assertEqual(start, datetime.date(2026, 12, 21))
+        self.assertEqual(end, datetime.date(2026, 12, 28))
+
+    def test_tuesday_pulls_current_week_monday_only(self) -> None:
+        # Tuesday 2026-12-29 -> yesterday is Mon 2026-12-28 -> [2026-12-28, 2026-12-29)
+        start, end = default_payroll_window(datetime.date(2026, 12, 29))
+        self.assertEqual(start, datetime.date(2026, 12, 28))
+        self.assertEqual(end, datetime.date(2026, 12, 29))
+
+    def test_sunday_pulls_current_week_mon_to_sat(self) -> None:
+        # Sunday 2027-01-03 -> yesterday is Sat 2027-01-02 -> [2026-12-28, 2027-01-03)
+        start, end = default_payroll_window(datetime.date(2027, 1, 3))
+        self.assertEqual(start, datetime.date(2026, 12, 28))
+        self.assertEqual(end, datetime.date(2027, 1, 3))
+
+    def test_filter_skips_today_locked_days_and_locked_months_cross_month(self) -> None:
+        today = datetime.date(2027, 1, 3)
+        candidates = [
+            datetime.date(2026, 12, 28),
+            datetime.date(2026, 12, 29),
+            datetime.date(2026, 12, 31),
+            datetime.date(2027, 1, 1),
+            datetime.date(2027, 1, 2),
+            datetime.date(2027, 1, 3),  # today -> MUST skip
+            datetime.date(2027, 1, 4),  # future -> MUST skip
+        ]
+        open_d, skipped_d = filter_open_payroll_dates(
+            candidates,
+            protected_months={datetime.date(2026, 12, 1)},  # Dec locked, Jan open
+            locked_dates={datetime.date(2027, 1, 1)},       # Jan 1 day-locked
+            today=today,
+        )
+        self.assertEqual(open_d, [datetime.date(2027, 1, 2)])
+        self.assertEqual(
+            skipped_d,
+            [
+                datetime.date(2026, 12, 28),
+                datetime.date(2026, 12, 29),
+                datetime.date(2026, 12, 31),
+                datetime.date(2027, 1, 1),
+                datetime.date(2027, 1, 3),
+                datetime.date(2027, 1, 4),
+            ],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

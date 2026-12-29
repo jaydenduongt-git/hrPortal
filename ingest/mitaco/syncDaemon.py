@@ -258,10 +258,18 @@ def _reconcile_and_save_days(
 
 
 def default_payroll_window(today: datetime.date | None = None) -> tuple[datetime.date, datetime.date]:
+    """Return exclusive [monday, today) covering the week of yesterday.
+
+    Examples (Asia/Ho_Chi_Minh):
+      - Monday  2026-12-28 -> yesterday is Sun 2026-12-27 -> [2026-12-21, 2026-12-28) (previous week)
+      - Tuesday 2026-12-29 -> yesterday is Mon 2026-12-28 -> [2026-12-28, 2026-12-29) (current week Mon only)
+      - Sun     2027-01-03 -> yesterday is Sat 2027-01-02 -> [2026-12-28, 2027-01-03) (Mon..Sat)
+    NEVER includes today.
+    """
     ref = today or datetime.datetime.now(VN_TZ).date()
-    start = ref.replace(day=1)
-    end = ref + datetime.timedelta(days=2)
-    return start, end
+    yesterday = ref - datetime.timedelta(days=1)
+    monday = yesterday - datetime.timedelta(days=yesterday.weekday())
+    return monday, ref
 
 
 def build_probe_queries() -> dict[str, str]:
@@ -413,16 +421,40 @@ def _record_heartbeat(pg_eng, *, pushed_count: int, status: str, agent_name: str
 def filter_open_payroll_dates(
     dates: list[datetime.date],
     protected_months: set[datetime.date],
+    locked_dates: set[datetime.date] | None = None,
+    today: datetime.date | None = None,
 ) -> tuple[list[datetime.date], list[datetime.date]]:
-    """Split candidate payroll dates into (open_dates, protected_dates) without mutating locked periods."""
+    """Split candidate dates into (open_dates, skipped_dates).
+
+    Excludes:
+      1. Today or any future date (>= today in Asia/Ho_Chi_Minh).
+      2. Dates in a LOCKED / VERIFIED payroll month.
+      3. Dates explicitly locked in hr."coreAttendanceDayLock".
+    """
+    ref = today or datetime.datetime.now(VN_TZ).date()
+    day_locks = locked_dates or set()
     open_d: list[datetime.date] = []
     prot_d: list[datetime.date] = []
     for d in sorted(set(dates)):
-        if d.replace(day=1) in protected_months:
+        if d >= ref or d.replace(day=1) in protected_months or d in day_locks:
             prot_d.append(d)
         else:
             open_d.append(d)
     return open_d, prot_d
+
+
+def _load_locked_attendance_dates(pg_eng) -> set[datetime.date]:
+    try:
+        with pg_eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT DISTINCT "attendanceDate" FROM hr."coreAttendanceDayLock" '
+                    'WHERE "isLocked" = TRUE AND "scheduleGroup" = \'ALL\''
+                )
+            ).fetchall()
+        return {r[0] for r in rows}
+    except Exception:
+        return set()
 
 
 def _load_protected_payroll_months(pg_eng) -> set[datetime.date]:
@@ -597,19 +629,22 @@ def run_sync_cycle(
                 pushed_total += int(res_p.get("insertedCount", 0))
 
             if punch_sync_start and punch_sync_end:
-                res_p = sync_punches(
-                    pg_url=pg_url,
-                    start_dt=datetime.datetime.combine(punch_sync_start, datetime.time.min, tzinfo=VN_TZ),
-                    end_dt=datetime.datetime.combine(punch_sync_end, datetime.time.min, tzinfo=VN_TZ),
-                    state_db=state_db,
-                    advance_watermark=False,
-                )
-                results["punchesByDay"] = res_p
-                pushed_total += int(res_p.get("insertedCount", 0))
-                d = punch_sync_start
-                while d < punch_sync_end:
-                    synced_day_keys.add(("dbo.CheckInOut", d))
-                    d += datetime.timedelta(days=1)
+                today_vn = datetime.datetime.now(VN_TZ).date()
+                punch_sync_end = min(punch_sync_end, today_vn)
+                if punch_sync_start < punch_sync_end:
+                    res_p = sync_punches(
+                        pg_url=pg_url,
+                        start_dt=datetime.datetime.combine(punch_sync_start, datetime.time.min, tzinfo=VN_TZ),
+                        end_dt=datetime.datetime.combine(punch_sync_end, datetime.time.min, tzinfo=VN_TZ),
+                        state_db=state_db,
+                        advance_watermark=False,
+                    )
+                    results["punchesByDay"] = res_p
+                    pushed_total += int(res_p.get("insertedCount", 0))
+                    d = punch_sync_start
+                    while d < punch_sync_end:
+                        synced_day_keys.add(("dbo.CheckInOut", d))
+                        d += datetime.timedelta(days=1)
 
             # 2. Shift templates (SCD2) — dbo.tbl_ShiftPunchRules retired in Slice 2A (PG owns expectedPunches)
             if "dbo.CaLamViecNew" in changed_set:
@@ -617,39 +652,44 @@ def run_sync_cycle(
                 res_s = sync_shifts_to_pg(pg_url, shifts)
                 results["shifts"] = res_s
 
-            # 3. Employees & payroll + approval rule flags (SCD2) — never write into LOCKED/VERIFIED months
+            # 3. Employees & payroll + approval rule flags (SCD2) — NEVER pull today, LOCKED days, or LOCKED/VERIFIED months
+            today_vn = datetime.datetime.now(VN_TZ).date()
             protected_months = _load_protected_payroll_months(pg_eng)
+            locked_days = _load_locked_attendance_dates(pg_eng)
             open_gap_payroll, skipped_protected_dates = filter_open_payroll_dates(
-                gap_payroll_dates, protected_months
+                gap_payroll_dates, protected_months, locked_dates=locked_days, today=today_vn
             )
             if skipped_protected_dates:
                 logger.warning(
-                    "Skipping %d payroll gap day(s) in LOCKED/VERIFIED period(s): %s",
+                    "Skipping %d payroll gap day(s) (>= today, LOCKED day, or LOCKED/VERIFIED month): %s",
                     len(skipped_protected_dates),
                     [d.isoformat() for d in skipped_protected_dates[:5]],
                 )
                 results["skippedProtectedDates"] = [d.isoformat() for d in skipped_protected_dates]
 
             pay_sync_start = p_start
-            pay_sync_end = p_end
+            pay_sync_end = min(p_end, today_vn)
             need_payroll_sync = bool(
                 open_gap_payroll
                 or has_explicit_scope
                 or (changed_set & {"dbo.NHANVIEN", "dbo.tbl_AttendancePayrollFinal", "dbo.tbl_attendanceSchedDailyApproved"})
             )
             if req_scope_start and req_scope_end:
-                pay_sync_start, pay_sync_end = req_scope_start, req_scope_end + datetime.timedelta(days=1)
+                pay_sync_start = req_scope_start
+                pay_sync_end = min(req_scope_end + datetime.timedelta(days=1), today_vn)
             elif open_gap_payroll:
                 pay_sync_start = min(pay_sync_start, open_gap_payroll[0])
-                pay_sync_end = max(pay_sync_end, open_gap_payroll[-1] + datetime.timedelta(days=1))
+                pay_sync_end = min(max(pay_sync_end, open_gap_payroll[-1] + datetime.timedelta(days=1)), today_vn)
 
-            # Clamp out any LOCKED/VERIFIED month edges inside [pay_sync_start, pay_sync_end)
+            # Filter out today/future, LOCKED days, and LOCKED/VERIFIED months inside [pay_sync_start, pay_sync_end)
             candidate_pay_days = []
             cd = pay_sync_start
             while cd < pay_sync_end:
                 candidate_pay_days.append(cd)
                 cd += datetime.timedelta(days=1)
-            safe_pay_days, clamped_protected = filter_open_payroll_dates(candidate_pay_days, protected_months)
+            safe_pay_days, clamped_protected = filter_open_payroll_dates(
+                candidate_pay_days, protected_months, locked_dates=locked_days, today=today_vn
+            )
             if clamped_protected and "skippedProtectedDates" not in results:
                 results["skippedProtectedDates"] = [d.isoformat() for d in clamped_protected]
 
