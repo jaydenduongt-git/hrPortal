@@ -8,11 +8,12 @@
 {% set visible_frozen = selected_columns | selectattr('key', 'in', frozen_keys) | map(attribute='key') | list %}
 {% set last_frozen_key = visible_frozen[-1] if visible_frozen else '__chk__' %}
 {% if locked_days %}
-  <div class="banner banner-warn lich-banner">
-    <strong>🔒 Ngày đang khóa (chặn sửa &amp; chặn Sync MITA ghi đè):</strong>
-    {% for ld in locked_days[:10] %}
+  <div class="banner banner-warn lich-banner pr-locked-banner">
+    <strong>🔒 Ngày đang khóa ({{ locked_days | length }}):</strong>
+    {% for ld in locked_days[:6] %}
       <span class="lich-status-pill is-lock">{{ ld.attendanceDate.strftime('%d/%m/%Y') }}</span>
     {% endfor %}
+    {% if locked_days | length > 6 %}<span class="muted">+{{ (locked_days | length) - 6 }} ngày khác</span>{% endif %}
   </div>
 {% endif %}
 
@@ -20,131 +21,152 @@
   <div class="banner banner-info lich-banner">{{ msg }}</div>
 {% endif %}
 
-<section class="card pr-toolbar">
-  {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
-    <form method="post" action="/api/duyet-cong/lock-day" class="pr-filter-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<section class="card pr-cmd-shell" aria-label="Điều khiển duyệt sơ bộ">
+  <div class="pr-cmd-row pr-cmd-top">
+    <div class="pr-cmd-left">
+      <nav class="lich-seg" aria-label="Chọn bộ phận">
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total }})</a>
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total }})</a>
+      </nav>
+      <span class="lich-sep" aria-hidden="true"></span>
+      <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
+        <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
+        <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+           class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
+      </nav>
+    </div>
+
+    <div class="pr-cmd-right">
+      <div class="pr-kpi-strip" aria-label="Tổng hợp nhanh">
+        <span class="lich-status-pill is-pub">Đạt: {{ review.counts.good }}</span>
+        <span class="lich-status-pill is-pending">Chờ: {{ review.counts.pending }}</span>
+        <span class="lich-status-pill is-lock">Đã duyệt: {{ review.counts.approved }}</span>
+      </div>
+      <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Đã duyệt ({{ review.counts.approved }})</a>
+    </div>
+  </div>
+
+  <div class="pr-cmd-row pr-cmd-bottom">
+    <form method="get" action="/duyet-cong/so-bo" class="pr-filter-form">
       <input type="hidden" name="tab" value="{{ review.tab }}">
       <input type="hidden" name="group" value="{{ review.group }}">
-      <input type="date" name="attendance_date" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" required aria-label="Ngày khóa chấm công">
-      <button type="submit" name="action" value="LOCK" class="btn lich-ctl-btn">🔒 Khóa ngày</button>
-      <button type="submit" name="action" value="UNLOCK" class="btn lich-ctl-btn">🔓 Mở khóa</button>
-    </form>
-  {% endif %}
-  <a href="/duyet-cong/da-duyet" class="btn btn-primary lich-ctl-btn">✓ Xem Đã duyệt ({{ review.counts.approved }})</a>
-  <nav class="lich-seg" aria-label="Chọn bộ phận">
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-       class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.attention if review.tab == 'attention' else review.counts.total }})</a>
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-       class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total }})</a>
-    <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-       class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total }})</a>
-  </nav>
-
-  <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
-    <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-       class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}">Cần xử lý ({{ review.counts.attention }})</a>
-    <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
-       class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
-  </nav>
-
-  <form method="get" action="/duyet-cong/so-bo" class="pr-filter-form">
-    <input type="hidden" name="tab" value="{{ review.tab }}">
-    <input type="hidden" name="group" value="{{ review.group }}">
-    {% if cols_csv %}<input type="hidden" name="cols" value="{{ cols_csv }}">{% endif %}
-    <select name="branch" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả CN" data-selected="{{ review.branch_code }}" aria-label="Chi nhánh">
-      {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
-        <option value="{{ bc }}"{% if bc in review.branch_code.split(',') %} selected{% endif %}>{{ bc }}</option>
-      {% endfor %}
-    </select>
-    <input type="date" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" aria-label="Từ ngày">
-    <input type="date" name="date_to" value="{{ review.date_to.isoformat() if review.date_to else '' }}" class="pr-date" aria-label="Đến ngày">
-    <input type="search" name="q" value="{{ review.query }}" placeholder="Mã NV / Tên / Ca / Cờ..." class="pr-search" aria-label="Tìm nhân viên">
-    <button type="submit" class="btn lich-ctl-btn">Lọc</button>
-  </form>
-
-  <details class="pr-col-picker">
-    <summary class="btn lich-ctl-btn">⚙ Cột ({{ selected_columns | length }}/{{ all_columns | length }})</summary>
-    <form method="get" action="/duyet-cong/so-bo" class="pr-col-picker-panel">
-      <input type="hidden" name="tab" value="{{ review.tab }}">
-      <input type="hidden" name="group" value="{{ review.group }}">
-      {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
-      {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
-      {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
-      {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
-
-      <div class="pr-col-picker-head">
-        <div>
-          <strong>Chọn cột hiển thị</strong>
-          <span id="pr-col-selected-count" class="pr-col-badge">Đang chọn: {{ selected_columns | length }} / {{ all_columns | length }}</span>
-        </div>
-        <input id="pr-col-search" type="search" class="pr-col-search" placeholder="🔍 Tìm tên cột..." autocomplete="off" aria-label="Tìm tên cột">
-      </div>
-
-      <div class="pr-col-presets">
-        <span class="muted pr-sub">Mẫu nhanh:</span>
-        <button type="button" class="pr-preset-chip" data-pr-cols-action="default">Mặc định (10)</button>
-        <button type="button" class="pr-preset-chip" data-pr-cols-action="timing">Soát giờ / Trễ</button>
-        <button type="button" class="pr-preset-chip" data-pr-cols-action="payroll">Tính công</button>
-        <button type="button" class="pr-preset-chip" data-pr-cols-action="all">Tất cả 32</button>
-        <button type="button" class="pr-preset-chip is-muted" data-pr-cols-action="none">Bỏ chọn</button>
-      </div>
-
-      <div class="pr-col-groups">
-        {% for grp in column_groups %}
-          <fieldset class="pr-col-group">
-            <legend class="pr-col-group-head">
-              <span>{{ grp.title }} ({{ grp.columns | length }})</span>
-              <span class="pr-col-group-actions">
-                <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="all">Tất cả</button>
-                <span class="muted">·</span>
-                <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="none">Bỏ</button>
-              </span>
-            </legend>
-            <div class="pr-col-group-items">
-              {% for col in grp.columns %}
-                <label class="pr-col-picker-item" data-col-search="{{ col.label }} {{ col.key }}">
-                  <input type="checkbox"
-                         class="pr-col-chk-input"
-                         name="cols"
-                         value="{{ col.key }}"
-                         data-group="{{ grp.id }}"
-                         data-default="{{ '1' if col.default else '0' }}"
-                         {% if col.key in selected_col_keys %} checked{% endif %}>
-                  <span>{{ col.label }}</span>
-                </label>
-              {% endfor %}
-            </div>
-          </fieldset>
+      {% if cols_csv %}<input type="hidden" name="cols" value="{{ cols_csv }}">{% endif %}
+      <select name="branch" class="lich-inline-select" multiple data-multi="true" data-placeholder="Tất cả CN" data-selected="{{ review.branch_code }}" aria-label="Chi nhánh">
+        {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+          <option value="{{ bc }}"{% if bc in review.branch_code.split(',') %} selected{% endif %}>{{ bc }}</option>
         {% endfor %}
-      </div>
-
-      <div class="pr-col-picker-foot">
-        <span class="muted pr-sub">Mẹo: Nhấn <code>Esc</code> để đóng · ≤ 12 cột vừa 1 màn hình không cuộn ngang.</span>
-        <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Áp dụng</button>
-      </div>
+      </select>
+      <input type="date" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" aria-label="Từ ngày" title="Từ ngày">
+      <input type="date" name="date_to" value="{{ review.date_to.isoformat() if review.date_to else '' }}" class="pr-date" aria-label="Đến ngày" title="Đến ngày">
+      <input type="search" name="q" value="{{ review.query }}" placeholder="🔍 Mã NV / Tên / Ca / Cờ..." class="pr-search" aria-label="Tìm nhân viên">
+      <button type="submit" class="btn lich-ctl-btn">Lọc</button>
+      {% if review.branch_code or review.date_from or review.date_to or review.query or column_filters %}
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}{{ cols_qs }}" class="btn lich-ctl-btn" title="Xóa toàn bộ bộ lọc">↺ Xóa lọc</a>
+      {% endif %}
     </form>
-  </details>
 
-  <div class="pr-kpi-strip">
-    <span class="lich-status-pill is-pub">Đạt: {{ review.counts.good }}</span>
-    <span class="lich-status-pill is-pending">Chờ duyệt: {{ review.counts.pending }}</span>
-    <span class="lich-status-pill is-lock">Đã duyệt: {{ review.counts.approved }}</span>
-    {% if can_write and review.counts.pending > 0 %}
-      <form id="pr-bulk-form" method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="tab" value="{{ review.tab }}">
-        <input type="hidden" name="group" value="{{ review.group }}">
-        <button id="pr-bulk-submit" type="submit" class="btn btn-primary lich-ctl-btn" disabled>✓ Duyệt đã chọn (0)</button>
-      </form>
-      <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="tab" value="{{ review.tab }}">
-        <input type="hidden" name="group" value="{{ review.group }}">
-        <input type="hidden" name="approve_all_pending" value="1">
-        <button type="submit" class="btn lich-ctl-btn">✓ Duyệt tất cả ({{ review.counts.pending }})</button>
-      </form>
-    {% endif %}
+    <div class="pr-cmd-right">
+      <details class="pr-col-picker">
+        <summary class="btn lich-ctl-btn">⚙ Cột ({{ selected_columns | length }}/{{ all_columns | length }})</summary>
+        <form method="get" action="/duyet-cong/so-bo" class="pr-col-picker-panel">
+          <input type="hidden" name="tab" value="{{ review.tab }}">
+          <input type="hidden" name="group" value="{{ review.group }}">
+          {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+          {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
+          {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+          {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
+
+          <div class="pr-col-picker-head">
+            <div>
+              <strong>Chọn cột hiển thị</strong>
+              <span id="pr-col-selected-count" class="pr-col-badge">Đang chọn: {{ selected_columns | length }} / {{ all_columns | length }}</span>
+            </div>
+            <input id="pr-col-search" type="search" class="pr-col-search" placeholder="🔍 Tìm tên cột..." autocomplete="off" aria-label="Tìm tên cột">
+          </div>
+
+          <div class="pr-col-presets">
+            <span class="muted pr-sub">Mẫu nhanh:</span>
+            <button type="button" class="pr-preset-chip" data-pr-cols-action="default">Mặc định (10)</button>
+            <button type="button" class="pr-preset-chip" data-pr-cols-action="timing">Soát giờ / Trễ</button>
+            <button type="button" class="pr-preset-chip" data-pr-cols-action="payroll">Tính công</button>
+            <button type="button" class="pr-preset-chip" data-pr-cols-action="all">Tất cả 32</button>
+            <button type="button" class="pr-preset-chip is-muted" data-pr-cols-action="none">Bỏ chọn</button>
+          </div>
+
+          <div class="pr-col-groups">
+            {% for grp in column_groups %}
+              <fieldset class="pr-col-group">
+                <legend class="pr-col-group-head">
+                  <span>{{ grp.title }} ({{ grp.columns | length }})</span>
+                  <span class="pr-col-group-actions">
+                    <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="all">Tất cả</button>
+                    <span class="muted">·</span>
+                    <button type="button" class="pr-link-btn" data-pr-group-toggle="{{ grp.id }}" data-mode="none">Bỏ</button>
+                  </span>
+                </legend>
+                <div class="pr-col-group-items">
+                  {% for col in grp.columns %}
+                    <label class="pr-col-picker-item" data-col-search="{{ col.label }} {{ col.key }}">
+                      <input type="checkbox"
+                             class="pr-col-chk-input"
+                             name="cols"
+                             value="{{ col.key }}"
+                             data-group="{{ grp.id }}"
+                             data-default="{{ '1' if col.default else '0' }}"
+                             {% if col.key in selected_col_keys %} checked{% endif %}>
+                      <span>{{ col.label }}</span>
+                    </label>
+                  {% endfor %}
+                </div>
+              </fieldset>
+            {% endfor %}
+          </div>
+
+          <div class="pr-col-picker-foot">
+            <span class="muted pr-sub">Mẹo: Nhấn <code>Esc</code> để đóng · ≤ 12 cột vừa 1 màn hình không cuộn ngang.</span>
+            <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Áp dụng</button>
+          </div>
+        </form>
+      </details>
+
+      {% if writes_enabled and user.role_code in ('FOUNDER', 'HR') %}
+        <details class="pr-lock-pop">
+          <summary class="btn lich-ctl-btn" title="Khóa hoặc mở khóa ngày chấm công">🔒 Khóa ngày</summary>
+          <form method="post" action="/api/duyet-cong/lock-day" class="pr-lock-pop-panel">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="tab" value="{{ review.tab }}">
+            <input type="hidden" name="group" value="{{ review.group }}">
+            <label class="pr-sub"><strong>Chọn ngày chốt khóa</strong></label>
+            <input type="date" name="attendance_date" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" required aria-label="Ngày khóa chấm công">
+            <div class="pr-lock-pop-actions">
+              <button type="submit" name="action" value="LOCK" class="btn btn-primary lich-ctl-btn">🔒 Khóa</button>
+              <button type="submit" name="action" value="UNLOCK" class="btn lich-ctl-btn">🔓 Mở khóa</button>
+            </div>
+          </form>
+        </details>
+      {% endif %}
+
+      {% if can_write and review.counts.pending > 0 %}
+        <form id="pr-bulk-form" method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="tab" value="{{ review.tab }}">
+          <input type="hidden" name="group" value="{{ review.group }}">
+          <button id="pr-bulk-submit" type="submit" class="btn btn-primary lich-ctl-btn" disabled>✓ Duyệt chọn (0)</button>
+        </form>
+        <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="tab" value="{{ review.tab }}">
+          <input type="hidden" name="group" value="{{ review.group }}">
+          <input type="hidden" name="approve_all_pending" value="1">
+          <button type="submit" class="btn lich-ctl-btn">✓ Duyệt hết ({{ review.counts.pending }})</button>
+        </form>
+      {% endif %}
+    </div>
   </div>
 </section>
 
