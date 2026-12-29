@@ -55,9 +55,20 @@ class SyncDaemonUnitTests(unittest.TestCase):
         self.assertEqual(end, datetime.date(2026, 12, 28))
 
     def test_default_payroll_window(self) -> None:
+        # Sun 2026-12-27 -> yesterday Sat 2026-12-26 -> [Mon 2026-12-21, Sun 2026-12-27)
         start, end = default_payroll_window(datetime.date(2026, 12, 27))
-        self.assertEqual(start, datetime.date(2026, 12, 1))
-        self.assertEqual(end, datetime.date(2026, 12, 29))
+        self.assertEqual(start, datetime.date(2026, 12, 21))
+        self.assertEqual(end, datetime.date(2026, 12, 27))
+        # Mon 2026-12-28 -> yesterday Sun 2026-12-27 -> previous week [2026-12-21, 2026-12-28)
+        self.assertEqual(
+            default_payroll_window(datetime.date(2026, 12, 28)),
+            (datetime.date(2026, 12, 21), datetime.date(2026, 12, 28)),
+        )
+        # Tue 2026-12-29 -> yesterday Mon 2026-12-28 -> current week Mon only [2026-12-28, 2026-12-29)
+        self.assertEqual(
+            default_payroll_window(datetime.date(2026, 12, 29)),
+            (datetime.date(2026, 12, 28), datetime.date(2026, 12, 29)),
+        )
 
     def test_diff_fingerprints_detects_changes_and_skips_unchanged(self) -> None:
         prev = {

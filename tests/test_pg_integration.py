@@ -1056,14 +1056,14 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute("SAVEPOINT sp_nonhr_lock")
             with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
                 cur.execute(
-                    'SELECT * FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'ops@ci.pmk\', \'OPS_PAYROLL\')',
+                    'SELECT * FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-28\', TRUE, \'ops@ci.pmk\', \'OPS_PAYROLL\')',
                     (b1_code,),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_nonhr_lock")
 
-            # Daily HR verification lock: lock 2026-12-29 -> add blocked, unlock -> allowed!
+            # Daily HR verification lock: lock 2026-12-28 (< today) -> add blocked, unlock -> allowed!
             cur.execute(
-                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', TRUE, \'hr@ci.pmk\', \'HR\')',
+                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-28\', TRUE, \'hr@ci.pmk\', \'HR\')',
                 (b1_code,),
             )
             self.assertTrue(cur.fetchone()[0])
@@ -1072,12 +1072,12 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             with self.assertRaises(psycopg2.errors.ObjectNotInPrerequisiteState):
                 cur.execute(
                     'SELECT * FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
-                    (v1_id, "CI_B1_S1", "2026-12-29", emp_code, "", "hr@ci.pmk", "HR"),
+                    (v1_id, "CI_B1_S1", "2026-12-28", emp_code, "", "hr@ci.pmk", "HR"),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_daylock")
 
             cur.execute(
-                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-29\', FALSE, \'hr@ci.pmk\', \'HR\')',
+                'SELECT "isLocked" FROM hr."fnToggleScheduleDayLock"(%s, DATE \'2026-12-28\', FALSE, \'hr@ci.pmk\', \'HR\')',
                 (b1_code,),
             )
             self.assertFalse(cur.fetchone()[0])
