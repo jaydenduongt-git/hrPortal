@@ -4408,3 +4408,20 @@ table tbody td:active,
   border-color: #94a3b8 !important;
   color: #334155 !important;
 }
+
+/* Real PMK Logo Image — original emerald color on crisp white frame */
+.brand-logo-img {
+  width: 52px !important;
+  height: 52px !important;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+  display: block;
+}
+.auth-logo-img {
+  flex-shrink: 0;
+}
