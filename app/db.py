@@ -3810,6 +3810,172 @@ def transition_schedule_group_batch(
         return [dict(r) for r in rows]
 
 
+def fetch_employee_week_snapshot(
+    engine: Engine,
+    *,
+    employee_code: str,
+    week_start: datetime.date,
+) -> dict[str, Any] | None:
+    """Return full 7-day schedule + overlap warnings + MITA punch pulse for one employee week."""
+    code = employee_code.strip().upper()
+    week_end = week_start + datetime.timedelta(days=6)
+    sql_sched = text(
+        """
+        SELECT
+            m."assignmentId", m."attendanceDate", m."branchCode", m."shiftCode",
+            m."shiftStartLocal", m."shiftEndLocal", m."employeeCode",
+            m."displayName", m."employeeNickName", m."cellSuffix",
+            m."scheduleGroup", m."allowEarly", m."allowLate", m."extraShiftFlag", m."note",
+            COALESCE(ov."overlapCount", 0) AS "overlapCount",
+            ov."overlapSummary"
+        FROM hr."vwScheduleMatrix" m
+        LEFT JOIN hr."vwScheduleOverlapWarnings" ov ON ov."assignmentId" = m."assignmentId"
+        WHERE UPPER(m."employeeCode") = :code
+          AND m."attendanceDate" BETWEEN CAST(:d_from AS DATE) AND CAST(:d_to AS DATE)
+        ORDER BY m."attendanceDate" ASC, m."shiftStartLocal" ASC, m."shiftCode" ASC
+        """
+    )
+    sql_punch = text(
+        """
+        SELECT "attendanceDate", "shiftCode", "punch1", "punch2", "punchStatusFlag"
+        FROM hr."vwPrelimReview"
+        WHERE UPPER("employeeCode") = :code
+          AND "attendanceDate" BETWEEN CAST(:d_from AS DATE) AND CAST(:d_to AS DATE)
+        ORDER BY "attendanceDate" ASC, "shiftCode" ASC
+        """
+    )
+    with engine.connect() as conn:
+        sched_rows = [dict(r) for r in conn.execute(sql_sched, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
+        punch_rows = [dict(r) for r in conn.execute(sql_punch, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
+    if not sched_rows and not punch_rows:
+        return None
+
+    def _to_min(val: Any) -> int | None:
+        if val is None:
+            return None
+        if isinstance(val, datetime.time):
+            return val.hour * 60 + val.minute
+        s = str(val).strip()
+        parts = s.split(":")
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            return int(parts[0]) * 60 + int(parts[1])
+        return None
+
+    def _fmt_hhmm(val: Any) -> str:
+        if val is None:
+            return ""
+        if isinstance(val, datetime.time):
+            return val.strftime("%H:%M")
+        return str(val)[:5]
+
+    day_labels = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+    by_day: dict[datetime.date, list[dict[str, Any]]] = {}
+    punch_by_day: dict[datetime.date, list[dict[str, Any]]] = {}
+    branches: set[str] = set()
+    groups: set[str] = set()
+    warnings: list[str] = []
+    notes: list[str] = []
+    total_min = 0
+
+    for r in sched_rows:
+        d = r["attendanceDate"]
+        by_day.setdefault(d, []).append(r)
+        if r.get("branchCode"):
+            branches.add(str(r["branchCode"]))
+        if r.get("scheduleGroup"):
+            groups.add("Kho Hàng" if str(r["scheduleGroup"]) == "KHO_HANG" else "Bán Hàng")
+        s_m = _to_min(r.get("shiftStartLocal"))
+        e_m = _to_min(r.get("shiftEndLocal"))
+        if s_m is not None and e_m is not None:
+            dur = e_m - s_m
+            if dur <= 0:
+                dur += 1440
+            total_min += dur
+        if int(r.get("overlapCount") or 0) > 0 and r.get("overlapSummary"):
+            dlbl = day_labels[d.weekday()]
+            msg_w = f"{dlbl} ({d.strftime('%d/%m')}): Trùng {r['overlapSummary']}"
+            if msg_w not in warnings:
+                warnings.append(msg_w)
+        if r.get("note"):
+            dlbl = day_labels[d.weekday()]
+            notes.append(f"{dlbl}: {r['note']}")
+
+    for p in punch_rows:
+        punch_by_day.setdefault(p["attendanceDate"], []).append(p)
+
+    days_out: list[dict[str, Any]] = []
+    off_labels: list[str] = []
+    for i in range(7):
+        d = week_start + datetime.timedelta(days=i)
+        items = by_day.get(d, [])
+        punches = punch_by_day.get(d, [])
+        has_warn = any(int(x.get("overlapCount") or 0) > 0 for x in items)
+        has_early = any(bool(x.get("allowEarly")) for x in items)
+        has_late = any(bool(x.get("allowLate")) for x in items)
+        has_ps = any(bool(x.get("extraShiftFlag")) for x in items)
+        has_note = any(bool(x.get("note")) for x in items)
+        if not items:
+            off_labels.append(day_labels[i])
+            short_txt = "OFF"
+        elif len(items) == 1:
+            sc = str(items[0].get("shiftCode") or "")
+            short_txt = sc.split("_")[-1] if "_" in sc else sc
+        else:
+            short_txt = f"{len(items)} ca"
+        tip_lines = [
+            f"{str(x['branchCode'])} · {str(x['shiftCode'])} ({_fmt_hhmm(x.get('shiftStartLocal'))}–{_fmt_hhmm(x.get('shiftEndLocal'))})"
+            for x in items
+        ]
+        punch_summary = ""
+        if punches:
+            p0 = punches[0]
+            p_flag = str(p0.get("punchStatusFlag") or "")
+            p1 = str(p0.get("punch1") or "")[:5]
+            p2 = str(p0.get("punch2") or "")[:5]
+            punch_summary = f"{p1}–{p2} ({p_flag})" if (p1 or p2) else p_flag
+        days_out.append({
+            "label": day_labels[i],
+            "dateStr": d.strftime("%d/%m"),
+            "shortTxt": short_txt,
+            "isOff": len(items) == 0,
+            "isMulti": len(items) > 1,
+            "hasWarn": has_warn,
+            "hasEarly": has_early,
+            "hasLate": has_late,
+            "hasPs": has_ps,
+            "hasNote": has_note,
+            "branchCodes": sorted({str(x.get("branchCode") or "") for x in items}),
+            "detail": " / ".join(tip_lines),
+            "punchSummary": punch_summary,
+        })
+
+    first = sched_rows[0] if sched_rows else punch_rows[0]
+    total_hours = round(total_min / 60.0, 1)
+    return {
+        "employeeCode": code,
+        "displayName": str(first.get("displayName") or code),
+        "nickName": str(first.get("employeeNickName") or first.get("displayName") or code),
+        "weekStartStr": week_start.strftime("%d/%m"),
+        "weekEndStr": week_end.strftime("%d/%m/%Y"),
+        "totalShifts": len(sched_rows),
+        "totalHours": total_hours,
+        "isOverHours": total_hours > 48.0,
+        "workDays": 7 - len(off_labels),
+        "offDays": off_labels,
+        "branches": sorted(branches),
+        "isMultiBranch": len(branches) > 1,
+        "groups": sorted(groups),
+        "days": days_out,
+        "warnings": warnings[:4],
+        "notes": notes[:3],
+        "punches": [
+            {"label": d["label"], "dateStr": d["dateStr"], "summary": d["punchSummary"]}
+            for d in days_out
+            if d["punchSummary"]
+        ][:4],
+    }
+
+
 def fetch_unresolved_schedule_employees(
     engine: Engine,
     *,

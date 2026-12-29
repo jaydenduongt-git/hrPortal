@@ -84,6 +84,7 @@ from app.db import (
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    fetch_employee_week_snapshot,
     fetch_unresolved_schedule_employees,
     fetch_all_employee_aliases,
     fetch_existing_schedule_slots,
@@ -4047,6 +4048,28 @@ def create_app() -> FastAPI:
         return RedirectResponse(
             url=f"/lich?{urlencode(params)}",
             status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/partials/lich/employee-week-card", response_class=HTMLResponse)
+    def partial_employee_week_card(
+        request: Request,
+        employee_code: str = Query(...),
+        week_start: str = Query(...),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        try:
+            ws = datetime.date.fromisoformat(week_start.strip()[:10])
+        except ValueError:
+            return HTMLResponse(content="")
+        ws_monday = ws - datetime.timedelta(days=ws.weekday())
+        snap = fetch_employee_week_snapshot(engine, employee_code=employee_code, week_start=ws_monday)
+        if not snap:
+            return HTMLResponse(content="")
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/employee_week_card.html",
+            context={"request": request, "s": snap},
         )
 
     @application.get("/partials/lich/drive-import/files", response_class=HTMLResponse)

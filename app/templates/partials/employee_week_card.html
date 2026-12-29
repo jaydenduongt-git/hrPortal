@@ -1,0 +1,69 @@
+<div class="lwc-card" role="tooltip" aria-label="Tổng quan tuần của {{ s.displayName }}">
+  <div class="lwc-head">
+    <div class="lwc-title">
+      <strong>{{ s.nickName }}</strong>
+      {% if s.displayName and s.displayName != s.nickName %}
+        <span class="lwc-fullname">{{ s.displayName }}</span>
+      {% endif %}
+    </div>
+    <div class="lwc-meta">
+      <code>{{ s.employeeCode }}</code>
+      {% if s.groups %} · {{ s.groups | join(', ') }}{% endif %}
+      · {{ s.weekStartStr }}–{{ s.weekEndStr }}
+    </div>
+  </div>
+
+  <div class="lwc-kpis">
+    <span class="lwc-kpi"><strong>{{ s.totalShifts }}</strong> ca</span>
+    <span class="lwc-kpi{% if s.isOverHours %} is-warn{% endif %}"><strong>{{ s.totalHours }}h</strong></span>
+    <span class="lwc-kpi{% if not s.offDays %} is-err{% endif %}">
+      {% if s.offDays %}Nghỉ: <strong>{{ s.offDays | join(',') }}</strong>{% else %}<strong>0 ngày nghỉ</strong>{% endif %}
+    </span>
+    <span class="lwc-kpi{% if s.isMultiBranch %} is-warn{% endif %}">
+      <strong>{{ s.branches | join('+') if s.branches else '—' }}</strong>
+    </span>
+  </div>
+
+  <div class="lwc-week-grid">
+    {% for d in s.days %}
+      <div class="lwc-day{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
+           title="{{ d.label }} {{ d.dateStr }}{% if d.detail %}: {{ d.detail }}{% endif %}">
+        <span class="lwc-day-lbl">{{ d.label }}</span>
+        <span class="lwc-day-val">{{ d.shortTxt }}</span>
+        {% if d.hasEarly or d.hasLate or d.hasPs or d.hasNote %}
+          <span class="lwc-day-dots">
+            {% if d.hasEarly %}<i class="is-early">S</i>{% endif %}
+            {% if d.hasLate %}<i class="is-late">T</i>{% endif %}
+            {% if d.hasPs %}<i class="is-ps">PS</i>{% endif %}
+            {% if d.hasNote %}<i class="is-note">!</i>{% endif %}
+          </span>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if s.warnings %}
+    <div class="lwc-section is-warn">
+      {% for w in s.warnings %}
+        <div>⚠ {{ w }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if s.notes %}
+    <div class="lwc-section is-note">
+      {% for n in s.notes %}
+        <div>📝 {{ n }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if s.punches %}
+    <div class="lwc-section is-punch">
+      <div class="lwc-sec-lbl">Chấm công MITA:</div>
+      {% for p in s.punches %}
+        <div><strong>{{ p.label }} ({{ p.dateStr }}):</strong> {{ p.summary }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
