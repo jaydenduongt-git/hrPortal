@@ -1948,7 +1948,7 @@ def fetch_mita_sync_status(engine: Engine) -> dict[str, Any]:
         last_pg_date = conn.execute(
             text(
                 """
-                SELECT timezone('Asia/Ho_Chi_Minh', "finishedDate")::date
+                SELECT (timezone('Asia/Ho_Chi_Minh', "finishedDate")::date - 1)
                 FROM hr."vwMitaSyncRuns"
                 WHERE "statusCode" = 'OK'
                   AND "finishedDate" IS NOT NULL
