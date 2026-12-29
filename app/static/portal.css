@@ -4248,13 +4248,18 @@ table tbody tr:nth-child(even) td {
 table tbody tr:hover td {
   background-color: var(--pmk-warm-hover) !important;
 }
-table tbody td:active,
+table tbody td:not(:has(.lich-cell-editor)):active,
 .btn:active,
 .lich-seg-btn:active,
 .lich-wk-pill:active,
 .lich-chip:active {
   background-color: var(--pmk-warm-active) !important;
   box-shadow: inset 0 0 0 2px #d97706;
+}
+.btn:active,
+.lich-seg-btn:active,
+.lich-wk-pill:active,
+.lich-chip:active {
   transform: scale(0.99);
 }
 
@@ -4379,7 +4384,7 @@ table thead th,
 table tbody tr:hover td {
   background-color: var(--el-thuy-soft) !important;
 }
-table tbody td:active,
+table tbody td:not(:has(.lich-cell-editor)):active,
 .btn:active,
 .lich-seg-btn:active,
 .lich-wk-pill:active,

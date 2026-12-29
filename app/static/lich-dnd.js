@@ -393,14 +393,28 @@
       }
     });
 
+    var downInsideEditor = false;
+    document.addEventListener("pointerdown", function (evt) {
+      var openEd = document.querySelector(".lich-cell-editor");
+      downInsideEditor = !!(openEd && evt.target && openEd.contains(evt.target));
+    }, true);
+
     document.addEventListener("click", function (evt) {
       var openEd = document.querySelector(".lich-cell-editor");
-      if (!openEd) return;
+      if (!openEd) {
+        downInsideEditor = false;
+        return;
+      }
       var closer = evt.target && evt.target.closest ? evt.target.closest(".lich-ed-close, .lich-ed-cancel, .lich-cancel") : null;
       if (closer && openEd.contains(closer)) {
         evt.preventDefault();
         evt.stopPropagation();
+        downInsideEditor = false;
         closeEditorForm(openEd);
+        return;
+      }
+      if (downInsideEditor) {
+        downInsideEditor = false;
         return;
       }
       if (!openEd.contains(evt.target)) {
