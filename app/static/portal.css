@@ -4814,3 +4814,12 @@ table thead th,
   background: #f8fafc !important;
   border-color: #94a3b8 !important;
 }
+
+/* Disabled lock button for today/future or LOCKED payroll month */
+.lich-lock-icon-btn:disabled,
+.lich-lock-icon-btn.is-disabled {
+  opacity: 0.35 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(40%);
+  transform: none !important;
+}

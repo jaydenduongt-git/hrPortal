@@ -2316,6 +2316,10 @@ def create_app() -> FastAPI:
                 schedule_group=safe_group,
             )
         )
+        today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
+        locked_payroll_months = {
+            p["periodMonth"] for p in fetch_payroll_period_summary(engine) if p.get("periodStatus") == "LOCKED"
+        }
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2327,6 +2331,8 @@ def create_app() -> FastAPI:
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "matrix": matrix_data,
+                "today_vn": today_vn,
+                "locked_payroll_months": locked_payroll_months,
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "rotation_patterns": fetch_rotation_pattern_options(engine),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
