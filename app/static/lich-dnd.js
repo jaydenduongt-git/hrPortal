@@ -347,16 +347,40 @@
       }, "USER");
     });
 
+    function closeEditorForm(openEd) {
+      if (!openEd) return;
+      var aidInput = openEd.querySelector('input[name="assignment_id"]');
+      var aid = aidInput ? aidInput.value : "";
+      if (!aid) {
+        var cancelBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel, .lich-cancel");
+        if (cancelBtn) cancelBtn.click();
+        return;
+      }
+      fetch("/partials/lich/cell/" + encodeURIComponent(aid), {
+        headers: { "HX-Request": "true" }
+      })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) {
+          if (!html || !openEd.isConnected) return;
+          var tmp = document.createElement("div");
+          tmp.innerHTML = html.trim();
+          var chip = tmp.firstElementChild;
+          if (!chip) return;
+          openEd.replaceWith(chip);
+          if (window.htmx && typeof window.htmx.process === "function") {
+            window.htmx.process(chip);
+          }
+        })
+        .catch(function () { /* ignore */ });
+    }
+
     document.addEventListener("keydown", function (evt) {
       if (evt.key === "Escape") {
         var openEd = document.querySelector(".lich-cell-editor");
         if (openEd) {
-          var closeBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel");
-          if (closeBtn) {
-            evt.preventDefault();
-            closeBtn.click();
-            return;
-          }
+          evt.preventDefault();
+          closeEditorForm(openEd);
+          return;
         }
       }
       var tag = evt.target && evt.target.tagName ? evt.target.tagName.toLowerCase() : "";
@@ -369,12 +393,19 @@
       }
     });
 
-    document.addEventListener("pointerdown", function (evt) {
+    document.addEventListener("click", function (evt) {
       var openEd = document.querySelector(".lich-cell-editor");
       if (!openEd) return;
-      if (openEd.contains(evt.target)) return;
-      var closeBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel");
-      if (closeBtn) closeBtn.click();
+      var closer = evt.target && evt.target.closest ? evt.target.closest(".lich-ed-close, .lich-ed-cancel, .lich-cancel") : null;
+      if (closer && openEd.contains(closer)) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        closeEditorForm(openEd);
+        return;
+      }
+      if (!openEd.contains(evt.target)) {
+        closeEditorForm(openEd);
+      }
     }, true);
   }
 

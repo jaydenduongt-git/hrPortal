@@ -142,7 +142,7 @@
         }
       }
     } else if (evt.key === "Escape") {
-      var cancelBtn = form.querySelector(".lich-cancel");
+      var cancelBtn = form.querySelector(".lich-ed-close, .lich-ed-cancel, .lich-cancel");
       if (cancelBtn) {
         evt.preventDefault();
         cancelBtn.click();
