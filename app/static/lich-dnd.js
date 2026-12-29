@@ -54,13 +54,12 @@
   function syncUndoButton(count) {
     var btn = ensureUndoButton();
     if (!btn) return;
-    if (count > 0) {
-      btn.hidden = false;
-      btn.textContent = "↺ Hoàn tác (" + count + "/" + MAX_UNDO + ")";
-      btn.title = "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)";
-    } else {
-      btn.hidden = true;
-    }
+    btn.hidden = false;
+    btn.disabled = count <= 0;
+    btn.textContent = "↺ Hoàn tác (" + count + "/" + MAX_UNDO + ")";
+    btn.title = count > 0
+      ? "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)"
+      : "Chưa có thao tác kéo thả nào để hoàn tác (tối đa 10 bước)";
   }
 
   function showToast(msg, kind, showUndoBtn) {
@@ -162,9 +161,6 @@
     }
     recalcDailyTotals();
     flashChip(node, isUndo ? "lich-chip-undo-flash" : "lich-chip-flash");
-    if (node.scrollIntoView) {
-      node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-    }
     return node;
   }
 

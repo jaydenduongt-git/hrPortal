@@ -4927,23 +4927,32 @@ td.lich-cell.lich-drop-over {
   transition: opacity 150ms ease;
 }
 .lich-undo-stack-btn {
+  min-width: 132px;
   border-color: #38bdf8 !important;
   background: #f0f9ff !important;
   color: #0c4a6e !important;
   font-weight: 600 !important;
+  font-variant-numeric: tabular-nums;
 }
-.lich-undo-stack-btn:hover {
+.lich-undo-stack-btn:disabled {
+  opacity: 0.45 !important;
+  cursor: default !important;
+  border-color: #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #64748b !important;
+}
+.lich-undo-stack-btn:hover:not(:disabled) {
   background: #e0f2fe !important;
 }
 @keyframes lichChipFlashMove {
-  0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); transform: scale(1.06); background: #d1fae5; }
-  60%  { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); transform: scale(1.02); background: #ecfdf5; }
-  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); transform: scale(1); }
+  0%   { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.78); background: #d1fae5; }
+  60%  { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); background: #ecfdf5; }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 @keyframes lichChipFlashUndo {
-  0%   { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.85); transform: scale(1.07); background: #bae6fd; }
-  55%  { box-shadow: 0 0 0 7px rgba(2, 132, 199, 0); transform: scale(1.03); background: #e0f2fe; }
-  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); transform: scale(1); }
+  0%   { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.85); background: #bae6fd; }
+  55%  { box-shadow: 0 0 0 7px rgba(2, 132, 199, 0); background: #e0f2fe; }
+  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); }
 }
 .lich-chip.lich-chip-flash {
   animation: lichChipFlashMove 1.4s ease-out;
