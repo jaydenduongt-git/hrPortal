@@ -348,6 +348,17 @@
     });
 
     document.addEventListener("keydown", function (evt) {
+      if (evt.key === "Escape") {
+        var openEd = document.querySelector(".lich-cell-editor");
+        if (openEd) {
+          var closeBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel");
+          if (closeBtn) {
+            evt.preventDefault();
+            closeBtn.click();
+            return;
+          }
+        }
+      }
       var tag = evt.target && evt.target.tagName ? evt.target.tagName.toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       if ((evt.metaKey || evt.ctrlKey) && !evt.shiftKey && evt.key && evt.key.toLowerCase() === "z") {
@@ -357,6 +368,14 @@
         }
       }
     });
+
+    document.addEventListener("pointerdown", function (evt) {
+      var openEd = document.querySelector(".lich-cell-editor");
+      if (!openEd) return;
+      if (openEd.contains(evt.target)) return;
+      var closeBtn = openEd.querySelector(".lich-ed-close, .lich-ed-cancel");
+      if (closeBtn) closeBtn.click();
+    }, true);
   }
 
   function initSpotlight() {
