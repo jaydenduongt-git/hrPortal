@@ -38,7 +38,7 @@
       <a class="lich-wk-arrow" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}" title="Tuần {{ matrix.prevWeekNum }} ({{ matrix.prevWeek.strftime('%d/%m') }})">◀</a>
       <details class="lich-cal-picker">
         <summary class="lich-cal-trigger" title="Mở lịch các năm — ô xanh lá là tuần đã tạo lịch">
-          📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}/{{ matrix.activeIsoYear }} ▾
+          📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}–{{ matrix.days[-1].strftime('%d/%m/%Y') }} ▾
         </summary>
         <div class="lich-cal-popover">
           <div class="lich-cal-hdr">
@@ -57,7 +57,7 @@
                      class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}"
                      title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca{% else %} · Chưa tạo lịch{% endif %}">
                     <span>T{{ w.weekNum }}</span>
-                    <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}</span>
+                    <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}–{{ w.sunday.strftime('%d/%m') }}</span>
                   </a>
                 {% endfor %}
               </div>

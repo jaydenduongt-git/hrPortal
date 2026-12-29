@@ -993,7 +993,7 @@ body.page-lich .lich-chip.is-cell-locked {
 
 .lich-cal-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 4px;
   padding: 6px 8px 8px;
   background: #ffffff;
@@ -1038,6 +1038,7 @@ body.page-lich .lich-chip.is-cell-locked {
   font-size: 9px;
   font-weight: 600;
   opacity: 0.85;
+  white-space: nowrap;
 }
 
 .lich-add-btn {
