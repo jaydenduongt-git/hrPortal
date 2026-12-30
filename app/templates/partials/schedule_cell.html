@@ -11,7 +11,10 @@
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
         class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-warn{% endif %}"
-        {% if cell_locked %}disabled{% else %}draggable="true" data-assignment-id="{{ cell.assignmentId }}" data-emp-code="{{ cell.employeeCode }}" data-emp-name="{{ cell.displayName or cell.employeeNickName }}" hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
+        data-assignment-id="{{ cell.assignmentId }}"
+        data-emp-code="{{ cell.employeeCode }}"
+        data-emp-name="{{ cell.displayName or cell.employeeNickName }}"
+        {% if cell_locked %}aria-disabled="true"{% else %}draggable="true" hx-get="/partials/lich/cell/{{ cell.assignmentId }}/edit" hx-target="this" hx-swap="outerHTML"{% endif %}
         title="{{ cell.employeeCode }}&#10;{{ cell.displayName or cell.employeeNickName }}{% if f_early or f_late or f_ps %}&#10;{% if f_early %}✓ Vào sớm{% endif %}{% if f_late %}{% if f_early %} · {% endif %}✓ Ra trễ{% endif %}{% if f_ps %}{% if f_early or f_late %} · {% endif %}PS{% endif %}{% endif %}{% if f_note %}&#10;Ghi chú: {{ f_note }}{% endif %}{% if ov_info %}&#10;⚠ Trùng ca: {{ ov_info.overlapSummary }}{% endif %}">
   <span class="lich-chip-main">
     <span class="lich-chip-name">{{ cell.employeeNickName or cell.displayName }}</span>
