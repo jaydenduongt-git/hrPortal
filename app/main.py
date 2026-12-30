@@ -97,6 +97,8 @@ from app.db import (
     fetch_schedule_version_id_for_date,
     record_excel_import_batch,
     upsert_unresolved_schedule_employee,
+    clear_schedule_version_for_scratch,
+    clear_pending_unresolved_for_version,
     clear_schedule_slot_for_replace,
     resolve_unresolved_schedule_employee,
     dismiss_unresolved_schedule_employee,
@@ -4239,7 +4241,7 @@ def create_app() -> FastAPI:
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
         file_id = form.get("file_id", "").strip()
         import_style = form.get("import_style", "MERGE_EMPTY").strip().upper()
-        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT"):
+        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT", "REPLACE_SCRATCH"):
             import_style = "MERGE_EMPTY"
         raw_week = form.get("target_week", "").strip()
         target_week: int | None = int(raw_week) if raw_week.isdigit() else None
@@ -4304,7 +4306,7 @@ def create_app() -> FastAPI:
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
         file_id = form.get("file_id", "").strip()
         import_style = form.get("import_style", "MERGE_EMPTY").strip().upper()
-        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT"):
+        if import_style not in ("MERGE_EMPTY", "UPSERT_DIFF", "REPLACE_DRAFT", "REPLACE_SCRATCH"):
             import_style = "MERGE_EMPTY"
         raw_week = form.get("target_week", "").strip()
         target_week: int | None = int(raw_week) if raw_week.isdigit() else None
@@ -4327,11 +4329,31 @@ def create_app() -> FastAPI:
             matched, unresolved = match_rows_against_aliases(extracted.get("rows") or [], aliases)
             write_eng = get_write_engine()
             cleared_slots: set[tuple[int, str, str]] = set()
+            cleared_versions: set[int] = set()
+            deleted_scratch = 0
             existing_slots = fetch_existing_schedule_slots(engine) if import_style == "MERGE_EMPTY" else set()
             inserted = 0
             skipped = 0
             fmeta = extracted.get("file") or {}
             fname = str(fmeta.get("name") or "drive.xlsx")
+            if import_style == "REPLACE_SCRATCH":
+                for r in matched + unresolved:
+                    adate = datetime.date.fromisoformat(r["attendanceDate"])
+                    vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
+                    if vid is not None and vid not in cleared_versions:
+                        deleted_scratch += clear_schedule_version_for_scratch(
+                            write_eng,
+                            version_id=vid,
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                        )
+                        clear_pending_unresolved_for_version(
+                            write_eng,
+                            version_id=vid,
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                        )
+                        cleared_versions.add(vid)
             for r in matched:
                 adate = datetime.date.fromisoformat(r["attendanceDate"])
                 vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
@@ -4398,8 +4420,9 @@ def create_app() -> FastAPI:
                     actor_email=user.email,
                     actor_role=user.role_code,
                 )
+            scratch_msg = f"đã xóa {deleted_scratch} ca cũ, " if import_style == "REPLACE_SCRATCH" else ""
             msg = (
-                f"✓ Import {fname} ({import_style}): thêm {inserted} ca, bỏ qua {skipped}, "
+                f"✓ Import {fname} ({import_style}): {scratch_msg}thêm {inserted} ca, bỏ qua {skipped}, "
                 f"giữ lại {len(unresolved)} tên chưa gắn mã NV để HR xử lý."
             )
         except Exception as exc:  # noqa: BLE001

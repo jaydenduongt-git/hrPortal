@@ -13,6 +13,11 @@
       Tab trong file: <code>{{ sheet_names | join(' · ') }}</code>
     </div>
   {% endif %}
+  {% if import_style == 'REPLACE_SCRATCH' %}
+    <div class="banner banner-warn">
+      <strong>♻ Chế độ xóa &amp; nạp lại từ đầu:</strong> toàn bộ các ca <strong>chưa khóa</strong> của các chi nhánh/tuần trong file sẽ được xóa sạch rồi nạp lại từ Excel (ngày đã khóa &amp; kỳ lương <code>LOCKED</code> được giữ nguyên).
+    </div>
+  {% endif %}
   {% if unresolved %}
     <div class="banner banner-warn">
       <strong>⚠ {{ unresolved | length }} tên chưa map được mã NV</strong> — vẫn được lưu vào hộp việc

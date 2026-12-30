@@ -4399,6 +4399,50 @@ def upsert_unresolved_schedule_employee(
         }).scalar_one())
 
 
+def clear_schedule_version_for_scratch(
+    write_engine: Engine,
+    *,
+    version_id: int,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    sql = text(
+        """
+        SELECT hr."fnClearScheduleVersionForScratch"(
+            CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(conn.execute(sql, {
+            "vid": int(version_id),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar_one())
+
+
+def clear_pending_unresolved_for_version(
+    write_engine: Engine,
+    *,
+    version_id: int,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    sql = text(
+        """
+        SELECT hr."fnClearPendingUnresolvedForVersion"(
+            CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(conn.execute(sql, {
+            "vid": int(version_id),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar_one())
+
+
 def clear_schedule_slot_for_replace(
     write_engine: Engine,
     *,
