@@ -733,6 +733,7 @@
     if (list && q) {
       scored.sort(function (a, b) { return a.score - b.score; });
       scored.forEach(function (s) { list.appendChild(s.row); });
+      list.scrollTop = 0;
     }
     mitaKbIdx = (q && scored.length) ? 0 : -1;
     syncMitaKbHighlight();

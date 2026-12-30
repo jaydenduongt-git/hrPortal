@@ -5954,6 +5954,9 @@ td.lich-cell.is-hc-over {
   overflow-y: auto;
   padding-right: 4px;
 }
+.alias-mita-item[hidden] {
+  display: none !important;
+}
 .alias-mita-item {
   display: flex;
   align-items: center;
