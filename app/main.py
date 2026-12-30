@@ -84,6 +84,9 @@ from app.db import (
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    fetch_shift_target_headcounts,
+    set_shift_target_headcount,
+    fetch_substitute_candidates,
     fetch_employee_week_snapshot,
     fetch_unresolved_schedule_employees,
     fetch_all_employee_aliases,
@@ -2420,6 +2423,7 @@ def create_app() -> FastAPI:
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "lock_verify": lock_verify,
+                "target_map": fetch_shift_target_headcounts(engine),
                 "unresolved_items": fetch_unresolved_schedule_employees(
                     engine,
                     branch_code=None if safe_group == "BAN_HANG" else str(matrix_data.get("activeBranch") or ""),
@@ -4049,6 +4053,82 @@ def create_app() -> FastAPI:
             url=f"/lich?{urlencode(params)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
+
+    @application.get("/partials/lich/substitutes", response_class=HTMLResponse)
+    def partial_schedule_substitutes(
+        request: Request,
+        shift_code: str = Query(...),
+        attendance_date: str = Query(...),
+        branch_code: str = Query(default=""),
+        picker_id: str = Query(default="picker"),
+        field_name: str = Query(default="employee_code"),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        try:
+            adate = datetime.date.fromisoformat(attendance_date.strip()[:10])
+        except ValueError:
+            return HTMLResponse(content='<div class="lich-picker-empty muted">Ngày không hợp lệ.</div>')
+        safe_field = "new_employee_code" if field_name == "new_employee_code" else "employee_code"
+        safe_picker_id = "".join(ch for ch in picker_id if ch.isalnum() or ch in ("-", "_"))[:64] or "picker"
+        candidates = fetch_substitute_candidates(
+            engine,
+            shift_code=shift_code,
+            attendance_date=adate,
+            branch_code=branch_code,
+            limit=6,
+        )
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/schedule_employee_results.html",
+            context={
+                "request": request,
+                "picker_id": safe_picker_id,
+                "field_name": safe_field,
+                "employees": candidates,
+                "branch_code": branch_code.strip().upper(),
+                "is_substitute_mode": True,
+                "writes_enabled": bool(settings.allow_local_dev_writes),
+            },
+        )
+
+    @application.post("/api/lich/shift-target")
+    async def api_set_shift_target(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        branch_code = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        shift_code = form.get("shift_code", "").strip().upper()
+        week = form.get("week", "").strip()
+        raw_t = form.get("target_headcount", "").strip()
+        try:
+            target_val: int | None = None if raw_t == "" else int(raw_t)
+            set_shift_target_headcount(
+                get_write_engine(),
+                branch_code=branch_code,
+                shift_code=shift_code,
+                target_headcount=target_val,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = (
+                f"✓ Đã đặt định biên {shift_code} ({branch_code}): {target_val} người/ngày."
+                if target_val is not None
+                else f"✓ Đã xóa định biên ca {shift_code} ({branch_code})."
+            )
+        except (ValueError, DBAPIError) as exc:
+            orig = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật định biên: {orig}"
+        params = {"group": grp, "branch": branch_code, "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(url=f"/lich?{urlencode(params)}", status_code=status.HTTP_303_SEE_OTHER)
 
     @application.get("/partials/lich/employee-week-card", response_class=HTMLResponse)
     def partial_employee_week_card(

@@ -28,25 +28,34 @@
             hx-swap="outerHTML"
             title="Đóng">✕</button>
   </div>
-  <input type="search"
-         name="q"
-         class="lich-picker-search"
-         placeholder="Gõ tên / alias / mã NV (↑↓ Enter)..."
-         maxlength="50"
-         autocomplete="off"
-         autocapitalize="off"
-         spellcheck="false"
-         autofocus
-         aria-autocomplete="list"
-         aria-controls="{{ picker_id }}-results"
-         aria-label="Tìm nhân viên thay thế theo tên, alias hoặc mã nhân viên"
-         hx-get="/partials/lich/employees/search"
-         hx-trigger="input changed delay:100ms, search"
-         hx-include="closest form"
-         hx-sync="this:replace"
-         hx-target="#{{ picker_id }}-results"
-         hx-swap="innerHTML"
-         {% if not writes_enabled %}disabled{% endif %}>
+  <div class="lich-search-row">
+    <input type="search"
+           name="q"
+           class="lich-picker-search"
+           placeholder="Gõ tên / alias / mã NV (↑↓ Enter)..."
+           maxlength="50"
+           autocomplete="off"
+           autocapitalize="off"
+           spellcheck="false"
+           autofocus
+           aria-autocomplete="list"
+           aria-controls="{{ picker_id }}-results"
+           aria-label="Tìm nhân viên thay thế theo tên, alias hoặc mã nhân viên"
+           hx-get="/partials/lich/employees/search"
+           hx-trigger="input changed delay:100ms, search"
+           hx-include="closest form"
+           hx-sync="this:replace"
+           hx-target="#{{ picker_id }}-results"
+           hx-swap="innerHTML"
+           {% if not writes_enabled %}disabled{% endif %}>
+    <button type="button"
+            class="btn lich-sub-btn"
+            hx-get="/partials/lich/substitutes?shift_code={{ cell.shiftCode | urlencode }}&amp;attendance_date={{ cell.attendanceDate }}&amp;branch_code={{ (cell.branchCode or '') | urlencode }}&amp;picker_id={{ picker_id | urlencode }}&amp;field_name={{ field_name }}"
+            hx-target="#{{ picker_id }}-results"
+            hx-swap="innerHTML"
+            title="Gợi ý người thế ca tốt nhất (rảnh giờ này, cùng CN, ít giờ tuần)"
+            {% if not writes_enabled %}disabled{% endif %}>🎯 Gợi ý</button>
+  </div>
   <div id="{{ picker_id }}-results">
     {% include "partials/schedule_employee_results.html" %}
   </div>

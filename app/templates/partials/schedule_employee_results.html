@@ -1,7 +1,11 @@
 <fieldset class="lich-picker-fieldset">
   <legend class="lich-picker-legend" aria-live="polite">
     {% if employees %}
-      {{ employees | length }} kết quả từ <code>vwEmployeeAliases</code>
+      {% if is_substitute_mode %}
+        🎯 Top {{ employees | length }} gợi ý thế ca (rảnh · ít giờ)
+      {% else %}
+        {{ employees | length }} kết quả từ <code>vwEmployeeAliases</code>
+      {% endif %}
     {% else %}
       Không tìm thấy nhân viên phù hợp
     {% endif %}
@@ -26,7 +30,11 @@
             <code>{{ emp.employeeCode }}</code> ·
             {% set is_diff_cn = (branch_code and emp.branchCode and emp.branchCode not in ('?', '—') and emp.branchCode | upper != branch_code | upper) %}
             <span class="lich-emp-cn-badge{% if is_diff_cn %} is-cross{% endif %}">{{ emp.branchCode }}</span>
-            {% if emp.displayName and emp.displayName != emp.aliasRaw %} · {{ emp.displayName }}{% endif %}
+            {% if emp.subReasons %}
+              · <span class="lich-sub-reasons">{{ emp.subReasons }}</span>
+            {% elif emp.displayName and emp.displayName != emp.aliasRaw %}
+              · {{ emp.displayName }}
+            {% endif %}
           </span>
         </span>
       </label>

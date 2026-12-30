@@ -434,10 +434,27 @@
               </th>
             </tr>
             {% for s in sec.shifts %}
+              {% set sh_target = target_map.get((sec.branchCode | upper, s.shiftCode | upper)) if target_map is defined else none %}
               <tr>
                 <th class="lich-sticky-col lich-shift-hdr" scope="row">
                   <div class="lich-shift-code-line">
                     <code>{{ s.shiftCode }}</code>
+                    {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+                      <details class="lich-target-pop">
+                        <summary class="lich-target-btn{% if sh_target is not none %} is-set{% endif %}" title="Đặt định biên số người/ngày cho ca này">🎯{{ sh_target if sh_target is not none else '' }}</summary>
+                        <form method="post" action="/api/lich/shift-target" class="lich-target-form">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                          <input type="hidden" name="group" value="{{ grp }}">
+                          <input type="hidden" name="branch_code" value="{{ sec.branchCode }}">
+                          <input type="hidden" name="shift_code" value="{{ s.shiftCode }}">
+                          <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                          <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số NV" class="lich-target-input">
+                          <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                        </form>
+                      </details>
+                    {% elif sh_target is not none %}
+                      <span class="lich-target-btn is-set">🎯{{ sh_target }}</span>
+                    {% endif %}
                   </div>
                   <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
                 </th>
@@ -445,8 +462,12 @@
                   {% set is_locked = (d in sec.dayLocks) %}
                   {% set cell_read_only = (is_locked or not sec_can_edit) %}
                   {% set items = matrix.cells.get((sec.branchCode, s.shiftCode, d), []) %}
-                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}"
+                  {% set act_cnt = items | length %}
+                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                       {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ sec.versionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
+                    {% if sh_target is not none %}
+                      <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
+                    {% endif %}
                     <div class="lich-cell-items">
                       {% for cell in items %}
                         {% include "partials/schedule_cell.html" %}
@@ -472,11 +493,28 @@
           {% endfor %}
         {% else %}
           {% for s in matrix.shifts %}
+          {% set sh_target = target_map.get((matrix.activeBranch | upper, s.shiftCode | upper)) if target_map is defined else none %}
           <tr{% if s.isAddedRow %} class="lich-row-added"{% endif %}>
             <th class="lich-sticky-col lich-shift-hdr" scope="row">
               <div class="lich-shift-code-line">
                 <code>{{ s.shiftCode }}</code>
                 {% if s.isAddedRow %}<span class="lich-added-badge">Ca thêm</span>{% endif %}
+                {% if writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+                  <details class="lich-target-pop">
+                    <summary class="lich-target-btn{% if sh_target is not none %} is-set{% endif %}" title="Đặt định biên số người/ngày cho ca này">🎯{{ sh_target if sh_target is not none else '' }}</summary>
+                    <form method="post" action="/api/lich/shift-target" class="lich-target-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="group" value="{{ grp }}">
+                      <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
+                      <input type="hidden" name="shift_code" value="{{ s.shiftCode }}">
+                      <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
+                      <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số NV" class="lich-target-input">
+                      <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                    </form>
+                  </details>
+                {% elif sh_target is not none %}
+                  <span class="lich-target-btn is-set">🎯{{ sh_target }}</span>
+                {% endif %}
               </div>
               <div class="muted">{{ s.startLocal }}–{{ s.endLocal }}</div>
             </th>
@@ -484,8 +522,12 @@
               {% set is_locked = (d in matrix.dayLocks) %}
               {% set cell_read_only = (is_locked or not can_edit_matrix) %}
               {% set items = matrix.cells.get((s.shiftCode, d), []) %}
-              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}"
+              {% set act_cnt = items | length %}
+              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                   {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ matrix.activeVersionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
+                {% if sh_target is not none %}
+                  <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
+                {% endif %}
                 <div class="lich-cell-items">
                   {% for cell in items %}
                     {% include "partials/schedule_cell.html" %}

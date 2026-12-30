@@ -3810,6 +3810,175 @@ def transition_schedule_group_batch(
         return [dict(r) for r in rows]
 
 
+def fetch_shift_target_headcounts(engine: Engine) -> dict[tuple[str, str], int]:
+    """Read configured targetHeadcount per (BRANCH_CODE, SHIFT_CODE_UPPER) via hr.\"vwShiftTargetHeadcounts\"."""
+    sql = text(
+        """
+        SELECT UPPER("branchCode") AS bc, UPPER("shiftCode") AS sc, "targetHeadcount"
+        FROM hr."vwShiftTargetHeadcounts"
+        WHERE "targetHeadcount" IS NOT NULL
+        """
+    )
+    with engine.connect() as conn:
+        return {
+            (str(r[0]), str(r[1])): int(r[2])
+            for r in conn.execute(sql).all()
+            if r[2] is not None
+        }
+
+
+def set_shift_target_headcount(
+    write_engine: Engine,
+    *,
+    branch_code: str,
+    shift_code: str,
+    target_headcount: int | None,
+    actor_email: str,
+    actor_role: str,
+) -> int | None:
+    sql = text(
+        """
+        SELECT hr."fnSetShiftTargetHeadcount"(
+            CAST(:bc AS VARCHAR), CAST(:sc AS VARCHAR),
+            CAST(:th AS INTEGER), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        val = conn.execute(sql, {
+            "bc": branch_code.strip().upper(),
+            "sc": shift_code.strip().upper(),
+            "th": target_headcount,
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).scalar()
+        return int(val) if val is not None else None
+
+
+def fetch_substitute_candidates(
+    engine: Engine,
+    *,
+    shift_code: str,
+    attendance_date: datetime.date,
+    branch_code: str,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    """Rank best-fit substitute employees (non-overlapping, same CN, free day, low weekly hours)."""
+    bc = branch_code.strip().upper()
+    sc = shift_code.strip().upper()
+    week_start = attendance_date - datetime.timedelta(days=attendance_date.weekday())
+    week_end = week_start + datetime.timedelta(days=6)
+
+    def _to_min(val: Any) -> int | None:
+        if val is None:
+            return None
+        if isinstance(val, datetime.time):
+            return val.hour * 60 + val.minute
+        parts = str(val).strip().split(":")
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            return int(parts[0]) * 60 + int(parts[1])
+        return None
+
+    sql_shift = text(
+        """
+        SELECT "startLocal", "endLocal", "scheduleGroup"
+        FROM hr."vwShiftTargetHeadcounts"
+        WHERE UPPER("branchCode") = :bc AND UPPER("shiftCode") = :sc
+        LIMIT 1
+        """
+    )
+    sql_emps = text(
+        """
+        SELECT DISTINCT ON (UPPER("employeeCode"))
+            UPPER("employeeCode") AS "employeeCode",
+            "displayName",
+            "aliasRaw",
+            COALESCE(NULLIF(UPPER("employeeBranchCode"), ''), NULLIF(UPPER("branchCode"), ''), '?') AS "branchCode",
+            "isPreferredDisplay"
+        FROM hr."vwEmployeeAliases"
+        WHERE "isActiveToday" = TRUE
+          AND UPPER("employeeCode") <> '99999'
+        ORDER BY UPPER("employeeCode"), "isPreferredDisplay" DESC, "aliasId" DESC
+        """
+    )
+    sql_week = text(
+        """
+        SELECT UPPER("employeeCode") AS "employeeCode", "attendanceDate",
+               "shiftStartLocal", "shiftEndLocal", UPPER("shiftCode") AS "shiftCode"
+        FROM hr."vwScheduleMatrix"
+        WHERE "attendanceDate" BETWEEN CAST(:w_start AS DATE) AND CAST(:w_end AS DATE)
+        """
+    )
+    with engine.connect() as conn:
+        t_row = conn.execute(sql_shift, {"bc": bc, "sc": sc}).mappings().first()
+        emps = [dict(r) for r in conn.execute(sql_emps).mappings().all()]
+        week_rows = [dict(r) for r in conn.execute(sql_week, {"w_start": week_start, "w_end": week_end}).mappings().all()]
+
+    target_s = _to_min(t_row["startLocal"]) if t_row else None
+    target_e = _to_min(t_row["endLocal"]) if t_row else None
+    if target_s is not None and target_e is not None and target_e <= target_s:
+        target_e += 1440
+
+    by_emp_min: dict[str, int] = {}
+    by_emp_day_cnt: dict[str, int] = {}
+    conflict_emps: set[str] = set()
+    for r in week_rows:
+        ec = str(r["employeeCode"])
+        s_m = _to_min(r.get("shiftStartLocal"))
+        e_m = _to_min(r.get("shiftEndLocal"))
+        if s_m is not None and e_m is not None:
+            if e_m <= s_m:
+                e_m += 1440
+            by_emp_min[ec] = by_emp_min.get(ec, 0) + (e_m - s_m)
+        if r["attendanceDate"] == attendance_date:
+            by_emp_day_cnt[ec] = by_emp_day_cnt.get(ec, 0) + 1
+            if str(r.get("shiftCode") or "") == sc:
+                conflict_emps.add(ec)
+            elif target_s is not None and target_e is not None and s_m is not None and e_m is not None:
+                if s_m < target_e and target_s < e_m:
+                    conflict_emps.add(ec)
+
+    ranked: list[tuple[int, float, dict[str, Any]]] = []
+    for e in emps:
+        ec = str(e["employeeCode"])
+        if ec in conflict_emps:
+            continue
+        wk_hours = round(by_emp_min.get(ec, 0) / 60.0, 1)
+        day_cnt = by_emp_day_cnt.get(ec, 0)
+        same_cn = (bc != "" and str(e["branchCode"]).upper() == bc)
+        score = 0
+        reasons: list[str] = []
+        if same_cn:
+            score += 40
+            reasons.append("Cùng CN")
+        if day_cnt == 0:
+            score += 35
+            reasons.append("Rảnh cả ngày")
+        else:
+            score += 5
+            reasons.append(f"Đã có {day_cnt} ca")
+        if wk_hours <= 40.0:
+            score += 25
+        elif wk_hours <= 48.0:
+            score += 10
+        else:
+            score -= 20
+        reasons.append(f"{wk_hours:g}h/tuần")
+        ranked.append((score, wk_hours, {
+            "employeeCode": ec,
+            "aliasRaw": str(e["aliasRaw"] or e["displayName"] or ec),
+            "displayName": str(e["displayName"] or ec),
+            "branchCode": str(e["branchCode"] or "?"),
+            "isPreferredDisplay": bool(e.get("isPreferredDisplay")),
+            "isSelected": False,
+            "subScore": score,
+            "subReasons": " · ".join(reasons),
+            "weekHours": wk_hours,
+        }))
+    ranked.sort(key=lambda t: (-t[0], t[1], t[2]["aliasRaw"]))
+    return [t[2] for t in ranked[:max(1, min(limit, 12))]]
+
+
 def fetch_employee_week_snapshot(
     engine: Engine,
     *,
