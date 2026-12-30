@@ -31,7 +31,6 @@
                         <strong>{{ m.displayName }}</strong>
                         <span class="muted">
                           <code>{{ m.employeeCode }}</code>
-                          {% if m.deviceEmployeeCode and m.deviceEmployeeCode != m.employeeCode %} · Máy {{ m.deviceEmployeeCode }}{% endif %}
                           {% if m.branchCode %} · {{ m.branchCode }}{% endif %}
                         </span>
                         <span class="muted alias-mita-stat">
@@ -80,9 +79,7 @@
                     </select>
                   </label>
                 </div>
-                <label>Mã máy chấm công MITA (tuỳ chọn)
-                  <input type="text" name="device_code" id="alias-new-device" placeholder="Tự điền khi chọn từ MITA" maxlength="30">
-                </label>
+                <input type="hidden" name="device_code" id="alias-new-device">
                 <div class="alias-edit-actions">
                   <span class="muted pr-sub">Tạo mới nếu chưa có, hoặc tự gắn alias ưu tiên nếu đã có trên MITA.</span>
                   <button type="submit" class="btn btn-primary pr-btn-xs">✓ Lưu / Kích hoạt</button>
