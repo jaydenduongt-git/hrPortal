@@ -145,13 +145,7 @@ BEGIN
         LIMIT 1;
     END IF;
 
-    UPDATE hr."coreEmployee"
-    SET "branchId"           = COALESCE(v_bid, "branchId"),
-        "deptName"           = COALESCE(v_dept, "deptName"),
-        "deviceEmployeeCode" = COALESCE(v_dev, "deviceEmployeeCode"),
-        "updatedDate"        = clock_timestamp()
-    WHERE "employeeId" = v_eid AND "isCurrent" = TRUE;
-
+    -- coreEmployee is strictly SCD2-guarded; preserve MITA history and manage preferred alias + dept/fullNameVi in coreEmployeeAlias.
     UPDATE hr."coreEmployeeAlias"
     SET "isPreferredDisplay" = FALSE
     WHERE "employeeId" = v_eid
