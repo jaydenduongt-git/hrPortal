@@ -3810,6 +3810,41 @@ def transition_schedule_group_batch(
         return [dict(r) for r in rows]
 
 
+def create_employee_with_alias(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    display_name: str,
+    alias_raw: str,
+    branch_code: str,
+    dept_name: str,
+    device_code: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Atomically create a new employee + preferred schedule alias via hr.\"fnCreateEmployeeWithAlias\"."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnCreateEmployeeWithAlias"(
+            CAST(:code AS VARCHAR), CAST(:name AS TEXT), CAST(:alias AS TEXT),
+            CAST(:bc AS VARCHAR), CAST(:dept AS TEXT), CAST(:dev AS VARCHAR),
+            CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return dict(conn.execute(sql, {
+            "code": employee_code.strip().upper(),
+            "name": display_name.strip(),
+            "alias": alias_raw.strip(),
+            "bc": branch_code.strip().upper(),
+            "dept": dept_name.strip(),
+            "dev": device_code.strip(),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).mappings().one())
+
+
 def fetch_shift_target_headcounts(engine: Engine) -> dict[tuple[str, str], int]:
     """Read configured targetHeadcount per (BRANCH_CODE, SHIFT_CODE_UPPER) via hr.\"vwShiftTargetHeadcounts\"."""
     sql = text(

@@ -5778,6 +5778,87 @@ td.lich-cell.is-hc-short {
 td.lich-cell.is-hc-over {
   box-shadow: inset 3px 0 0 #f59e0b;
 }
+
+/* /aliases: + Thêm nhân viên modal + search bar */
+.alias-head-bar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.alias-head-left,
+.alias-head-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.alias-search-input {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  font-size: 12.5px;
+  min-width: 210px;
+  background: #ffffff;
+}
+.alias-search-input:focus {
+  outline: none;
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16);
+}
+.alias-add-pop {
+  position: relative;
+  display: inline-block;
+}
+.alias-add-pop > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.alias-add-pop > summary::-webkit-details-marker {
+  display: none;
+}
+.alias-add-pop[open]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1190;
+  background: rgba(15, 23, 42, 0.3);
+}
+.alias-add-panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1200;
+  width: min(390px, 92vw);
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1.5px solid #059669;
+  background: #ffffff;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.alias-add-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+.alias-add-panel input,
+.alias-add-panel select {
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  font-size: 13px;
+  background: #f8fafc;
+}
+.alias-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .lich-cell-editor .lich-picker-results {
   max-height: 118px !important;
   overflow-y: auto !important;

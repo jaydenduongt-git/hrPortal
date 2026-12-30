@@ -648,26 +648,51 @@
     var panel = pop.querySelector(".alias-edit-panel");
     if (summary && panel) positionPopup(summary, panel);
   }, true);
-  // Quick filter pills on /aliases (data-alias-filter)
-  document.addEventListener("click", function (evt) {
-    var pill = evt.target.closest("[data-alias-filter]");
-    if (!pill) return;
-    var mode = pill.getAttribute("data-alias-filter");
-    document.querySelectorAll("[data-alias-filter]").forEach(function (p) {
-      p.classList.toggle("is-active", p === pill);
-    });
+  // Quick filter pills + accent-insensitive search on /aliases
+  var aliasFilterMode = "ALL";
+  function normAliasVi(s) {
+    return String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function applyAliasFilters() {
+    var searchEl = document.getElementById("alias-quick-search");
+    var q = searchEl ? normAliasVi(searchEl.value) : "";
     document.querySelectorAll(".alias-table tbody tr").forEach(function (tr) {
       if (tr.children.length <= 1) return;
       var src = tr.getAttribute("data-alias-source") || "";
       var pref = tr.getAttribute("data-alias-pref") === "1";
       var act = tr.getAttribute("data-alias-active") === "1";
       var show = true;
-      if (mode === "SHEET_SEED" || mode === "MITA_NICK" || mode === "MANUAL") show = (src === mode);
-      else if (mode === "PREFERRED") show = pref;
-      else if (mode === "ACTIVE") show = act;
-      else if (mode === "RETIRED") show = !act;
+      if (aliasFilterMode === "SHEET_SEED" || aliasFilterMode === "MITA_NICK" || aliasFilterMode === "MANUAL") show = (src === aliasFilterMode);
+      else if (aliasFilterMode === "PREFERRED") show = pref;
+      else if (aliasFilterMode === "ACTIVE") show = act;
+      else if (aliasFilterMode === "RETIRED") show = !act;
+      if (show && q) {
+        var hay = normAliasVi(tr.textContent);
+        show = (hay.indexOf(q) >= 0);
+      }
       tr.hidden = !show;
     });
+  }
+  document.addEventListener("click", function (evt) {
+    var pill = evt.target.closest("[data-alias-filter]");
+    if (!pill) return;
+    aliasFilterMode = pill.getAttribute("data-alias-filter") || "ALL";
+    document.querySelectorAll("[data-alias-filter]").forEach(function (p) {
+      p.classList.toggle("is-active", p === pill);
+    });
+    applyAliasFilters();
+  });
+  document.addEventListener("input", function (evt) {
+    if (evt.target && evt.target.id === "alias-quick-search") {
+      applyAliasFilters();
+    }
   });
   window.addEventListener("resize", function () {
     if (activeState) positionPopup(activeState.btn, activeState.panel);

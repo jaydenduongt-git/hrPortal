@@ -84,6 +84,7 @@ from app.db import (
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    create_employee_with_alias,
     fetch_shift_target_headcounts,
     set_shift_target_headcount,
     fetch_substitute_candidates,
@@ -2088,6 +2089,36 @@ def create_app() -> FastAPI:
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
             },
+        )
+
+    @application.post("/api/aliases/employee/create")
+    async def api_create_employee_alias(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            res = create_employee_with_alias(
+                get_write_engine(),
+                employee_code=form.get("employee_code", ""),
+                display_name=form.get("display_name", ""),
+                alias_raw=form.get("alias_raw", ""),
+                branch_code=form.get("branch_code", ""),
+                dept_name=form.get("dept_name", ""),
+                device_code=form.get("device_code", ""),
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã thêm nhân viên {res['employeeCode']} ({res['aliasRaw']}) vào hệ thống."
+        except DBAPIError as exc:
+            orig = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể thêm nhân viên: {orig}"
+        return RedirectResponse(
+            url=f"/aliases?{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     @application.post("/api/aliases/learn")

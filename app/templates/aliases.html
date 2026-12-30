@@ -6,11 +6,64 @@
 {% endif %}
 
 <section class="card alias-card-top">
-  <div class="u-flex-between u-mb-8">
-    <h2 class="u-m-0">Danh sách Alias</h2>
-    <div class="alias-filter-strip lich-seg" role="tablist" aria-label="Lọc nhanh alias">
-      <button type="button" class="lich-seg-btn" data-alias-filter="PREFERRED">★ Ưu tiên ({{ data.aliases | selectattr('isPreferredDisplay') | list | length }})</button>
-      <button type="button" class="lich-seg-btn" data-alias-filter="MITA_NICK">MITA ({{ data.aliases | selectattr('aliasSource', 'equalto', 'MITA_NICK') | list | length }})</button>
+  <div class="u-flex-between u-mb-8 alias-head-bar">
+    <div class="alias-head-left">
+      <h2 class="u-m-0">Danh sách Alias</h2>
+      {% if can_edit %}
+        <details class="alias-add-pop">
+          <summary class="btn btn-primary pr-btn-xs">+ Thêm nhân viên</summary>
+          <form method="post" action="/api/aliases/employee/create" class="alias-add-panel">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="alias-edit-title">+ Thêm nhân viên mới</div>
+            <label>Mã NV *
+              <input type="text" name="employee_code" placeholder="VD: PMK00250" required maxlength="30" autofocus>
+            </label>
+            <label>Họ và Tên (có dấu) *
+              <input type="text" name="display_name" placeholder="VD: Nguyễn Văn An" required maxlength="120">
+            </label>
+            <label>Tên Trên Lịch (Alias ưu tiên)
+              <input type="text" name="alias_raw" placeholder="VD: A AN (trống = lấy Họ Tên)" maxlength="80">
+            </label>
+            <div class="alias-add-grid">
+              <label>Chi nhánh
+                <select name="branch_code">
+                  <option value="">— Chọn —</option>
+                  {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+                    <option value="{{ bc }}">{{ bc }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label>Bộ phận
+                <select name="dept_name">
+                  <option value="">— Chọn —</option>
+                  <option value="Kho Hàng">Kho Hàng</option>
+                  <option value="Bán Hàng">Bán Hàng</option>
+                </select>
+              </label>
+            </div>
+            <label>Mã máy chấm công MITA (tuỳ chọn)
+              <input type="text" name="device_code" placeholder="Để trống nếu chưa có" maxlength="30">
+            </label>
+            <div class="alias-edit-actions">
+              <span class="muted pr-sub">Tự tạo nhân viên &amp; alias ưu tiên trên /lich.</span>
+              <button type="submit" class="btn btn-primary pr-btn-xs">✓ Tạo nhân viên</button>
+            </div>
+          </form>
+        </details>
+      {% endif %}
+    </div>
+    <div class="alias-head-right">
+      <input type="search"
+             id="alias-quick-search"
+             class="alias-search-input"
+             placeholder="🔍 Tìm mã NV, tên, alias..."
+             aria-label="Tìm nhanh nhân viên theo mã NV, họ tên hoặc alias">
+      <div class="alias-filter-strip lich-seg" role="tablist" aria-label="Lọc nhanh alias">
+        <button type="button" class="lich-seg-btn is-active" data-alias-filter="ALL">Tất cả ({{ data.aliases | length }})</button>
+        <button type="button" class="lich-seg-btn" data-alias-filter="PREFERRED">★ Ưu tiên ({{ data.aliases | selectattr('isPreferredDisplay') | list | length }})</button>
+        <button type="button" class="lich-seg-btn" data-alias-filter="MITA_NICK">MITA ({{ data.aliases | selectattr('aliasSource', 'equalto', 'MITA_NICK') | list | length }})</button>
+        <button type="button" class="lich-seg-btn" data-alias-filter="RETIRED">Hết hạn ({{ data.aliases | rejectattr('isActiveToday') | list | length }})</button>
+      </div>
     </div>
   </div>
   <div class="table-wrap">
