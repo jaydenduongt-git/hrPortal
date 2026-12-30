@@ -2139,7 +2139,42 @@ def fetch_alias_dashboard(engine: Engine) -> dict[str, Any]:
         queue = [dict(r) for r in conn.execute(queue_sql).mappings().all()]
         aliases = [dict(r) for r in conn.execute(aliases_sql).mappings().all()]
     open_count = sum(1 for q in queue if q.get("statusCode") == "OPEN")
-    return {"queue": queue, "aliases": aliases, "openCount": open_count}
+    grouped_map: dict[str, list[dict[str, Any]]] = {}
+    for row in aliases:
+        code = str(row.get("employeeCode") or "")
+        grouped_map.setdefault(code, []).append(row)
+
+    def _alias_rank(r: dict[str, Any]) -> tuple[int, int, int, str]:
+        is_act = 0 if r.get("isActiveToday") else 1
+        is_pref = 0 if (r.get("isActiveToday") and r.get("isPreferredDisplay")) else 1
+        src = str(r.get("aliasSource") or "")
+        src_rank = 0 if src == "MANUAL" else (1 if src == "SHEET_SEED" else 2)
+        return (is_act, is_pref, src_rank, str(r.get("aliasRaw") or ""))
+
+    employees: list[dict[str, Any]] = []
+    for code in sorted(grouped_map.keys()):
+        rows = sorted(grouped_map[code], key=_alias_rank)
+        primary = rows[0]
+        secondary = rows[1:]
+        sources = {str(r.get("aliasSource") or "") for r in rows}
+        employees.append(
+            {
+                "employeeCode": code,
+                "displayName": primary.get("displayName") or "",
+                "deptName": primary.get("deptName") or "",
+                "branchCode": primary.get("branchCode") or primary.get("employeeBranchCode") or "",
+                "employeeBranchCode": primary.get("employeeBranchCode") or "",
+                "primary": primary,
+                "secondary": secondary,
+                "aliasCount": len(rows),
+                "hasPreferred": any(bool(r.get("isPreferredDisplay")) and bool(r.get("isActiveToday")) for r in rows),
+                "hasActive": any(bool(r.get("isActiveToday")) for r in rows),
+                "hasRetired": any(not bool(r.get("isActiveToday")) for r in rows),
+                "hasMita": "MITA_NICK" in sources,
+                "sources": sorted(sources),
+            }
+        )
+    return {"queue": queue, "aliases": aliases, "employees": employees, "openCount": open_count}
 
 
 def learn_employee_alias(

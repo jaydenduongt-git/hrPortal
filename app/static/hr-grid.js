@@ -668,11 +668,15 @@
       var src = tr.getAttribute("data-alias-source") || "";
       var pref = tr.getAttribute("data-alias-pref") === "1";
       var act = tr.getAttribute("data-alias-active") === "1";
+      var cnt = parseInt(tr.getAttribute("data-alias-count") || "1", 10);
+      var hasRet = tr.getAttribute("data-alias-has-retired") === "1";
       var show = true;
       if (aliasFilterMode === "SHEET_SEED" || aliasFilterMode === "MITA_NICK" || aliasFilterMode === "MANUAL") show = (src === aliasFilterMode);
       else if (aliasFilterMode === "PREFERRED") show = pref;
+      else if (aliasFilterMode === "NO_PREFERRED") show = !pref;
+      else if (aliasFilterMode === "MULTI") show = (cnt > 1);
       else if (aliasFilterMode === "ACTIVE") show = act;
-      else if (aliasFilterMode === "RETIRED") show = !act;
+      else if (aliasFilterMode === "RETIRED") show = (hasRet || !act);
       if (show && q) {
         var hay = normAliasVi(tr.textContent);
         show = (hay.indexOf(q) >= 0);
