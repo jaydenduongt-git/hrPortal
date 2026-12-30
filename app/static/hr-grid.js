@@ -692,11 +692,160 @@
   document.addEventListener("input", function (evt) {
     if (evt.target && evt.target.id === "alias-quick-search") {
       applyAliasFilters();
+      renderAliasSearchMenu(evt.target);
     } else if (evt.target && evt.target.id === "mita-unmapped-search") {
       var q = normAliasVi(evt.target.value);
       document.querySelectorAll("[data-mita-row]").forEach(function (row) {
         row.hidden = Boolean(q && normAliasVi(row.textContent).indexOf(q) < 0);
       });
+    }
+  });
+  var aliasMenuActiveIdx = -1;
+  var aliasMenuItems = [];
+  function ensureAliasMenu(input) {
+    if (!input || !input.parentNode) return null;
+    var wrap = input.closest(".lich-spot-wrap");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.className = "lich-spot-wrap";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      var clr = document.createElement("button");
+      clr.type = "button";
+      clr.className = "lich-spot-clear";
+      clr.textContent = "✕";
+      clr.title = "Xóa tìm kiếm";
+      clr.hidden = !input.value;
+      clr.addEventListener("click", function () {
+        input.value = "";
+        clr.hidden = true;
+        applyAliasFilters();
+        hideAliasMenu();
+        input.focus();
+      });
+      wrap.appendChild(clr);
+    }
+    var menu = wrap.querySelector(".lich-spot-menu");
+    if (!menu) {
+      menu = document.createElement("div");
+      menu.className = "lich-spot-menu";
+      menu.hidden = true;
+      wrap.appendChild(menu);
+    }
+    return menu;
+  }
+  function hideAliasMenu() {
+    var m = document.querySelector(".alias-head-right .lich-spot-menu");
+    if (m) m.hidden = true;
+    aliasMenuActiveIdx = -1;
+  }
+  function collectAliasPeople() {
+    var seen = {};
+    var out = [];
+    document.querySelectorAll(".alias-table tbody tr").forEach(function (tr) {
+      if (tr.children.length <= 1) return;
+      var code = (tr.querySelector(".alias-code-col")?.textContent || "").trim();
+      var name = (tr.querySelector(".alias-name-col")?.textContent || "").trim();
+      var nick = (tr.querySelector(".alias-nick-col")?.textContent || "").trim();
+      if (!code || seen[code + "|" + nick]) return;
+      seen[code + "|" + nick] = true;
+      out.push({
+        code: code,
+        name: name,
+        nick: nick,
+        norm: normAliasVi(code + " " + nick + " " + name),
+      });
+    });
+    return out;
+  }
+  function pickAliasSuggestion(input, item) {
+    if (!input || !item) return;
+    input.value = item.code;
+    var clr = input.closest(".lich-spot-wrap")?.querySelector(".lich-spot-clear");
+    if (clr) clr.hidden = false;
+    applyAliasFilters();
+    hideAliasMenu();
+  }
+  function renderAliasSearchMenu(input) {
+    var menu = ensureAliasMenu(input);
+    if (!menu) return;
+    var clr = input.closest(".lich-spot-wrap")?.querySelector(".lich-spot-clear");
+    if (clr) clr.hidden = !input.value;
+    var q = normAliasVi(input.value);
+    if (!q) {
+      hideAliasMenu();
+      return;
+    }
+    var people = collectAliasPeople();
+    aliasMenuItems = people.filter(function (p) { return p.norm.indexOf(q) >= 0; }).slice(0, 10);
+    menu.innerHTML = "";
+    if (!aliasMenuItems.length) {
+      var empty = document.createElement("div");
+      empty.className = "lich-spot-empty";
+      empty.textContent = "Không tìm thấy alias phù hợp.";
+      menu.appendChild(empty);
+      menu.hidden = false;
+      aliasMenuActiveIdx = -1;
+      return;
+    }
+    aliasMenuActiveIdx = 0;
+    aliasMenuItems.forEach(function (it, idx) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lich-spot-item" + (idx === 0 ? " is-active" : "");
+      var top = document.createElement("span");
+      top.className = "lich-spot-item-top";
+      var st = document.createElement("strong");
+      st.textContent = it.nick || it.name;
+      var cc = document.createElement("span");
+      cc.className = "lich-spot-cnt";
+      cc.textContent = it.code;
+      top.appendChild(st);
+      top.appendChild(cc);
+      var meta = document.createElement("span");
+      meta.className = "lich-spot-meta";
+      meta.textContent = it.name;
+      btn.appendChild(top);
+      btn.appendChild(meta);
+      btn.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault();
+        pickAliasSuggestion(input, it);
+      });
+      menu.appendChild(btn);
+    });
+    menu.hidden = false;
+  }
+  document.addEventListener("keydown", function (evt) {
+    if (evt.target && evt.target.id === "mita-unmapped-search" && evt.key === "Enter") {
+      var firstPick = document.querySelector("[data-mita-row]:not([hidden]) [data-mita-pick]");
+      if (firstPick) {
+        evt.preventDefault();
+        firstPick.click();
+      }
+      return;
+    }
+    if (!evt.target || evt.target.id !== "alias-quick-search") return;
+    var menu = document.querySelector(".alias-head-right .lich-spot-menu");
+    if (!menu || menu.hidden) return;
+    var btns = menu.querySelectorAll(".lich-spot-item");
+    if (evt.key === "ArrowDown" && btns.length) {
+      evt.preventDefault();
+      aliasMenuActiveIdx = (aliasMenuActiveIdx + 1) % btns.length;
+      btns.forEach(function (b, i) { b.classList.toggle("is-active", i === aliasMenuActiveIdx); });
+    } else if (evt.key === "ArrowUp" && btns.length) {
+      evt.preventDefault();
+      aliasMenuActiveIdx = aliasMenuActiveIdx <= 0 ? btns.length - 1 : aliasMenuActiveIdx - 1;
+      btns.forEach(function (b, i) { b.classList.toggle("is-active", i === aliasMenuActiveIdx); });
+    } else if (evt.key === "Enter" && aliasMenuItems.length) {
+      evt.preventDefault();
+      pickAliasSuggestion(evt.target, aliasMenuItems[aliasMenuActiveIdx >= 0 ? aliasMenuActiveIdx : 0]);
+    } else if (evt.key === "Escape") {
+      hideAliasMenu();
+    }
+  });
+  document.addEventListener("click", function (evt) {
+    if (!evt.target.closest(".alias-head-right .lich-spot-wrap")) {
+      hideAliasMenu();
     }
   });
   document.addEventListener("click", function (evt) {
