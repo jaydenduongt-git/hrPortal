@@ -126,8 +126,9 @@ def extract_drive_excel_rows(
     key_file = _resolve_key_file()
     if not key_file:
         raise RuntimeError("Thiếu cấu hình GOOGLE_KEY_FILE để kết nối Google Drive.")
+    # Extract week hint from filename when caller doesn't pass an explicit target_week
     script = """
-import json, sys
+import json, re, sys
 from pathlib import Path
 import openpyxl
 from src.extractScheduleFromDriveExcel import (
@@ -144,12 +145,25 @@ dest = download_drive_excel(meta_file, token, Path(req["cache_dir"]))
 wb = openpyxl.load_workbook(dest, read_only=True, data_only=True)
 sheet_names = list(wb.sheetnames)
 wb.close()
+src_name = str(meta_file.get("name", dest.name))
+tw = req.get("target_week")
+if not tw:
+    m_wk = re.search(r"tuan[_\\s-]*(\\d{1,2})\\b", src_name, re.I)
+    if m_wk and "47-53" not in src_name and "-" not in m_wk.group(0):
+        tw = int(m_wk.group(1))
 rows, meta = parse_workbook(
     dest,
-    target_week=req.get("target_week"),
+    target_week=tw,
     target_year=req.get("target_year"),
-    source_file=str(meta_file.get("name", dest.name)),
+    source_file=src_name,
 )
+if not rows and tw is not None:
+    rows, meta = parse_workbook(
+        dest,
+        target_week=None,
+        target_year=req.get("target_year"),
+        source_file=src_name,
+    )
 sel_tabs = req.get("selected_tabs") or []
 if sel_tabs:
     sel_set = set(sel_tabs)
@@ -172,6 +186,7 @@ print(json.dumps({
     "sheetNames": sheet_names,
     "meta": meta,
     "rows": out_rows,
+    "detectedWeek": tw,
 }, ensure_ascii=False))
 """
     return _run_py_json(

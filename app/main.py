@@ -4152,6 +4152,10 @@ def create_app() -> FastAPI:
             context={"request": request, "s": snap},
         )
 
+    @application.get("/partials/lich/drive-import/close", response_class=HTMLResponse)
+    def partial_drive_import_close() -> HTMLResponse:
+        return HTMLResponse(content="")
+
     @application.get("/partials/lich/drive-import/files", response_class=HTMLResponse)
     def partial_drive_import_files(
         request: Request,
