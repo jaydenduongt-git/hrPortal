@@ -45,6 +45,13 @@ def normalize_lookup_key(raw: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip().upper()
 
 
+def normalize_shift_code(raw: str) -> str:
+    """Canonical shift code key matching PG templates (Vietnamese Đ/đ -> ASCII D)."""
+    text = unicodedata.normalize("NFC", str(raw or "")).strip().upper()
+    text = text.replace("Đ", "D")
+    return re.sub(r"[ \t]+", " ", text)
+
+
 def map_branch_label(label: str) -> str | None:
     key = normalize_lookup_key(label)
     if key in _BRANCH_LABEL_TO_CODE:

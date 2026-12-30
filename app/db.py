@@ -4312,7 +4312,7 @@ def fetch_all_employee_aliases(engine: Engine) -> list[dict[str, Any]]:
 
 
 def fetch_existing_schedule_slots(engine: Engine, *, lookback_days: int = 90) -> set[tuple[int, str, str]]:
-    """Return existing (versionId, SHIFT_CODE_UPPER, YYYY-MM-DD) slots from hr.\"vwScheduleMatrix\"."""
+    """Return existing (versionId, NORM_SHIFT_CODE, YYYY-MM-DD) slots from hr.\"vwScheduleMatrix\"."""
     sql = text(
         """
         SELECT DISTINCT "versionId", UPPER("shiftCode") AS sc, "attendanceDate"
@@ -4322,7 +4322,28 @@ def fetch_existing_schedule_slots(engine: Engine, *, lookback_days: int = 90) ->
     )
     with engine.connect() as conn:
         return {
-            (int(r[0]), str(r[1]), r[2].isoformat())
+            (int(r[0]), str(r[1]).replace("Đ", "D").replace("đ", "d").upper(), r[2].isoformat())
+            for r in conn.execute(sql, {"days": max(7, min(int(lookback_days), 365))}).all()
+        }
+
+
+def fetch_existing_schedule_emp_keys(
+    engine: Engine,
+    *,
+    lookback_days: int = 90,
+) -> set[tuple[int, str, str, str]]:
+    """Return existing (versionId, NORM_SHIFT_CODE, YYYY-MM-DD, EMP_CODE_UPPER) keys to block duplicates."""
+    sql = text(
+        """
+        SELECT DISTINCT "versionId", UPPER("shiftCode") AS sc, "attendanceDate", UPPER("employeeCode") AS ec
+        FROM hr."vwScheduleMatrix"
+        WHERE "attendanceDate" >= CURRENT_DATE - CAST(:days AS INTEGER)
+          AND "employeeCode" IS NOT NULL
+        """
+    )
+    with engine.connect() as conn:
+        return {
+            (int(r[0]), str(r[1]).replace("Đ", "D").replace("đ", "d").upper(), r[2].isoformat(), str(r[3]).upper())
             for r in conn.execute(sql, {"days": max(7, min(int(lookback_days), 365))}).all()
         }
 

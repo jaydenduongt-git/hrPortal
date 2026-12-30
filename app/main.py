@@ -94,6 +94,7 @@ from app.db import (
     fetch_unresolved_schedule_employees,
     fetch_all_employee_aliases,
     fetch_existing_schedule_slots,
+    fetch_existing_schedule_emp_keys,
     fetch_schedule_version_id_for_date,
     record_excel_import_batch,
     upsert_unresolved_schedule_employee,
@@ -4235,6 +4236,7 @@ def create_app() -> FastAPI:
             DEFAULT_DRIVE_FOLDER_ID,
             extract_drive_excel_rows,
             match_rows_against_aliases,
+            normalize_shift_code,
         )
         form = await _read_form_dict(request)
         settings = get_settings()
@@ -4300,6 +4302,7 @@ def create_app() -> FastAPI:
             DEFAULT_DRIVE_FOLDER_ID,
             extract_drive_excel_rows,
             match_rows_against_aliases,
+            normalize_shift_code,
         )
         form = await _read_form_dict(request)
         settings = get_settings()
@@ -4354,13 +4357,17 @@ def create_app() -> FastAPI:
                             actor_role=user.role_code,
                         )
                         cleared_versions.add(vid)
+            existing_emp_keys = fetch_existing_schedule_emp_keys(engine)
             for r in matched:
                 adate = datetime.date.fromisoformat(r["attendanceDate"])
                 vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
                 if vid is None:
                     skipped += 1
                     continue
-                slot_key = (vid, r["shiftCode"].upper(), r["attendanceDate"])
+                shift_norm = normalize_shift_code(r["shiftCode"])
+                emp_norm = str(r["employeeCode"]).strip().upper()
+                slot_key = (vid, shift_norm, r["attendanceDate"])
+                emp_key = (vid, shift_norm, r["attendanceDate"], emp_norm)
                 if import_style == "MERGE_EMPTY" and slot_key in existing_slots:
                     skipped += 1
                     continue
@@ -4368,23 +4375,28 @@ def create_app() -> FastAPI:
                     clear_schedule_slot_for_replace(
                         write_eng,
                         version_id=vid,
-                        shift_code=r["shiftCode"],
+                        shift_code=shift_norm,
                         attendance_date=adate,
                         actor_email=user.email,
                         actor_role=user.role_code,
                     )
+                    existing_emp_keys = {k for k in existing_emp_keys if k[:3] != slot_key}
                     cleared_slots.add(slot_key)
+                if emp_key in existing_emp_keys:
+                    skipped += 1
+                    continue
                 try:
                     add_schedule_cell(
                         write_eng,
                         version_id=vid,
-                        shift_code=r["shiftCode"],
+                        shift_code=shift_norm,
                         attendance_date=adate,
-                        employee_code=r["employeeCode"],
+                        employee_code=emp_norm,
                         cell_suffix="",
                         actor_email=user.email,
                         actor_role=user.role_code,
                     )
+                    existing_emp_keys.add(emp_key)
                     inserted += 1
                 except DBAPIError:
                     skipped += 1
