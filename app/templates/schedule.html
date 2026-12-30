@@ -448,8 +448,11 @@
                           <input type="hidden" name="branch_code" value="{{ sec.branchCode }}">
                           <input type="hidden" name="shift_code" value="{{ s.shiftCode }}">
                           <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-                          <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số NV" class="lich-target-input">
-                          <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                          <div class="lich-target-form-title">🎯 Định biên · {{ s.shiftCode }} ({{ sec.branchCode }})</div>
+                          <div class="lich-target-form-row">
+                            <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số người/ngày" class="lich-target-input" autofocus>
+                            <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                          </div>
                         </form>
                       </details>
                     {% elif sh_target is not none %}
@@ -508,8 +511,11 @@
                       <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
                       <input type="hidden" name="shift_code" value="{{ s.shiftCode }}">
                       <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-                      <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số NV" class="lich-target-input">
-                      <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                      <div class="lich-target-form-title">🎯 Định biên · {{ s.shiftCode }} ({{ matrix.activeBranch }})</div>
+                      <div class="lich-target-form-row">
+                        <input type="number" name="target_headcount" min="0" max="100" value="{{ sh_target if sh_target is not none else '' }}" placeholder="Số người/ngày" class="lich-target-input" autofocus>
+                        <button type="submit" class="btn btn-primary lich-target-save">Lưu</button>
+                      </div>
                     </form>
                   </details>
                 {% elif sh_target is not none %}
