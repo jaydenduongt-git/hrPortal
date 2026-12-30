@@ -5969,6 +5969,11 @@ td.lich-cell.is-hc-over {
   border-color: #6ee7b7;
   background: #f0fdf4;
 }
+.alias-mita-item.is-kb-active {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
 .alias-mita-item.is-picked {
   border-color: #059669;
   background: #ecfdf5;
@@ -6014,7 +6019,9 @@ td.lich-cell.is-hc-over {
 }
 .alias-add-form-col .alias-edit-actions button[type="submit"] {
   width: 100%;
-  padding: 9px 14px !important;
+  padding: 10px 14px !important;
+  line-height: 1.25 !important;
+  min-height: 38px !important;
   font-size: 13px !important;
   font-weight: 800 !important;
   border-radius: 9px !important;

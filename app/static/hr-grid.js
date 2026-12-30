@@ -694,12 +694,53 @@
       applyAliasFilters();
       renderAliasSearchMenu(evt.target);
     } else if (evt.target && evt.target.id === "mita-unmapped-search") {
-      var q = normAliasVi(evt.target.value);
-      document.querySelectorAll("[data-mita-row]").forEach(function (row) {
-        row.hidden = Boolean(q && normAliasVi(row.textContent).indexOf(q) < 0);
-      });
+      filterMitaList(evt.target);
     }
   });
+  var mitaKbIdx = -1;
+  function getVisibleMitaRows() {
+    return Array.prototype.slice.call(document.querySelectorAll("[data-mita-row]:not([hidden])"));
+  }
+  function syncMitaKbHighlight() {
+    var rows = getVisibleMitaRows();
+    rows.forEach(function (r, i) {
+      r.classList.toggle("is-kb-active", i === mitaKbIdx);
+    });
+    if (mitaKbIdx >= 0 && rows[mitaKbIdx]) {
+      rows[mitaKbIdx].scrollIntoView({ block: "nearest" });
+    }
+  }
+  function filterMitaList(input) {
+    var q = normAliasVi(input.value);
+    var list = document.querySelector(".alias-mita-list");
+    var allRows = Array.prototype.slice.call(document.querySelectorAll("[data-mita-row]"));
+    var scored = [];
+    allRows.forEach(function (row) {
+      var pick = row.querySelector("[data-mita-pick]");
+      var code = normAliasVi(pick ? pick.getAttribute("data-code") : "");
+      var name = normAliasVi(pick ? pick.getAttribute("data-name") : "");
+      var hay = normAliasVi(row.textContent);
+      var sc = -1;
+      if (!q) sc = 100;
+      else if (code === q || name === q) sc = 1;
+      else if (code.indexOf(q) === 0 || name.indexOf(q) === 0) sc = 2;
+      else if (code.indexOf(q) >= 0) sc = 3;
+      else if (name.indexOf(q) >= 0) sc = 4;
+      else if (hay.indexOf(q) >= 0) sc = 5;
+      row.hidden = (sc < 0);
+      if (sc >= 0) scored.push({ row: row, score: sc });
+    });
+    if (list && q) {
+      scored.sort(function (a, b) { return a.score - b.score; });
+      scored.forEach(function (s) { list.appendChild(s.row); });
+    }
+    mitaKbIdx = (q && scored.length) ? 0 : -1;
+    syncMitaKbHighlight();
+    var countBadge = document.querySelector(".alias-mita-col .badge.warn");
+    if (countBadge) {
+      countBadge.textContent = q ? (scored.length + "/" + allRows.length) : String(allRows.length);
+    }
+  }
   var aliasMenuActiveIdx = -1;
   var aliasMenuItems = [];
   function ensureAliasMenu(input) {
@@ -816,11 +857,26 @@
     menu.hidden = false;
   }
   document.addEventListener("keydown", function (evt) {
-    if (evt.target && evt.target.id === "mita-unmapped-search" && evt.key === "Enter") {
-      var firstPick = document.querySelector("[data-mita-row]:not([hidden]) [data-mita-pick]");
-      if (firstPick) {
+    if (evt.target && evt.target.id === "mita-unmapped-search") {
+      var mRows = getVisibleMitaRows();
+      if (evt.key === "ArrowDown" && mRows.length) {
         evt.preventDefault();
-        firstPick.click();
+        mitaKbIdx = (mitaKbIdx + 1) % mRows.length;
+        syncMitaKbHighlight();
+      } else if (evt.key === "ArrowUp" && mRows.length) {
+        evt.preventDefault();
+        mitaKbIdx = mitaKbIdx <= 0 ? mRows.length - 1 : mitaKbIdx - 1;
+        syncMitaKbHighlight();
+      } else if (evt.key === "Enter" && mRows.length) {
+        var targetRow = mRows[mitaKbIdx >= 0 ? mitaKbIdx : 0];
+        var pickBtn = targetRow ? targetRow.querySelector("[data-mita-pick]") : null;
+        if (pickBtn) {
+          evt.preventDefault();
+          pickBtn.click();
+        }
+      } else if (evt.key === "Escape") {
+        evt.target.value = "";
+        filterMitaList(evt.target);
       }
       return;
     }
