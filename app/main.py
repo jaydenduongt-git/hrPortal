@@ -4433,8 +4433,32 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
+            extra_resolved = 0
+            if save_alias:
+                # Auto-resolve sibling PENDING rows with the same (branchCode, lookupKey) in 1 click!
+                target_rows = fetch_unresolved_schedule_employees(get_engine(), limit=200)
+                cur_row = next((x for x in fetch_unresolved_schedule_employees(get_engine(), limit=200) if x["unresolvedId"] == uid), None)
+                if cur_row is None:
+                    raw_match = form.get("raw_name_key", "").strip().upper()
+                    bc_match = form.get("row_branch_code", "").strip().upper()
+                    if raw_match and bc_match:
+                        for sib in target_rows:
+                            if sib["branchCode"].upper() == bc_match and sib["lookupKey"].upper() == raw_match:
+                                try:
+                                    resolve_unresolved_schedule_employee(
+                                        get_write_engine(),
+                                        unresolved_id=int(sib["unresolvedId"]),
+                                        employee_code=emp_code,
+                                        save_alias=False,
+                                        actor_email=user.email,
+                                        actor_role=user.role_code,
+                                    )
+                                    extra_resolved += 1
+                                except DBAPIError:
+                                    pass
             alias_msg = " (đã lưu alias cho lần sau)" if res.get("aliasSaved") else ""
-            msg = f"✓ Đã gắn mã {res['employeeCode']} vào lịch{alias_msg}."
+            bulk_msg = f" + tự gắn thêm {extra_resolved} dòng trùng tên" if extra_resolved > 0 else ""
+            msg = f"✓ Đã gắn mã {res['employeeCode']} vào lịch{bulk_msg}{alias_msg}."
         except (ValueError, DBAPIError) as exc:
             orig = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể gắn mã NV: {orig}"

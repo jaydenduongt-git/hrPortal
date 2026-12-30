@@ -300,6 +300,8 @@
                     <form method="post" action="/api/lich/unresolved/resolve" class="lich-inline-form">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                       <input type="hidden" name="unresolved_id" value="{{ u.unresolvedId }}">
+                      <input type="hidden" name="raw_name_key" value="{{ u.lookupKey }}">
+                      <input type="hidden" name="row_branch_code" value="{{ u.branchCode }}">
                       <input type="hidden" name="group" value="{{ grp }}">
                       <input type="hidden" name="branch" value="{{ matrix.activeBranch }}">
                       <input type="hidden" name="week" value="{{ matrix.activeWeek }}">

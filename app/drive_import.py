@@ -204,13 +204,52 @@ print(json.dumps({
     )
 
 
+_NON_EMPLOYEE_TOKENS = frozenset({
+    "KIỂM KÊ",
+    "KIEM KE",
+    "NGHỈ",
+    "NGHI",
+    "OFF",
+    "PHÉP",
+    "PHEP",
+    "LỄ",
+    "LE",
+    "TẾT",
+    "TET",
+    "TRỐNG",
+    "TRONG",
+    "CHƯA CÓ",
+    "CHUA CO",
+    "ĐANG TUYỂN",
+    "DANG TUYEN",
+    "TĂNG CƯỜNG",
+    "TANG CUONG",
+    "BẢO TRÌ",
+    "BAO TRI",
+})
+
+_HONORIFIC_RE = re.compile(r"^(?:A\.?|ANH|C\.?|CH\.?|CHỊ|CHI|CHÚ|CHU|CÔ|CO|EM)\s+", re.I)
+
+
+def strip_honorific(key: str) -> str:
+    return _HONORIFIC_RE.sub("", normalize_lookup_key(key)).strip()
+
+
+def is_non_employee_token(raw_name: str) -> bool:
+    k = normalize_lookup_key(raw_name)
+    return not k or k in _NON_EMPLOYEE_TOKENS
+
+
 def match_rows_against_aliases(
     raw_rows: list[dict[str, Any]],
     aliases: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Split extracted Excel rows into (matched, unresolved) using vwEmployeeAliases."""
+    """Split extracted Excel rows into (matched, unresolved) using smart vwEmployeeAliases lookup."""
     key_to_emp: dict[str, dict[str, Any]] = {}
     ambiguous_keys: set[str] = set()
+    by_core_branch: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    by_core_any: dict[str, dict[str, dict[str, Any]]] = {}
+
     for al in aliases:
         k = normalize_lookup_key(str(al.get("aliasKey") or al.get("aliasRaw") or ""))
         if not k:
@@ -218,16 +257,22 @@ def match_rows_against_aliases(
         code = str(al.get("employeeCode") or "").upper()
         if not code:
             continue
+        emp_obj = {
+            "employeeCode": code,
+            "displayName": str(al.get("displayName") or ""),
+            "aliasRaw": str(al.get("aliasRaw") or ""),
+            "branchCode": str(al.get("employeeBranchCode") or al.get("branchCode") or "").upper(),
+        }
         prev = key_to_emp.get(k)
         if prev is not None and str(prev.get("employeeCode") or "").upper() != code:
             ambiguous_keys.add(k)
         else:
-            key_to_emp[k] = {
-                "employeeCode": code,
-                "displayName": str(al.get("displayName") or ""),
-                "aliasRaw": str(al.get("aliasRaw") or ""),
-                "branchCode": str(al.get("employeeBranchCode") or al.get("branchCode") or ""),
-            }
+            key_to_emp[k] = emp_obj
+        core = strip_honorific(k)
+        if core and len(core) >= 2:
+            if emp_obj["branchCode"]:
+                by_core_branch.setdefault((emp_obj["branchCode"], core), {})[code] = emp_obj
+            by_core_any.setdefault(core, {})[code] = emp_obj
 
     matched: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
@@ -241,12 +286,29 @@ def match_rows_against_aliases(
         raw_name = str(r.get("employeeRaw") or "").strip()
         if not bc or not sc or not wdate_str or not raw_name:
             continue
+        if is_non_employee_token(raw_name):
+            continue
         try:
             datetime.date.fromisoformat(wdate_str)
         except ValueError:
             continue
         ekey = normalize_lookup_key(str(r.get("employeeKey") or raw_name))
-        if ekey in ambiguous_keys or ekey not in key_to_emp:
+        emp: dict[str, Any] | None = None
+        if ekey not in ambiguous_keys and ekey in key_to_emp:
+            emp = key_to_emp[ekey]
+        else:
+            # Smart fallback: honorific-stripped unique match (same branch first, then company-wide)
+            core = strip_honorific(ekey)
+            if core and len(core) >= 2:
+                br_hits = by_core_branch.get((bc, core), {})
+                if len(br_hits) == 1:
+                    emp = next(iter(br_hits.values()))
+                elif not br_hits:
+                    all_hits = by_core_any.get(core, {})
+                    if len(all_hits) == 1:
+                        emp = next(iter(all_hits.values()))
+
+        if emp is None:
             sig_u = (bc, sc, wdate_str, ekey)
             if sig_u not in seen_u:
                 seen_u.add(sig_u)
@@ -261,7 +323,6 @@ def match_rows_against_aliases(
                     "reason": "AMBIGUOUS" if ekey in ambiguous_keys else "NOT_FOUND",
                 })
             continue
-        emp = key_to_emp[ekey]
         sig_m = (bc, sc, wdate_str, emp["employeeCode"])
         if sig_m in seen_m:
             continue
