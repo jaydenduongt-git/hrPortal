@@ -79,13 +79,12 @@ BEGIN
     )
     RETURNING hr."coreEmployee"."employeeId" INTO v_eid;
 
-    v_key := hr."fnAliasKey"(v_alias);
     INSERT INTO hr."coreEmployeeAlias" (
-        "employeeId", "branchId", "aliasRaw", "aliasKey",
+        "employeeId", "branchId", "aliasRaw",
         "effectivePeriod", "aliasSource", "confirmedBy", "confirmedDate",
         "isPreferredDisplay", "deptName", "fullNameVi"
     ) VALUES (
-        v_eid, NULL, v_alias, v_key,
+        v_eid, NULL, v_alias,
         daterange(CURRENT_DATE, NULL, '[)'), 'MANUAL',
         v_email, clock_timestamp(), TRUE, v_dept, v_name
     )
