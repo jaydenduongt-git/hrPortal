@@ -724,9 +724,12 @@
     if (devEl) devEl.value = pickBtn.getAttribute("data-device") || "";
     document.querySelectorAll("[data-mita-row]").forEach(function (r) {
       r.classList.remove("is-picked");
+      var b = r.querySelector("[data-mita-pick]");
+      if (b) b.textContent = "Chọn →";
     });
     var row = pickBtn.closest("[data-mita-row]");
     if (row) row.classList.add("is-picked");
+    pickBtn.textContent = "✓ Đã chọn";
   });
   window.addEventListener("resize", function () {
     if (activeState) positionPopup(activeState.btn, activeState.panel);
