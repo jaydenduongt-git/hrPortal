@@ -3810,6 +3810,55 @@ def transition_schedule_group_batch(
         return [dict(r) for r in rows]
 
 
+def fetch_mita_unmapped_employees(engine: Engine) -> list[dict[str, Any]]:
+    """Read active MITA employees missing preferred schedule alias via hr.\"vwMitaUnmappedEmployees\"."""
+    sql = text(
+        """
+        SELECT "issueType", "employeeCode", "deviceEmployeeCode", "displayName",
+               "branchCode", "deptName", "punchCount30d", "lastPunchDate", "aliasCount"
+        FROM hr."vwMitaUnmappedEmployees"
+        ORDER BY "lastPunchDate" DESC NULLS LAST, "punchCount30d" DESC, "employeeCode" ASC
+        """
+    )
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def upsert_employee_preferred_alias(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    display_name: str,
+    alias_raw: str,
+    branch_code: str,
+    dept_name: str,
+    device_code: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Create new employee OR enrich existing MITA employee + set preferred alias."""
+    sql = text(
+        """
+        SELECT * FROM hr."fnUpsertEmployeePreferredAlias"(
+            CAST(:code AS VARCHAR), CAST(:name AS TEXT), CAST(:alias AS TEXT),
+            CAST(:bc AS VARCHAR), CAST(:dept AS TEXT), CAST(:dev AS VARCHAR),
+            CAST(:email AS VARCHAR), CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return dict(conn.execute(sql, {
+            "code": employee_code.strip().upper(),
+            "name": display_name.strip(),
+            "alias": alias_raw.strip(),
+            "bc": branch_code.strip().upper(),
+            "dept": dept_name.strip(),
+            "dev": device_code.strip(),
+            "email": actor_email.strip(),
+            "role": actor_role.strip().upper(),
+        }).mappings().one())
+
+
 def create_employee_with_alias(
     write_engine: Engine,
     *,

@@ -84,6 +84,8 @@ from app.db import (
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
+    fetch_mita_unmapped_employees,
+    upsert_employee_preferred_alias,
     create_employee_with_alias,
     fetch_shift_target_headcounts,
     set_shift_target_headcount,
@@ -2086,6 +2088,7 @@ def create_app() -> FastAPI:
                 "page_title": "Alias nhân sự",
                 "msg": msg,
                 "data": fetch_alias_dashboard(engine),
+                "mita_unmapped": fetch_mita_unmapped_employees(engine),
                 "writes_enabled": bool(settings.allow_local_dev_writes),
                 "csrf_token": make_csrf_token(user, settings),
             },
@@ -2101,7 +2104,7 @@ def create_app() -> FastAPI:
         settings = get_settings()
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
         try:
-            res = create_employee_with_alias(
+            res = upsert_employee_preferred_alias(
                 get_write_engine(),
                 employee_code=form.get("employee_code", ""),
                 display_name=form.get("display_name", ""),
@@ -2112,7 +2115,8 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã thêm nhân viên {res['employeeCode']} ({res['aliasRaw']}) vào hệ thống."
+            verb = "Đã thêm nhân viên mới" if res.get("actionCode") == "CREATED" else "Đã map/cập nhật alias cho"
+            msg = f"✓ {verb} {res['employeeCode']} ({res['aliasRaw']})."
         except DBAPIError as exc:
             orig = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể thêm nhân viên: {orig}"

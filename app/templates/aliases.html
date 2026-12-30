@@ -11,44 +11,85 @@
       <h2 class="u-m-0">Danh sách Alias</h2>
       {% if can_edit %}
         <details class="alias-add-pop">
-          <summary class="btn btn-primary pr-btn-xs">+ Thêm nhân viên</summary>
-          <form method="post" action="/api/aliases/employee/create" class="alias-add-panel">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="alias-edit-title">+ Thêm nhân viên mới</div>
-            <label>Mã NV *
-              <input type="text" name="employee_code" placeholder="VD: PMK00250" required maxlength="30" autofocus>
-            </label>
-            <label>Họ và Tên (có dấu) *
-              <input type="text" name="display_name" placeholder="VD: Nguyễn Văn An" required maxlength="120">
-            </label>
-            <label>Tên Trên Lịch (Alias ưu tiên)
-              <input type="text" name="alias_raw" placeholder="VD: A AN (trống = lấy Họ Tên)" maxlength="80">
-            </label>
-            <div class="alias-add-grid">
-              <label>Chi nhánh
-                <select name="branch_code">
-                  <option value="">— Chọn —</option>
-                  {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
-                    <option value="{{ bc }}">{{ bc }}</option>
+          <summary class="btn btn-primary pr-btn-xs">+ Thêm / Map từ MITA{% if mita_unmapped %} ({{ mita_unmapped | length }}){% endif %}</summary>
+          <div class="alias-add-panel alias-add-panel-wide">
+            <div class="alias-add-head">
+              <strong>+ Thêm nhân viên &amp; Kéo danh sách chưa map từ MITA</strong>
+              <button type="button" class="lich-ed-close" data-alias-add-close title="Đóng">✕</button>
+            </div>
+            <div class="alias-add-split">
+              <div class="alias-mita-col">
+                <div class="alias-mita-title">
+                  <span>📥 Chưa có alias ưu tiên từ MITA</span>
+                  <span class="badge warn">{{ mita_unmapped | length }}</span>
+                </div>
+                <input type="search" id="mita-unmapped-search" class="alias-search-input" placeholder="🔍 Lọc mã NV, tên MITA...">
+                <div class="alias-mita-list">
+                  {% for m in mita_unmapped %}
+                    <div class="alias-mita-item" data-mita-row>
+                      <div class="alias-mita-info">
+                        <strong>{{ m.displayName }}</strong>
+                        <span class="muted">
+                          <code>{{ m.employeeCode }}</code>
+                          {% if m.deviceEmployeeCode and m.deviceEmployeeCode != m.employeeCode %} · Máy {{ m.deviceEmployeeCode }}{% endif %}
+                          {% if m.branchCode %} · {{ m.branchCode }}{% endif %}
+                        </span>
+                        <span class="muted alias-mita-stat">
+                          {% if m.lastPunchDate %}Chấm gần nhất: {{ m.lastPunchDate.strftime('%d/%m') }} ({{ m.punchCount30d }} lần/30n){% else %}Chưa có chấm công 30 ngày{% endif %}
+                        </span>
+                      </div>
+                      <button type="button"
+                              class="btn pr-btn-xs alias-mita-pick"
+                              data-mita-pick
+                              data-code="{{ m.employeeCode }}"
+                              data-name="{{ m.displayName }}"
+                              data-branch="{{ m.branchCode or '' }}"
+                              data-device="{{ m.deviceEmployeeCode or '' }}">Chọn →</button>
+                    </div>
+                  {% else %}
+                    <div class="muted alias-mita-empty">✓ Tất cả nhân viên MITA đang hoạt động đều đã có alias ưu tiên!</div>
                   {% endfor %}
-                </select>
-              </label>
-              <label>Bộ phận
-                <select name="dept_name">
-                  <option value="">— Chọn —</option>
-                  <option value="Kho Hàng">Kho Hàng</option>
-                  <option value="Bán Hàng">Bán Hàng</option>
-                </select>
-              </label>
+                </div>
+              </div>
+              <form method="post" action="/api/aliases/employee/create" class="alias-add-form-col" id="alias-create-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="alias-mita-title"><span>✎ Thông tin nhân viên &amp; Alias trên /lich</span></div>
+                <label>Mã NV *
+                  <input type="text" name="employee_code" id="alias-new-code" placeholder="VD: PMK00250 hoặc chọn từ MITA" required maxlength="30">
+                </label>
+                <label>Họ và Tên (có dấu) *
+                  <input type="text" name="display_name" id="alias-new-name" placeholder="VD: Hồ Văn An" required maxlength="120">
+                </label>
+                <label>Tên Trên Lịch (Alias ưu tiên) *
+                  <input type="text" name="alias_raw" id="alias-new-alias" placeholder="VD: A AN (hiện trên /lich)" required maxlength="80">
+                </label>
+                <div class="alias-add-grid">
+                  <label>Chi nhánh
+                    <select name="branch_code" id="alias-new-branch">
+                      <option value="">— Chọn —</option>
+                      {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
+                        <option value="{{ bc }}">{{ bc }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <label>Bộ phận
+                    <select name="dept_name" id="alias-new-dept">
+                      <option value="">— Chọn —</option>
+                      <option value="Kho Hàng">Kho Hàng</option>
+                      <option value="Bán Hàng">Bán Hàng</option>
+                    </select>
+                  </label>
+                </div>
+                <label>Mã máy chấm công MITA (tuỳ chọn)
+                  <input type="text" name="device_code" id="alias-new-device" placeholder="Tự điền khi chọn từ MITA" maxlength="30">
+                </label>
+                <div class="alias-edit-actions">
+                  <span class="muted pr-sub">Tạo mới nếu chưa có, hoặc tự gắn alias ưu tiên nếu đã có trên MITA.</span>
+                  <button type="submit" class="btn btn-primary pr-btn-xs">✓ Lưu / Kích hoạt</button>
+                </div>
+              </form>
             </div>
-            <label>Mã máy chấm công MITA (tuỳ chọn)
-              <input type="text" name="device_code" placeholder="Để trống nếu chưa có" maxlength="30">
-            </label>
-            <div class="alias-edit-actions">
-              <span class="muted pr-sub">Tự tạo nhân viên &amp; alias ưu tiên trên /lich.</span>
-              <button type="submit" class="btn btn-primary pr-btn-xs">✓ Tạo nhân viên</button>
-            </div>
-          </form>
+          </div>
         </details>
       {% endif %}
     </div>

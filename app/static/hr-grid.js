@@ -692,7 +692,41 @@
   document.addEventListener("input", function (evt) {
     if (evt.target && evt.target.id === "alias-quick-search") {
       applyAliasFilters();
+    } else if (evt.target && evt.target.id === "mita-unmapped-search") {
+      var q = normAliasVi(evt.target.value);
+      document.querySelectorAll("[data-mita-row]").forEach(function (row) {
+        row.hidden = Boolean(q && normAliasVi(row.textContent).indexOf(q) < 0);
+      });
     }
+  });
+  document.addEventListener("click", function (evt) {
+    var closeBtn = evt.target.closest("[data-alias-add-close]");
+    if (closeBtn) {
+      var pop = closeBtn.closest(".alias-add-pop");
+      if (pop) pop.open = false;
+      return;
+    }
+    var pickBtn = evt.target.closest("[data-mita-pick]");
+    if (!pickBtn) return;
+    var codeEl = document.getElementById("alias-new-code");
+    var nameEl = document.getElementById("alias-new-name");
+    var aliasEl = document.getElementById("alias-new-alias");
+    var branchEl = document.getElementById("alias-new-branch");
+    var devEl = document.getElementById("alias-new-device");
+    if (codeEl) codeEl.value = pickBtn.getAttribute("data-code") || "";
+    if (nameEl) nameEl.value = pickBtn.getAttribute("data-name") || "";
+    if (aliasEl) {
+      aliasEl.value = pickBtn.getAttribute("data-name") || "";
+      aliasEl.focus();
+      aliasEl.select();
+    }
+    if (branchEl) branchEl.value = pickBtn.getAttribute("data-branch") || "";
+    if (devEl) devEl.value = pickBtn.getAttribute("data-device") || "";
+    document.querySelectorAll("[data-mita-row]").forEach(function (r) {
+      r.classList.remove("is-picked");
+    });
+    var row = pickBtn.closest("[data-mita-row]");
+    if (row) row.classList.add("is-picked");
   });
   window.addEventListener("resize", function () {
     if (activeState) positionPopup(activeState.btn, activeState.panel);
