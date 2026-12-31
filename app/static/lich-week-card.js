@@ -318,7 +318,7 @@
     if (isPinned) return;
     hideCard();
   }, true);
-  document.addEventListener("dragstart", forceHideCard, true);
+  document.addEventListener("dragstart", hideCard, true);
   document.addEventListener("keydown", function (evt) {
     if (evt.key === "Escape") forceHideCard();
   });
