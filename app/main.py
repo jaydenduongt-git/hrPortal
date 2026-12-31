@@ -4072,17 +4072,21 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
-        form_data = await request.form()
+        raw_body = (await request.body()).decode("utf-8", errors="replace")
+        parsed_form = parse_qs(raw_body, keep_blank_values=True)
+        def _fv(key: str, default: str = "") -> str:
+            vals = parsed_form.get(key)
+            return vals[0] if vals else default
         settings = get_settings()
-        verify_csrf(request, user, settings, form_token=str(form_data.get("csrf_token", "")))
-        approve_all = str(form_data.get("approve_all_pending", "")) == "1"
-        approve_all_good = str(form_data.get("approve_all_good", "")) == "1"
-        tab = str(form_data.get("tab", "all")).strip()
-        grp = str(form_data.get("group", "ALL")).strip().upper()
-        branch_f = str(form_data.get("branch", "")).strip()
+        verify_csrf(request, user, settings, form_token=_fv("csrf_token", ""))
+        approve_all = _fv("approve_all_pending", "") == "1"
+        approve_all_good = _fv("approve_all_good", "") == "1"
+        tab = _fv("tab", "all").strip()
+        grp = _fv("group", "ALL").strip().upper()
+        branch_f = _fv("branch", "").strip()
         if approve_all_good:
-            df_raw = str(form_data.get("date_from", "")).strip()
-            dt_raw = str(form_data.get("date_to", "")).strip()
+            df_raw = _fv("date_from", "").strip()
+            dt_raw = _fv("date_to", "").strip()
             d_from = datetime.date.fromisoformat(df_raw) if df_raw else None
             d_to = datetime.date.fromisoformat(dt_raw) if dt_raw else None
             good_data = fetch_prelim_review(
@@ -4146,7 +4150,7 @@ def create_app() -> FastAPI:
             ids = fetch_pending_decision_ids(get_engine())
         else:
             ids = []
-            for raw in form_data.getlist("decision_ids"):
+            for raw in parsed_form.get("decision_ids", []):
                 s = str(raw).strip()
                 if s.isdigit():
                     ids.append(int(s))
