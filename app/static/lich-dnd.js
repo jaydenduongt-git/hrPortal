@@ -1331,8 +1331,274 @@
       window.__pmkRefreshJumpSession = function () {
         var cur = loadCtx();
         if (cur) renderBar(cur);
+        if (typeof window.__pmkRefreshQuickFilters === "function") {
+          window.__pmkRefreshQuickFilters();
+        }
       };
     }
+  }
+
+  function findNextDayCell(srcChip) {
+    var td = srcChip && srcChip.closest ? srcChip.closest("td.lich-cell[data-date]") : null;
+    if (!td) return null;
+    var nextTd = td.nextElementSibling;
+    while (nextTd && !nextTd.matches("td.lich-cell[data-drop-cell='1']")) {
+      nextTd = nextTd.nextElementSibling;
+    }
+    return nextTd;
+  }
+
+  function copyChipToNextDay(srcChip) {
+    if (!srcChip || srcChip.getAttribute("aria-disabled") === "true") {
+      showToast("⚠ Ô này đang khóa hoặc chỉ đọc.", "warn", false);
+      return;
+    }
+    var nextTd = findNextDayCell(srcChip);
+    if (!nextTd) {
+      showToast("⚠ Không có ngày kế tiếp đang mở khóa trong tuần này.", "warn", false);
+      return;
+    }
+    var assignmentId = srcChip.getAttribute("data-assignment-id");
+    var targetVersionId = nextTd.getAttribute("data-version-id");
+    var targetShiftCode = nextTd.getAttribute("data-shift-code");
+    var targetDate = nextTd.getAttribute("data-date");
+    if (!assignmentId || !targetVersionId || !targetShiftCode || !targetDate) return;
+    executeMove({
+      assignment_id: assignmentId,
+      target_version_id: targetVersionId,
+      target_shift_code: targetShiftCode,
+      target_date: targetDate,
+      copy_mode: true,
+    }, "USER");
+  }
+
+  function initInteractiveExtras() {
+    var activeQf = window.__pmkActiveQf || "all";
+
+    function updateQuickFilterCounts() {
+      var bar = document.getElementById("lich-quick-filters");
+      if (!bar) return;
+      var table = document.querySelector("table.lich-matrix");
+      if (!table) return;
+      var allChips = table.querySelectorAll(".lich-chip");
+      var overlapCnt = table.querySelectorAll(".lich-chip.lich-chip-warn").length;
+      var shortCnt = table.querySelectorAll("td.lich-cell.is-hc-short").length;
+      var psCnt = table.querySelectorAll(".lich-chip .lich-flag-dot.is-ps").length;
+      var flagsCnt = table.querySelectorAll(".lich-chip:has(.lich-flag-dot.is-early, .lich-flag-dot.is-late, .lich-flag-dot.is-note)").length;
+      var map = { all: allChips.length, overlap: overlapCnt, short: shortCnt, ps: psCnt, flags: flagsCnt };
+      Object.keys(map).forEach(function (k) {
+        var el = bar.querySelector('[data-qf-cnt="' + k + '"]');
+        if (el) el.textContent = "(" + map[k] + ")";
+      });
+    }
+
+    function applyQuickFilter(mode) {
+      activeQf = mode || "all";
+      window.__pmkActiveQf = activeQf;
+      var bar = document.getElementById("lich-quick-filters");
+      if (bar) {
+        bar.querySelectorAll("[data-lich-qf]").forEach(function (btn) {
+          btn.classList.toggle("ui-active", btn.getAttribute("data-lich-qf") === activeQf);
+        });
+      }
+      var table = document.querySelector("table.lich-matrix");
+      if (!table) return;
+      table.classList.remove("qf-overlap", "qf-short", "qf-ps", "qf-flags");
+      if (activeQf !== "all") table.classList.add("qf-" + activeQf);
+      table.querySelectorAll(".lich-chip").forEach(function (chip) {
+        chip.classList.remove("is-qf-hit");
+        if (activeQf === "overlap" && chip.classList.contains("lich-chip-warn")) chip.classList.add("is-qf-hit");
+        if (activeQf === "ps" && chip.querySelector(".lich-flag-dot.is-ps")) chip.classList.add("is-qf-hit");
+        if (activeQf === "flags" && chip.querySelector(".lich-flag-dot.is-early, .lich-flag-dot.is-late, .lich-flag-dot.is-note")) chip.classList.add("is-qf-hit");
+      });
+      table.querySelectorAll("tbody tr").forEach(function (tr) {
+        if (activeQf === "short") {
+          tr.classList.toggle("is-qf-row-dim", !tr.querySelector("td.lich-cell.is-hc-short"));
+        } else {
+          tr.classList.remove("is-qf-row-dim");
+        }
+      });
+      updateQuickFilterCounts();
+    }
+
+    window.__pmkRefreshQuickFilters = function () {
+      applyQuickFilter(window.__pmkActiveQf || "all");
+    };
+    window.__pmkRefreshQuickFilters();
+
+    function hideCtxMenu() {
+      var m = document.getElementById("lich-ctx-menu");
+      if (m) m.hidden = true;
+    }
+
+    function ensureCtxMenu() {
+      var m = document.getElementById("lich-ctx-menu");
+      if (m) return m;
+      m = document.createElement("div");
+      m.id = "lich-ctx-menu";
+      m.className = "lich-ctx-menu";
+      m.setAttribute("role", "menu");
+      m.hidden = true;
+      document.body.appendChild(m);
+      return m;
+    }
+
+    if (window.__pmkExtrasBound) return;
+    window.__pmkExtrasBound = true;
+
+    // 1. Quick-filter toolbar clicks
+    document.addEventListener("click", function (evt) {
+      var qfBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lich-qf]") : null;
+      if (qfBtn) {
+        evt.preventDefault();
+        applyQuickFilter(qfBtn.getAttribute("data-lich-qf") || "all");
+        return;
+      }
+      var menu = document.getElementById("lich-ctx-menu");
+      if (menu && !menu.hidden && !menu.contains(evt.target)) {
+        hideCtxMenu();
+      }
+    });
+
+    // 2. Alt+Click quick copy to next day
+    document.addEventListener("click", function (evt) {
+      if (!evt.altKey) return;
+      var chip = evt.target && evt.target.closest ? evt.target.closest(".lich-chip[data-assignment-id]") : null;
+      if (!chip) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      copyChipToNextDay(chip);
+    }, true);
+
+    // 3. Live hover spotlight across whole week for same employee
+    var hoveredEmp = "";
+    document.addEventListener("pointerover", function (evt) {
+      var chip = evt.target && evt.target.closest ? evt.target.closest("table.lich-matrix .lich-chip[data-emp-code]") : null;
+      if (!chip) return;
+      var code = (chip.getAttribute("data-emp-code") || "").toUpperCase();
+      if (!code || code === hoveredEmp) return;
+      hoveredEmp = code;
+      var table = chip.closest("table.lich-matrix");
+      if (!table) return;
+      table.classList.add("has-hover-emp");
+      table.querySelectorAll(".lich-chip[data-emp-code]").forEach(function (c) {
+        c.classList.toggle("is-hover-same", (c.getAttribute("data-emp-code") || "").toUpperCase() === code);
+      });
+    });
+    document.addEventListener("pointerout", function (evt) {
+      var fromChip = evt.target && evt.target.closest ? evt.target.closest("table.lich-matrix .lich-chip[data-emp-code]") : null;
+      if (!fromChip) return;
+      var toChip = evt.relatedTarget && evt.relatedTarget.closest ? evt.relatedTarget.closest("table.lich-matrix .lich-chip[data-emp-code]") : null;
+      if (toChip && (toChip.getAttribute("data-emp-code") || "").toUpperCase() === hoveredEmp) return;
+      hoveredEmp = "";
+      document.querySelectorAll("table.lich-matrix.has-hover-emp").forEach(function (t) {
+        t.classList.remove("has-hover-emp");
+        t.querySelectorAll(".lich-chip.is-hover-same").forEach(function (c) {
+          c.classList.remove("is-hover-same");
+        });
+      });
+    });
+
+    // 4. Right-click quick-action context menu on employee chip
+    document.addEventListener("contextmenu", function (evt) {
+      var chip = evt.target && evt.target.closest ? evt.target.closest("table.lich-matrix .lich-chip[data-assignment-id]") : null;
+      if (!chip) return;
+      evt.preventDefault();
+      var code = (chip.getAttribute("data-emp-code") || "").trim();
+      var name = (chip.getAttribute("data-emp-name") || code).trim();
+      var td = chip.closest("td.lich-cell");
+      var dateIso = td ? (td.getAttribute("data-date") || td.getAttribute("data-cell-date") || "") : "";
+      var isLocked = chip.getAttribute("aria-disabled") === "true";
+      var hasNext = !!findNextDayCell(chip);
+      var menu = ensureCtxMenu();
+      menu.innerHTML = "";
+
+      var head = document.createElement("div");
+      head.className = "lich-ctx-head";
+      head.textContent = name + " · " + code + (dateIso ? " · " + dateIso : "");
+      menu.appendChild(head);
+
+      function addAction(label, onClick, disabled) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "lich-ctx-item";
+        b.textContent = label;
+        if (disabled) b.disabled = true;
+        b.addEventListener("click", function () {
+          hideCtxMenu();
+          onClick();
+        });
+        menu.appendChild(b);
+      }
+
+      addAction("✎ Sửa / Đổi NV / Xóa", function () { chip.click(); }, isLocked);
+      addAction("⧉ Copy sang ngày mai (+1)", function () { copyChipToNextDay(chip); }, isLocked || !hasNext);
+      addAction("◎ Soi NV này cả tuần", function () {
+        var inp = document.getElementById("lich-spotlight");
+        if (inp) {
+          inp.value = name + " (" + code + ")";
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+          inp.focus();
+        }
+      }, false);
+      if (dateIso) {
+        var a = document.createElement("a");
+        a.className = "lich-ctx-item";
+        a.href = "/duyet-cong/so-bo?tab=all&date_from=" + encodeURIComponent(dateIso) +
+          "&date_to=" + encodeURIComponent(dateIso) +
+          "&hl_emp=" + encodeURIComponent(code) +
+          "&hl_date=" + encodeURIComponent(dateIso);
+        a.textContent = "↗ Sơ duyệt ngày " + dateIso;
+        a.addEventListener("click", hideCtxMenu);
+        menu.appendChild(a);
+      }
+
+      menu.hidden = false;
+      var mw = menu.offsetWidth || 220;
+      var mh = menu.offsetHeight || 160;
+      var lx = Math.min(Math.max(8, evt.clientX), window.innerWidth - mw - 8);
+      var ty = Math.min(Math.max(8, evt.clientY), window.innerHeight - mh - 8);
+      menu.style.left = Math.round(lx) + "px";
+      menu.style.top = Math.round(ty) + "px";
+    });
+
+    // 5. Keyboard shortcuts on /lich
+    document.addEventListener("keydown", function (evt) {
+      var tag = (evt.target && evt.target.tagName) ? evt.target.tagName.toLowerCase() : "";
+      var typing = tag === "input" || tag === "textarea" || tag === "select" || (evt.target && evt.target.isContentEditable);
+      if (evt.key === "Escape") {
+        hideCtxMenu();
+        if (window.__pmkActiveQf && window.__pmkActiveQf !== "all") {
+          applyQuickFilter("all");
+        }
+        return;
+      }
+      if (typing || evt.metaKey || evt.ctrlKey || evt.altKey) return;
+      if (evt.key === "/") {
+        var spot = document.getElementById("lich-spotlight");
+        if (spot) {
+          evt.preventDefault();
+          spot.focus();
+          spot.select();
+        }
+        return;
+      }
+      if (evt.key === "ArrowLeft") {
+        var prevArrow = document.querySelectorAll(".lich-wk-arrow")[0];
+        if (prevArrow) { evt.preventDefault(); prevArrow.click(); }
+        return;
+      }
+      if (evt.key === "ArrowRight") {
+        var nextArrow = document.querySelectorAll(".lich-wk-arrow")[1];
+        if (nextArrow) { evt.preventDefault(); nextArrow.click(); }
+        return;
+      }
+      if (evt.key >= "1" && evt.key <= "4") {
+        var brCode = "CN" + evt.key;
+        var brLink = document.querySelector('.lich-branches .lich-branch-btn[href*="branch=' + brCode + '"]');
+        if (brLink) { evt.preventDefault(); brLink.click(); }
+      }
+    });
   }
 
   function boot() {
@@ -1342,6 +1608,7 @@
     initSpotlight();
     initCalendarPicker();
     initJumpSessionBar();
+    initInteractiveExtras();
   }
 
   if (document.readyState === "loading") {

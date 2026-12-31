@@ -7334,3 +7334,129 @@ table.pr-table tbody tr.pr-row-lich-changed > td:first-child {
   background: #ffffff !important;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
 }
+
+/* Interactive /lich extras: Quick Filter Bar, Hover Spotlight, Context Menu */
+.lich-qf-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.lich-qf-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-right: 2px;
+}
+.lich-qf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.lich-qf-btn:hover {
+  border-color: var(--ui-active-solid);
+  color: var(--ui-active-border);
+}
+.lich-qf-cnt {
+  font-size: 10.5px;
+  opacity: 0.82;
+}
+.lich-qf-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+/* Quick-filter matching / dimming */
+table.lich-matrix.qf-overlap .lich-chip:not(.is-qf-hit),
+table.lich-matrix.qf-ps .lich-chip:not(.is-qf-hit),
+table.lich-matrix.qf-flags .lich-chip:not(.is-qf-hit) {
+  opacity: 0.2;
+}
+table.lich-matrix.qf-overlap .lich-chip.is-qf-hit,
+table.lich-matrix.qf-ps .lich-chip.is-qf-hit,
+table.lich-matrix.qf-flags .lich-chip.is-qf-hit {
+  box-shadow: 0 0 0 2px var(--ui-active-solid);
+}
+table.lich-matrix.qf-short tbody tr.is-qf-row-dim {
+  opacity: 0.28;
+}
+
+/* Live hover spotlight across whole week for same employee */
+table.lich-matrix.has-hover-emp .lich-chip:not(.is-hover-same) {
+  opacity: 0.35;
+  transition: opacity 0.1s;
+}
+table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
+  box-shadow: 0 0 0 2px var(--ui-active-solid), 0 2px 6px rgba(234, 88, 12, 0.25);
+  z-index: 2;
+}
+
+/* Right-click Quick-Action Context Menu */
+.lich-ctx-menu {
+  position: fixed;
+  z-index: 210;
+  min-width: 210px;
+  max-width: min(280px, calc(100vw - 16px));
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lich-ctx-menu[hidden] {
+  display: none !important;
+}
+.lich-ctx-head {
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #065f46;
+  background: #ecfdf5;
+  border-radius: 7px;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lich-ctx-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lich-ctx-item:hover:not(:disabled) {
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+}
+.lich-ctx-item:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}

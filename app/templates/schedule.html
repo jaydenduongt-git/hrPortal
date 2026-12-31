@@ -401,6 +401,15 @@
 <div id="lich-toast" class="lich-toast lich-toast-hidden"></div>
 
 <section class="card lich-matrix-card">
+  <div id="lich-quick-filters" class="lich-qf-bar" role="toolbar" aria-label="Lọc nhanh trên ma trận">
+    <span class="lich-qf-lbl">Lọc nhanh:</span>
+    <button type="button" class="lich-qf-btn ui-active" data-lich-qf="all">Tất cả <span class="lich-qf-cnt" data-qf-cnt="all"></span></button>
+    <button type="button" class="lich-qf-btn" data-lich-qf="overlap">⚠ Trùng ca <span class="lich-qf-cnt" data-qf-cnt="overlap"></span></button>
+    <button type="button" class="lich-qf-btn" data-lich-qf="short">Thiếu định biên <span class="lich-qf-cnt" data-qf-cnt="short"></span></button>
+    <button type="button" class="lich-qf-btn" data-lich-qf="ps">Ca PS <span class="lich-qf-cnt" data-qf-cnt="ps"></span></button>
+    <button type="button" class="lich-qf-btn" data-lich-qf="flags">Sớm/Trễ/Ghi chú <span class="lich-qf-cnt" data-qf-cnt="flags"></span></button>
+    <span class="lich-qf-hint" title="Phím tắt: ← / → đổi tuần · 1–4 đổi chi nhánh · / tìm nhân viên · Alt+Click nhân bản sang ngày mai · Chuột phải vào tên để mở menu nhanh · Esc đóng">⌨ Phím tắt: ←/→ tuần · 1–4 CN · / soi NV · Alt+Click copy +1 ngày</span>
+  </div>
   <div class="table-wrap lich-matrix-wrap">
     <table class="lich-matrix">
       <thead>
@@ -582,6 +591,7 @@
                   {% set act_cnt = items | length %}
                   {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
                   <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+                      data-cell-date="{{ d.isoformat() }}"
                       {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ sec.versionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                     {% if sh_target is not none %}
                       <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
@@ -646,6 +656,7 @@
               {% set act_cnt = items | length %}
               {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
               <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+                  data-cell-date="{{ d.isoformat() }}"
                   {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ matrix.activeVersionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                 {% if sh_target is not none %}
                   <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
