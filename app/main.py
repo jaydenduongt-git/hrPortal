@@ -2465,6 +2465,7 @@ def create_app() -> FastAPI:
                 "unresolved_items": fetch_unresolved_schedule_employees(
                     engine,
                     branch_code=None if safe_group == "BAN_HANG" else str(matrix_data.get("activeBranch") or ""),
+                    schedule_group=safe_group,
                 ),
                 "matrix": matrix_data,
                 "today_vn": today_vn,

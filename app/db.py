@@ -4461,32 +4461,32 @@ def fetch_unresolved_schedule_employees(
     engine: Engine,
     *,
     branch_code: str | None = None,
+    schedule_group: str | None = None,
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """Read PENDING unresolved Excel schedule names via hr.\"vwSchedUnresolvedEmployees\"."""
+    clauses: list[str] = []
+    params: dict[str, Any] = {"lim": max(1, min(int(limit), 200))}
     if branch_code:
-        sql = text(
-            """
-            SELECT "unresolvedId", "batchId", "versionId", "branchCode", "shiftCode",
-                   "attendanceDate", "sourceFile", "sourceTab", "rawName", "lookupKey", "createdDate"
-            FROM hr."vwSchedUnresolvedEmployees"
-            WHERE "branchCode" = :bc
-            ORDER BY "attendanceDate" ASC, "shiftCode" ASC, "rawName" ASC
-            LIMIT :lim
-            """
-        )
-        params: dict[str, Any] = {"bc": branch_code.strip().upper(), "lim": max(1, min(limit, 200))}
-    else:
-        sql = text(
-            """
-            SELECT "unresolvedId", "batchId", "versionId", "branchCode", "shiftCode",
-                   "attendanceDate", "sourceFile", "sourceTab", "rawName", "lookupKey", "createdDate"
-            FROM hr."vwSchedUnresolvedEmployees"
-            ORDER BY "attendanceDate" ASC, "branchCode" ASC, "shiftCode" ASC, "rawName" ASC
-            LIMIT :lim
-            """
-        )
-        params = {"lim": max(1, min(limit, 200))}
+        clauses.append('UPPER(u."branchCode") = :bc')
+        params["bc"] = branch_code.strip().upper()
+    if schedule_group:
+        clauses.append("COALESCE(st.\"scheduleGroup\", 'KHO_HANG') = :grp")
+        params["grp"] = schedule_group.strip().upper()
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    sql = text(
+        f"""
+        SELECT u."unresolvedId", u."batchId", u."versionId", u."branchCode", u."shiftCode",
+               u."attendanceDate", u."sourceFile", u."sourceTab", u."rawName", u."lookupKey", u."createdDate"
+        FROM hr."vwSchedUnresolvedEmployees" u
+        LEFT JOIN hr."vwShiftTargetHeadcounts" st
+          ON UPPER(st."branchCode") = UPPER(u."branchCode")
+         AND REPLACE(UPPER(st."shiftCode"), 'Đ', 'D') = REPLACE(UPPER(u."shiftCode"), 'Đ', 'D')
+        {where_sql}
+        ORDER BY u."attendanceDate" ASC, u."branchCode" ASC, u."shiftCode" ASC, u."rawName" ASC
+        LIMIT :lim
+        """
+    )
     with engine.connect() as conn:
         return [dict(r) for r in conn.execute(sql, params).mappings().all()]
 
