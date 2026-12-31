@@ -7044,3 +7044,32 @@ a[aria-current="page"],
 .pr-sort-link.is-active {
   color: var(--ui-active-border);
 }
+
+/* Visual separation line between Bộ Phận groups in /duyet-cong/so-bo */
+tr.pr-group-sep td.pr-group-sep-cell {
+  background: #fff7ed;
+  border-top: 3px solid var(--ui-active-solid);
+  border-bottom: 1px solid #fed7aa;
+  color: #9a3412;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.pr-group-sep-label {
+  position: sticky;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pr-group-sep-cnt {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 11px;
+  font-weight: 700;
+}

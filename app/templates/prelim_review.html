@@ -307,7 +307,20 @@
         </tr>
       </thead>
       <tbody>
+        {% set pr_ns = namespace(prev_group=none) %}
+        {% set pr_grp_labels = {'BAN_HANG': 'Bán Hàng', 'KHO_HANG': 'Kho Hàng'} %}
+        {% set pr_total_cols = (selected_columns | length) + 2 %}
         {% for r in review.rows %}
+        {% if not review.sort_by and r.scheduleGroup != pr_ns.prev_group %}
+          {% set pr_grp_key = r.scheduleGroup or 'KHAC' %}
+          {% set pr_grp_cnt = review.rows | selectattr('scheduleGroup', 'equalto', r.scheduleGroup) | list | length %}
+          <tr class="pr-group-sep" data-group-sep="{{ pr_grp_key }}">
+            <td colspan="{{ pr_total_cols }}" class="pr-group-sep-cell">
+              <span class="pr-group-sep-label">Bộ phận: {{ pr_grp_labels.get(pr_grp_key, pr_grp_key) }} <span class="pr-group-sep-cnt">{{ pr_grp_cnt }} dòng</span></span>
+            </td>
+          </tr>
+          {% set pr_ns.prev_group = r.scheduleGroup %}
+        {% endif %}
         <tr class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
           <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write and r.decisionId and r.decisionStatus == 'PENDING' %}
