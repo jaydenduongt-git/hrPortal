@@ -803,7 +803,15 @@
       var detInit = document.querySelector("details.lich-cal-picker");
       if (detInit) {
         var popInit = detInit.querySelector(".lich-cal-popover");
-        if (savedYr && popInit) selectCalYear(popInit, savedYr);
+        if (shouldReopen && savedYr && popInit) {
+          selectCalYear(popInit, savedYr);
+        } else if (popInit) {
+          // Keep year tab synced with the server-rendered active week (matches orange Tuần button)
+          var serverActTab = popInit.querySelector("[data-lich-cal-yr].is-active");
+          if (serverActTab) {
+            sessionStorage.setItem(CAL_YR_KEY, serverActTab.getAttribute("data-lich-cal-yr") || "");
+          }
+        }
         if (shouldReopen || isCalPinned()) {
           detInit.open = true;
           if (shouldReopen) sessionStorage.removeItem(CAL_REOPEN_KEY);
@@ -814,7 +822,7 @@
       /* ignore */
     }
 
-    function swapBranchSmooth(url, keepCalOpen) {
+    function swapBranchSmooth(url, keepCalOpen, keepYearTab) {
       var curPop = document.querySelector("details.lich-cal-picker .lich-cal-popover");
       var curActiveYr = "";
       if (curPop) {
@@ -852,7 +860,18 @@
             var oldPop = oldDet.querySelector(".lich-cal-popover");
             var newPop = newDet.querySelector(".lich-cal-popover");
             if (oldPop && newPop) {
-              if (curActiveYr) selectCalYear(newPop, curActiveYr);
+              if (keepYearTab && curActiveYr) {
+                selectCalYear(newPop, curActiveYr);
+              } else {
+                var srvTab = newPop.querySelector("[data-lich-cal-yr].is-active");
+                if (srvTab) {
+                  try {
+                    sessionStorage.setItem(CAL_YR_KEY, srvTab.getAttribute("data-lich-cal-yr") || "");
+                  } catch (_e) {
+                    /* ignore */
+                  }
+                }
+              }
               oldPop.innerHTML = newPop.innerHTML;
               var newBody = oldPop.querySelector(".lich-cal-body");
               if (newBody) newBody.scrollTop = oldScroll;
@@ -896,7 +915,7 @@
             var nMain = doc.querySelector("main");
             if (oMain && nMain) {
               oMain.innerHTML = nMain.innerHTML;
-              if (curActiveYr) {
+              if (keepYearTab && curActiveYr) {
                 var np = oMain.querySelector(".lich-cal-popover");
                 if (np) selectCalYear(np, curActiveYr);
               }
@@ -945,14 +964,17 @@
         if (href) {
           evt.preventDefault();
           var inPicker = !!brBtn.closest(".lich-cal-popover");
-          try {
-            var p0 = document.querySelector(".lich-cal-popover");
-            var actTab = p0 ? p0.querySelector("[data-lich-cal-yr].is-active") : null;
-            if (actTab) sessionStorage.setItem(CAL_YR_KEY, actTab.getAttribute("data-lich-cal-yr") || "");
-          } catch (_e) {
-            /* ignore */
+          var isBranchSwitch = brBtn.matches(".lich-cal-br-btn, .lich-branches .lich-branch-btn");
+          if (isBranchSwitch) {
+            try {
+              var p0 = document.querySelector(".lich-cal-popover");
+              var actTab = p0 ? p0.querySelector("[data-lich-cal-yr].is-active") : null;
+              if (actTab) sessionStorage.setItem(CAL_YR_KEY, actTab.getAttribute("data-lich-cal-yr") || "");
+            } catch (_e) {
+              /* ignore */
+            }
           }
-          swapBranchSmooth(href, inPicker);
+          swapBranchSmooth(href, inPicker, isBranchSwitch);
           return;
         }
       }
