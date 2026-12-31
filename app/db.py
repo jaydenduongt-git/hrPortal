@@ -2645,9 +2645,11 @@ def fetch_schedule_matrix_unified(
         r["periodStart"]: {"status": "DRAFT", "count": int(r["cnt"])}
         for r in week_counts_rows
     }
-    cal_years_set = {2025, 2026, 2027, 2028, active_week.isocalendar()[0]}
+    cal_max_yr = max(2026, datetime.date.today().year + 2)
+    cal_years_set = set(range(2026, cal_max_yr + 1)) | {active_week.isocalendar()[0]}
     for ws in created_weeks:
         cal_years_set.add(ws.isocalendar()[0])
+    cal_years_set = {y for y in cal_years_set if y >= 2026}
     calendar_years: list[dict[str, Any]] = []
     for yr in sorted(cal_years_set):
         last_iso_week = datetime.date(yr, 12, 28).isocalendar()[1]
@@ -3022,9 +3024,11 @@ def fetch_schedule_matrix(
     }
 
     # Build all-years ISO week calendar (2025..2028 + any year with data in PG)
-    cal_years_set = {2025, 2026, 2027, 2028, active_week.isocalendar()[0]}
+    cal_max_yr = max(2026, datetime.date.today().year + 2)
+    cal_years_set = set(range(2026, cal_max_yr + 1)) | {active_week.isocalendar()[0]}
     for ws in created_weeks:
         cal_years_set.add(ws.isocalendar()[0])
+    cal_years_set = {y for y in cal_years_set if y >= 2026}
     calendar_years: list[dict[str, Any]] = []
     for yr in sorted(cal_years_set):
         # ISO week count for yr (52 or 53)
@@ -4779,7 +4783,7 @@ def generate_weeks_from_anchor(
     actor_email: str,
     actor_role: str,
 ) -> list[dict[str, Any]]:
-    """Preview (commit=False) or generate (commit=True) 1..12 weekly DRAFTs from the full 7-day anchor week."""
+    """Preview (commit=False) or generate (commit=True) 1..104 weekly DRAFTs (up to 2 years) from the anchor week."""
     sql = text(
         """
         SELECT * FROM hr."fnGenerateWeeksFromAnchor"(

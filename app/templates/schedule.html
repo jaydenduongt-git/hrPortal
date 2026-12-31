@@ -647,7 +647,7 @@
 {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
 <details class="card lich-gen">
   <summary class="lich-gen-summary">
-    <span>↻ Tạo bản nháp lịch xoay ca 12 tuần (<code>DRAFT</code>)</span>
+    <span>↻ Tạo bản nháp lịch xoay ca trước tới 2 năm (<code>DRAFT</code> · 1–104 tuần)</span>
     <span class="muted">Mở công cụ sinh lịch từ Nguyên Tắc</span>
   </summary>
   <form method="post" action="/api/schedule/generate-12w" class="lich-gen-form">
@@ -664,12 +664,12 @@
       <input type="date" name="target_start" value="2027-01-04" required>
     </label>
     <label class="lich-gen-field">
-      <span>Số tuần (1–12)</span>
-      <input type="number" name="weeks" value="12" min="1" max="12" required>
+      <span>Số tuần (1–104 · tối đa 2 năm)</span>
+      <input type="number" name="weeks" value="12" min="1" max="104" required>
     </label>
     <div class="lich-gen-submit">
       <button type="submit" name="commit" value="0" class="btn lich-ctl-btn" {% if not writes_enabled %}disabled{% endif %}>🔎 Xem trước</button>
-      <button type="submit" name="commit" value="1" class="btn btn-primary lich-ctl-btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp 12 tuần</button>
+      <button type="submit" name="commit" value="1" class="btn btn-primary lich-ctl-btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp lịch</button>
     </div>
   </form>
 </details>

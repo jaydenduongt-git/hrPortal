@@ -4555,7 +4555,7 @@ def create_app() -> FastAPI:
         try:
             anchor_monday = datetime.date.fromisoformat(form.get("anchor_monday", "2026-12-28").strip())
             target_start = datetime.date.fromisoformat(form.get("target_start", "2027-01-04").strip())
-            weeks = max(1, min(int(form.get("weeks", "12")), 12))
+            weeks = max(1, min(int(form.get("weeks", "12")), 104))
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
