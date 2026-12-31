@@ -553,7 +553,11 @@
 
   document.addEventListener("submit", function (evt) {
     var form = evt.target;
-    if (!form || !form.classList || !form.classList.contains("pr-inline-form")) return;
+    if (!form || !form.classList) return;
+    var isInline = form.classList.contains("pr-inline-form");
+    var isModal = form.classList.contains("pr-modal-form");
+    if (!isInline && !isModal) return;
+    if (isModal && (!evt.submitter || evt.submitter.value !== "save_draft")) return;
     var empInp = form.querySelector('input[name="employee_code"]');
     var dtInp = form.querySelector('input[name="attendance_date"]');
     var shiftInp = form.querySelector('input[name="shift_code"]');
