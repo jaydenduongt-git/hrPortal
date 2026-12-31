@@ -4173,6 +4173,7 @@ def create_app() -> FastAPI:
         request: Request,
         employee_code: str = Query(...),
         week_start: str = Query(...),
+        focus_date: str = Query(default=""),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -4180,8 +4181,19 @@ def create_app() -> FastAPI:
             ws = datetime.date.fromisoformat(week_start.strip()[:10])
         except ValueError:
             return HTMLResponse(content="")
+        fd: datetime.date | None = None
+        if focus_date.strip():
+            try:
+                fd = datetime.date.fromisoformat(focus_date.strip()[:10])
+            except ValueError:
+                fd = None
         ws_monday = ws - datetime.timedelta(days=ws.weekday())
-        snap = fetch_employee_week_snapshot(engine, employee_code=employee_code, week_start=ws_monday)
+        snap = fetch_employee_week_snapshot(
+            engine,
+            employee_code=employee_code,
+            week_start=ws_monday,
+            focus_date=fd or ws,
+        )
         if not snap:
             return HTMLResponse(content="")
         return TEMPLATES.TemplateResponse(

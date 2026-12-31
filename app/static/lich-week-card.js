@@ -105,7 +105,8 @@
     var empCode = (chip.getAttribute("data-emp-code") || "").trim().toUpperCase();
     var weekStart = findWeekStart(chip);
     if (!empCode || !weekStart) return;
-    var key = empCode + "|" + weekStart;
+    var focusDate = weekStart;
+    var key = empCode + "|" + weekStart + "|" + focusDate;
     if (cache.has(key)) {
       var cached = cache.get(key);
       if (!cached) return;
@@ -117,7 +118,9 @@
       "/partials/lich/employee-week-card?employee_code=" +
       encodeURIComponent(empCode) +
       "&week_start=" +
-      encodeURIComponent(weekStart);
+      encodeURIComponent(weekStart) +
+      "&focus_date=" +
+      encodeURIComponent(focusDate);
     fetch(url, { headers: { "HX-Request": "true" } })
       .then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (html) {

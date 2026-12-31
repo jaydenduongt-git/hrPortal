@@ -4103,10 +4103,12 @@ def fetch_employee_week_snapshot(
     *,
     employee_code: str,
     week_start: datetime.date,
+    focus_date: datetime.date | None = None,
 ) -> dict[str, Any] | None:
-    """Return full 7-day schedule + overlap warnings + MITA punch pulse for one employee week."""
+    """Return full 7-day schedule + focus date + latest unlocked month summary + MITA punches."""
     code = employee_code.strip().upper()
     week_end = week_start + datetime.timedelta(days=6)
+    fd = focus_date if (focus_date and week_start <= focus_date <= week_end) else week_start
     sql_sched = text(
         """
         SELECT
@@ -4132,9 +4134,37 @@ def fetch_employee_week_snapshot(
         ORDER BY "attendanceDate" ASC, "shiftCode" ASC
         """
     )
+    sql_open_month = text(
+        """
+        SELECT "periodMonth", "periodStatus"
+        FROM hr."vwPayrollPeriodStatus"
+        WHERE "periodStatus" <> 'LOCKED'
+        ORDER BY "periodMonth" DESC
+        LIMIT 1
+        """
+    )
+    sql_month = text(
+        """
+        SELECT "attendanceDate", "branchCode", "shiftStartLocal", "shiftEndLocal"
+        FROM hr."vwScheduleMatrix"
+        WHERE UPPER("employeeCode") = :code
+          AND "attendanceDate" BETWEEN CAST(:m_from AS DATE) AND CAST(:m_to AS DATE)
+        ORDER BY "attendanceDate" ASC
+        """
+    )
     with engine.connect() as conn:
         sched_rows = [dict(r) for r in conn.execute(sql_sched, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
         punch_rows = [dict(r) for r in conn.execute(sql_punch, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
+        open_p = conn.execute(sql_open_month).mappings().first()
+        if open_p and open_p.get("periodMonth"):
+            m_start = open_p["periodMonth"]
+            m_status = str(open_p.get("periodStatus") or "OPEN")
+        else:
+            m_start = fd.replace(day=1)
+            m_status = "OPEN"
+        next_m = (m_start.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+        m_end = next_m - datetime.timedelta(days=1)
+        month_rows = [dict(r) for r in conn.execute(sql_month, {"code": code, "m_from": m_start, "m_to": m_end}).mappings().all()]
     if not sched_rows and not punch_rows:
         return None
 
@@ -4226,6 +4256,7 @@ def fetch_employee_week_snapshot(
             "dateStr": d.strftime("%d/%m"),
             "shortTxt": short_txt,
             "isOff": len(items) == 0,
+            "isFocus": d == fd,
             "isMulti": len(items) > 1,
             "hasWarn": has_warn,
             "hasEarly": has_early,
@@ -4237,12 +4268,34 @@ def fetch_employee_week_snapshot(
             "punchSummary": punch_summary,
         })
 
+    focus_items = by_day.get(fd, [])
+    focus_shifts = [
+        f"{str(x['shiftCode'])} ({_fmt_hhmm(x.get('shiftStartLocal'))}–{_fmt_hhmm(x.get('shiftEndLocal'))})"
+        for x in focus_items
+    ]
+    month_min = 0
+    month_days: set[datetime.date] = set()
+    month_branches: set[str] = set()
+    for mr in month_rows:
+        month_days.add(mr["attendanceDate"])
+        if mr.get("branchCode"):
+            month_branches.add(str(mr["branchCode"]))
+        ms_m = _to_min(mr.get("shiftStartLocal"))
+        me_m = _to_min(mr.get("shiftEndLocal"))
+        if ms_m is not None and me_m is not None:
+            mdur = me_m - ms_m
+            if mdur <= 0:
+                mdur += 1440
+            month_min += mdur
+
     first = sched_rows[0] if sched_rows else punch_rows[0]
     total_hours = round(total_min / 60.0, 1)
     return {
         "employeeCode": code,
         "displayName": str(first.get("displayName") or code),
         "nickName": str(first.get("employeeNickName") or first.get("displayName") or code),
+        "focusDateLabel": f"{day_labels[fd.weekday()]} {fd.strftime('%d/%m/%Y')}",
+        "focusShifts": focus_shifts,
         "weekStartStr": week_start.strftime("%d/%m"),
         "weekEndStr": week_end.strftime("%d/%m/%Y"),
         "totalShifts": len(sched_rows),
@@ -4253,6 +4306,14 @@ def fetch_employee_week_snapshot(
         "branches": sorted(branches),
         "isMultiBranch": len(branches) > 1,
         "groups": sorted(groups),
+        "month": {
+            "label": f"Tháng {m_start.month:02d}/{m_start.year}",
+            "status": m_status,
+            "totalShifts": len(month_rows),
+            "workDays": len(month_days),
+            "totalHours": round(month_min / 60.0, 1),
+            "branches": sorted(month_branches),
+        },
         "days": days_out,
         "warnings": warnings[:4],
         "notes": notes[:3],

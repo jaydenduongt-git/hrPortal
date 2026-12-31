@@ -1,18 +1,18 @@
 <div class="lwc-card" role="tooltip" aria-label="Tổng quan tuần của {{ s.displayName }}">
   <div class="lwc-head">
     <div class="lwc-title">
+      <code class="lwc-code">{{ s.employeeCode }}</code>
+      <span class="lwc-sep">·</span>
+      <span class="lwc-fullname">{{ s.displayName }}</span>
+      <span class="lwc-sep">·</span>
       <strong>{{ s.nickName }}</strong>
-      {% if s.displayName and s.displayName != s.nickName %}
-        <span class="lwc-fullname">{{ s.displayName }}</span>
-      {% endif %}
     </div>
     <div class="lwc-meta">
-      <code>{{ s.employeeCode }}</code>
-      {% if s.groups %} · {{ s.groups | join(', ') }}{% endif %}
-      · {{ s.weekStartStr }}–{{ s.weekEndStr }}
+      {% if s.groups %}{{ s.groups | join(', ') }} · {% endif %}<span class="lwc-focus-date">{{ s.focusDateLabel }}</span>
     </div>
   </div>
 
+  <div class="lwc-sec-head">Tuần {{ s.weekStartStr }}–{{ s.weekEndStr }}</div>
   <div class="lwc-kpis">
     <span class="lwc-kpi"><strong>{{ s.totalShifts }}</strong> ca</span>
     <span class="lwc-kpi{% if s.isOverHours %} is-warn{% endif %}"><strong>{{ s.totalHours }}h</strong></span>
@@ -26,7 +26,7 @@
 
   <div class="lwc-week-grid">
     {% for d in s.days %}
-      <div class="lwc-day{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
+      <div class="lwc-day{% if d.isFocus %} is-focus{% endif %}{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
            title="{{ d.label }} {{ d.dateStr }}{% if d.detail %}: {{ d.detail }}{% endif %}">
         <span class="lwc-day-lbl">{{ d.label }}</span>
         <span class="lwc-day-val">{{ d.shortTxt }}</span>
@@ -41,6 +41,26 @@
       </div>
     {% endfor %}
   </div>
+
+  {% if s.focusShifts %}
+    <div class="lwc-focus-shifts">
+      <strong>{{ s.focusDateLabel }}:</strong> {{ s.focusShifts | join(' · ') }}
+    </div>
+  {% endif %}
+
+  {% if s.month %}
+    <div class="lwc-month-box">
+      <div class="lwc-sec-head">{{ s.month.label }} <span class="lwc-open-tag">chưa khóa</span></div>
+      <div class="lwc-kpis">
+        <span class="lwc-kpi"><strong>{{ s.month.totalShifts }}</strong> ca</span>
+        <span class="lwc-kpi"><strong>{{ s.month.workDays }}</strong> ngày</span>
+        <span class="lwc-kpi"><strong>{{ s.month.totalHours }}h</strong></span>
+        {% if s.month.branches %}
+          <span class="lwc-kpi"><strong>{{ s.month.branches | join('+') }}</strong></span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
 
   {% if s.warnings %}
     <div class="lwc-section is-warn">
