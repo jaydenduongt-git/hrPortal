@@ -6911,3 +6911,30 @@ td.lich-cell.lich-drop-over {
   text-align: left;
   opacity: 0.88;
 }
+
+/* 1-click Branch Switcher inside Lịch Kho Hàng calendar picker header */
+.lich-cal-br-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.lich-cal-br-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: none;
+  transition: background 0.12s, color 0.12s;
+}
+.lich-cal-br-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+.lich-cal-br-btn.is-active {
+  background: #ffffff;
+  color: #065f46;
+}
