@@ -22,13 +22,16 @@ class SyncDaemonUnitTests(unittest.TestCase):
         fp_queries = build_probe_queries()
         # Slice 2A: dbo.tbl_ShiftPunchRules retired from MITA sync (PG owns expectedPunches)
         self.assertNotIn("dbo.tbl_ShiftPunchRules", fp_queries)
+        # Legacy payroll copy retired: HR Portal owns final attendance records
+        self.assertNotIn("dbo.tbl_AttendancePayrollFinal", fp_queries)
+        self.assertNotIn("dbo.tbl_AttendancePayrollFinal", build_day_probe_queries())
         self.assertIn("TenChamCong", fp_queries["dbo.NHANVIEN"])
         queries = [
             *[(f"fp:{k}", v) for k, v in fp_queries.items()],
             *[(f"day:{k}", v) for k, v in build_day_probe_queries().items()],
             ("sinceId", build_mita_select_since_id_sql()),
         ]
-        self.assertEqual(len(queries), 8)
+        self.assertEqual(len(queries), 6)
         for label, sql in queries:
             assert_readonly_mita_sql(sql)
             self.assertNotIn(";", sql, f"Semicolon found in probe for {label}")

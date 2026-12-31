@@ -76,7 +76,10 @@ def default_reconcile_window(
 
 
 def build_day_probe_queries() -> dict[str, str]:
-    """Read-only per-day aggregate queries on MITACOSQL (SUM(ID) / SUM(minutes), no BINARY_CHECKSUM)."""
+    """Read-only per-day aggregate queries on MITACOSQL (SUM(ID), no BINARY_CHECKSUM).
+
+    Legacy dbo.tbl_AttendancePayrollFinal copy is retired — HR Portal owns final attendance.
+    """
     return {
         "dbo.CheckInOut": (
             "SELECT CAST(GioCham AS DATE) AS attendanceDate, "
@@ -86,15 +89,6 @@ def build_day_probe_queries() -> dict[str, str]:
             "FROM dbo.CheckInOut "
             "WHERE GioCham >= :start_date AND GioCham < :end_date "
             "GROUP BY CAST(GioCham AS DATE)"
-        ),
-        "dbo.tbl_AttendancePayrollFinal": (
-            "SELECT CAST(attendanceDate AS DATE) AS attendanceDate, "
-            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
-            "CAST(ISNULL(SUM(CAST(ISNULL(totalWorkingMinutesAdj, 0) AS BIGINT)), 0) AS BIGINT) AS metricValue, "
-            "CAST(NULL AS BIGINT) AS maxId "
-            "FROM dbo.tbl_AttendancePayrollFinal "
-            "WHERE attendanceDate >= :start_date AND attendanceDate < :end_date "
-            "GROUP BY CAST(attendanceDate AS DATE)"
         ),
     }
 
@@ -119,27 +113,9 @@ def _fetch_pg_daily_aggregates(
         GROUP BY 1
         """
     )
-    payroll_sql = text(
-        """
-        SELECT
-            p."attendanceDate" AS "attendanceDate",
-            COUNT(*)::BIGINT AS "rowCount",
-            COALESCE(SUM(p."totalWorkingMin"), 0)::BIGINT AS "metricValue",
-            NULL::BIGINT AS "maxId"
-        FROM hr."corePayrollFinal" p
-        JOIN hr."coreEmployee" e
-          ON e."employeeId" = p."employeeId" AND e."isCurrent" = TRUE
-        WHERE p."isCurrent" = TRUE
-          AND e."employeeCode" NOT LIKE 'DEMO%'
-          AND p."attendanceDate" >= :start_date
-          AND p."attendanceDate" < :end_date
-        GROUP BY 1
-        """
-    )
     params = {"start_date": start_date, "end_date": end_date}
     with pg_eng.connect() as conn:
         punch_rows = conn.execute(punch_sql, params).mappings().all()
-        payroll_rows = conn.execute(payroll_sql, params).mappings().all()
     return {
         "dbo.CheckInOut": {
             r["attendanceDate"]: {
@@ -148,14 +124,6 @@ def _fetch_pg_daily_aggregates(
                 "maxId": int(r["maxId"]) if r["maxId"] is not None else None,
             }
             for r in punch_rows
-        },
-        "dbo.tbl_AttendancePayrollFinal": {
-            r["attendanceDate"]: {
-                "rowCount": int(r["rowCount"] or 0),
-                "metricValue": int(r["metricValue"] or 0),
-                "maxId": None,
-            }
-            for r in payroll_rows
         },
     }
 
@@ -189,7 +157,7 @@ def _reconcile_and_save_days(
     records: list[dict[str, Any]] = []
     cur_d = start_date
     while cur_d < end_date:
-        for tbl in ("dbo.CheckInOut", "dbo.tbl_AttendancePayrollFinal"):
+        for tbl in ("dbo.CheckInOut",):
             m = mita_agg[tbl].get(cur_d, {"rowCount": 0, "metricValue": 0, "maxId": None})
             p = pg_agg[tbl].get(cur_d, {"rowCount": 0, "metricValue": 0, "maxId": None})
             status_code = classify_day_status(
@@ -292,13 +260,6 @@ def build_probe_queries() -> dict[str, str]:
             "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
             "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(MaNhanVien, MaChamCong, TenNhanVien, TenChamCong, MaKhuVuc, MaPhongBan, ChucVu, NgayVaoLamViec, NghiViecTamThoi)) AS VARCHAR(64)) AS sourceChecksum "
             "FROM dbo.NHANVIEN"
-        ),
-        "dbo.tbl_AttendancePayrollFinal": (
-            "SELECT CAST(NULL AS BIGINT) AS maxId, "
-            "CAST(COUNT(*) AS BIGINT) AS [rowCount], "
-            "CAST(CHECKSUM_AGG(BINARY_CHECKSUM(employeeNum, attendanceDate, shiftAssigned, totalWorkingMinutesAdj, dayMinutesAdj, nightMinutesAdj, totalOtMinutesAdj, totalManDay, punchStatusFlag)) AS VARCHAR(64)) AS sourceChecksum "
-            "FROM dbo.tbl_AttendancePayrollFinal "
-            "WHERE attendanceDate >= :start_date AND attendanceDate < :end_date"
         ),
         "dbo.tbl_attendanceSchedDailyApproved": (
             "SELECT CAST(NULL AS BIGINT) AS maxId, "
@@ -639,25 +600,18 @@ def run_sync_cycle(
                 for r in pre_recon
                 if r["sourceTable"] == "dbo.CheckInOut" and r["statusCode"] in {"MISSING", "PARTIAL", "CHANGED"}
             )
-            gap_payroll_dates = sorted(
-                r["attendanceDate"]
-                for r in pre_recon
-                if r["sourceTable"] == "dbo.tbl_AttendancePayrollFinal"
-                and r["statusCode"] in {"MISSING", "PARTIAL", "CHANGED"}
-            )
 
             prev_fp = _load_prev_fingerprints(pg_eng)
-            # Probe fingerprints over the full reconciliation window (45d) so older approval-flag edits are caught
+            # Probe fingerprints over the full reconciliation window (45d) so older edits are caught
             fp_start = min(p_start, rec_start)
             fp_end = max(p_end, rec_end)
             curr_fp = probe_mita_fingerprints(fp_start, fp_end)
             changed = diff_fingerprints(prev_fp, curr_fp, force_all=(force_all or has_explicit_scope))
             changed_set = set(changed)
             logger.info(
-                "Probe complete. changed=%s gap_punch_days=%d gap_payroll_days=%d",
+                "Probe complete. changed=%s gap_punch_days=%d",
                 changed or ["NONE"],
                 len(gap_punch_dates),
-                len(gap_payroll_dates),
             )
 
             # 1a. Always pull any new MITA punch by ID (never loses late offline punches with old GioCham!)
@@ -716,59 +670,20 @@ def run_sync_cycle(
                 res_s = sync_shifts_to_pg(pg_url, shifts)
                 results["shifts"] = res_s
 
-            # 3. Employees & payroll + approval rule flags (SCD2) — NEVER pull today, LOCKED days, or LOCKED/VERIFIED months
-            today_vn = datetime.datetime.now(VN_TZ).date()
-            protected_months = _load_protected_payroll_months(pg_eng)
-            locked_days = _load_locked_attendance_dates(pg_eng)
-            open_gap_payroll, skipped_protected_dates = filter_open_payroll_dates(
-                gap_payroll_dates, protected_months, locked_dates=locked_days, today=today_vn
+            # 3. Employees only (SCD2) — legacy dbo.tbl_AttendancePayrollFinal copy is retired;
+            # HR Portal owns final attendance/payroll decisions.
+            need_employee_sync = bool(
+                has_explicit_scope or ("dbo.NHANVIEN" in changed_set)
             )
-            if skipped_protected_dates:
-                logger.warning(
-                    "Skipping %d payroll gap day(s) (>= today, LOCKED day, or LOCKED/VERIFIED month): %s",
-                    len(skipped_protected_dates),
-                    [d.isoformat() for d in skipped_protected_dates[:5]],
-                )
-                results["skippedProtectedDates"] = [d.isoformat() for d in skipped_protected_dates]
-
-            pay_sync_start = p_start
-            pay_sync_end = min(p_end, today_vn)
-            need_payroll_sync = bool(
-                open_gap_payroll
-                or has_explicit_scope
-                or (changed_set & {"dbo.NHANVIEN", "dbo.tbl_AttendancePayrollFinal", "dbo.tbl_attendanceSchedDailyApproved"})
-            )
-            if req_scope_start and req_scope_end:
-                pay_sync_start = req_scope_start
-                pay_sync_end = min(req_scope_end + datetime.timedelta(days=1), today_vn)
-            elif open_gap_payroll:
-                pay_sync_start = min(pay_sync_start, open_gap_payroll[0])
-                pay_sync_end = min(max(pay_sync_end, open_gap_payroll[-1] + datetime.timedelta(days=1)), today_vn)
-
-            # Filter out today/future, LOCKED days, and LOCKED/VERIFIED months inside [pay_sync_start, pay_sync_end)
-            candidate_pay_days = []
-            cd = pay_sync_start
-            while cd < pay_sync_end:
-                candidate_pay_days.append(cd)
-                cd += datetime.timedelta(days=1)
-            safe_pay_days, clamped_protected = filter_open_payroll_dates(
-                candidate_pay_days, protected_months, locked_dates=locked_days, today=today_vn
-            )
-            if clamped_protected and "skippedProtectedDates" not in results:
-                results["skippedProtectedDates"] = [d.isoformat() for d in clamped_protected]
-
-            if need_payroll_sync and safe_pay_days:
-                eff_start = safe_pay_days[0]
-                eff_end = safe_pay_days[-1] + datetime.timedelta(days=1)
+            if need_employee_sync:
                 res_ep = sync_employees_and_payroll(
                     pg_url=pg_url,
-                    start_date=eff_start,
-                    end_date=eff_end,
+                    start_date=p_start,
+                    end_date=p_end,
                     dry_run=False,
+                    sync_payroll=False,
                 )
                 results["employeesAndPayroll"] = res_ep
-                for d in safe_pay_days:
-                    synced_day_keys.add(("dbo.tbl_AttendancePayrollFinal", d))
 
             _save_fingerprints(pg_eng, curr_fp, changed_set)
 

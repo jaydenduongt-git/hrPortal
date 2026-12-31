@@ -141,26 +141,37 @@ def sync_employees_and_payroll(
     start_date: datetime.date,
     end_date: datetime.date,
     dry_run: bool = False,
+    sync_payroll: bool = False,
 ) -> dict[str, Any]:
+    """Read-only MITACOSQL sync. Legacy dbo.tbl_AttendancePayrollFinal copy is retired (sync_payroll=False)."""
     mita_eng = load_mita_engine()
     with mita_eng.connect() as conn:
         employees = [dict(r) for r in conn.execute(text(build_employee_select_sql())).mappings()]
-        payroll_rows = [
-            dict(r)
-            for r in conn.execute(
-                text(build_payroll_select_sql()),
-                {"start_date": start_date, "end_date": end_date},
-            ).mappings()
-        ]
+        payroll_rows = (
+            [
+                dict(r)
+                for r in conn.execute(
+                    text(build_payroll_select_sql()),
+                    {"start_date": start_date, "end_date": end_date},
+                ).mappings()
+            ]
+            if sync_payroll
+            else []
+        )
 
     validate_source_data(employees, payroll_rows)
-    src_totals = compute_source_totals(payroll_rows)
+    src_totals = compute_source_totals(payroll_rows) if sync_payroll else None
 
     if dry_run:
         return {
             "dryRun": True,
+            "syncPayroll": sync_payroll,
             "employeeCount": len(employees),
-            "sourceTotals": {k: str(v) if isinstance(v, Decimal) else v for k, v in src_totals.items()},
+            "sourceTotals": (
+                {k: str(v) if isinstance(v, Decimal) else v for k, v in src_totals.items()}
+                if src_totals is not None
+                else None
+            ),
         }
 
     pg_eng = create_engine(pg_url, future=True)
@@ -344,6 +355,30 @@ def sync_employees_and_payroll(
 
         emp_map_rows = conn.execute(text('SELECT "employeeCode", "employeeId" FROM hr."vwEmployeeCurrent"')).all()
         emp_ids = {str(code): int(eid) for code, eid in emp_map_rows}
+
+        if not sync_payroll:
+            pg_emp_count = int(
+                conn.execute(
+                    text('SELECT COUNT(*) FROM hr."vwEmployeeCurrent" WHERE "employeeCode" NOT LIKE \'DEMO%\'')
+                ).scalar_one()
+            )
+            post_punches = int(
+                conn.execute(
+                    text(
+                        'SELECT COUNT(*) FROM hr."corePunch" '
+                        'WHERE "punchSource" = \'MITA\' AND "deviceEmployeeCode" NOT LIKE \'900%\''
+                    )
+                ).scalar_one()
+            )
+            if pg_emp_count != len(employees):
+                raise RuntimeError(f"Employee count mismatch: pg={pg_emp_count} vs mssql={len(employees)}")
+            if post_punches != pre_punches:
+                raise RuntimeError(f"Raw MITA punch count changed: pre={pre_punches} vs post={post_punches}")
+            return {
+                "employeeCount": pg_emp_count,
+                "unchangedMitaPunches": post_punches,
+                "legacyPayrollSyncRetired": True,
+            }
 
         # Fail-closed period lock guard: NEVER overwrite VERIFIED or LOCKED months (e.g., 2026-11).
         locked_months = conn.execute(
