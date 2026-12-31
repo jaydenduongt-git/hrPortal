@@ -60,6 +60,7 @@
                 {% set raw_hhmm = p.rawLocalDate.strftime('%H:%M') if p.rawLocalDate else '—' %}
                 {% set is_pending_suppress = (p.adjustmentStatus == 'PROPOSED' and p.pendingOrAppliedAction == 'SUPPRESS') %}
                 {% set is_pending_add = (not p.punchId and p.adjustmentStatus == 'PROPOSED' and p.pendingOrAppliedAction == 'ADD') %}
+                {% set is_approved_add = (not p.punchId and p.adjustmentStatus == 'APPROVED' and p.pendingOrAppliedAction == 'ADD') %}
                 <tr class="{% if p.isSuppressed or is_pending_suppress %}pr-mp-row-muted{% elif p.isDoubleTap %}pr-mp-dup{% endif %}">
                   <td>
                     {% if p.punchId %}
@@ -74,14 +75,16 @@
                         <input type="hidden" name="seen_punch_id" value="{{ p.punchId }}">
                         <input type="hidden" name="orig_time_{{ p.punchId }}" value="{{ eff_hhmm }}">
                       {% endif %}
-                    {% elif is_pending_add %}
+                    {% elif is_pending_add or is_approved_add %}
+                      {% set can_revoke_add = is_pending_add or (user.role_code in ('FOUNDER', 'OPS_PAYROLL')) %}
                       <input type="checkbox"
                              name="keep_add_adj_key"
                              value="{{ p.adjustmentKey or '' }}"
                              class="pr-mp-keep"
                              checked
-                             aria-label="Dùng lượt chấm đề xuất {{ eff_hhmm }}">
-                      {% if p.adjustmentKey %}
+                             {% if not can_revoke_add %}disabled{% endif %}
+                             aria-label="Dùng lượt chấm thêm {{ eff_hhmm }}">
+                      {% if p.adjustmentKey and can_revoke_add %}
                         <input type="hidden" name="seen_add_adj" value="{{ p.adjustmentKey }}|{{ p.revision or 1 }}">
                       {% endif %}
                     {% else %}
@@ -127,18 +130,22 @@
                         <span class="pr-mp-4eyes">Chờ người thứ 2 duyệt (4-mắt)</span>
                       {% endif %}
                     {% elif is_pending_add %}
-                      <span class="lich-status-pill pr-pill-sm is-draft">Chờ duyệt thêm</span>
+                      <span class="lich-status-pill pr-pill-sm is-draft" title="Thêm bởi {{ p.proposedBy or 'HR' }} — lưu vết SCD2">HR thêm</span>
                       {% if p.adjustmentKey %}
                         <button type="button"
                                 class="btn pr-btn-xs pr-mp-undo-btn"
                                 data-adj-key="{{ p.adjustmentKey }}"
                                 data-adj-rev="{{ p.revision or 1 }}"
-                                title="Hoàn tác đề xuất thêm lượt chấm {{ eff_hhmm }}">↩ Hoàn tác</button>
+                                title="Hoàn tác lượt chấm thêm {{ eff_hhmm }}">↩ Hoàn tác</button>
                       {% endif %}
-                      {% if user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
-                        <span class="pr-mp-4eyes">Sẵn sàng duyệt (4-mắt)</span>
-                      {% else %}
-                        <span class="pr-mp-4eyes">Chờ người thứ 2 duyệt (4-mắt)</span>
+                    {% elif is_approved_add %}
+                      <span class="lich-status-pill pr-pill-sm is-approved" title="Thêm bởi {{ p.proposedBy or 'HR' }} · Áp dụng bởi {{ p.decidedBy or p.proposedBy or 'HR' }} (SCD2 v{{ p.revision or 2 }})">Đã thêm ✓</span>
+                      {% if p.adjustmentKey and user.role_code in ('FOUNDER', 'OPS_PAYROLL') %}
+                        <button type="button"
+                                class="btn pr-btn-xs pr-mp-undo-btn"
+                                data-adj-key="{{ p.adjustmentKey }}"
+                                data-adj-rev="{{ p.revision or 2 }}"
+                                title="Hoàn tác lượt chấm thêm {{ eff_hhmm }} (lưu vết kiểm toán)">↩ Hoàn tác</button>
                       {% endif %}
                     {% elif p.adjustmentStatus %}
                       <span class="lich-status-pill pr-pill-sm is-pending">{{ p.adjustmentStatus }}</span>

@@ -4026,12 +4026,13 @@ def create_app() -> FastAPI:
                 except DBAPIError as exc:
                     errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
-        # 2. Add missing punch if provided
+        # 2. Add missing punch if provided (Phương án C: auto-approve ADD with full SCD2 audit note)
+        add_applied_count = 0
         add_t = (parsed.get("add_punch_time", [""])[0] or "").strip()[:5]
         if add_t:
             try:
                 datetime.time.fromisoformat(add_t)
-                propose_punch_adjustment(
+                prop = propose_punch_adjustment(
                     write_engine,
                     employee_code=emp_code,
                     attendance_date=att_date,
@@ -4045,7 +4046,19 @@ def create_app() -> FastAPI:
                     actor_role=user.role_code,
                     idempotency_key=f"modal-add-{emp_code}-{att_date.isoformat()}-{uuid.uuid4().hex[:8]}",
                 )
-                adj_count += 1
+                if prop.get("requiresFounderApproval") and user.role_code != "FOUNDER":
+                    adj_count += 1
+                else:
+                    decide_punch_adjustment(
+                        write_engine,
+                        adjustment_key=str(prop["adjustmentKey"]),
+                        expected_revision=int(prop["revision"]),
+                        decision="APPROVED",
+                        decision_note=f"Tự áp dụng lượt chấm thêm ({user.email}) — Phương án C, lưu vết SCD2: {punch_reason}",
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
+                    add_applied_count += 1
             except (ValueError, DBAPIError) as exc:
                 errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
@@ -4069,6 +4082,8 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
             parts: list[str] = [f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}"]
+            if add_applied_count:
+                parts.append(f"+ đã thêm & áp dụng {add_applied_count} lượt chấm (lưu vết kiểm toán)")
             if adj_count:
                 parts.append(f"+ {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)")
             if revoked_count:
