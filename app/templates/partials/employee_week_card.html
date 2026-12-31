@@ -8,22 +8,9 @@
       <strong>{{ s.nickName }}</strong>
     </div>
     <div class="lwc-meta">
-      {% if s.groups %}{{ s.groups | join(', ') }} · {% endif %}<span class="lwc-focus-date">{{ s.focusDateLabel }}</span>
+      {% if s.groups %}{{ s.groups | join(', ') }} · {% endif %}<span class="lwc-focus-date" data-lwc-head-date>{{ s.focusDateLabel }}</span>
     </div>
   </div>
-
-  {% macro late_tiers(late) -%}
-    {%- if late.total > 0 -%}
-      <div class="lwc-late-row">
-        {% if late.t5 %}<span class="lwc-late-pill is-l5">Trễ 5–15p: <strong>{{ late.t5 }}</strong></span>{% endif %}
-        {% if late.t15 %}<span class="lwc-late-pill is-l15">Trễ &gt;15p: <strong>{{ late.t15 }}</strong></span>{% endif %}
-        {% if late.t30 %}<span class="lwc-late-pill is-l30">Trễ &gt;30p: <strong>{{ late.t30 }}</strong></span>{% endif %}
-        {% if late.t45 %}<span class="lwc-late-pill is-l45">Trễ ≥45p: <strong>{{ late.t45 }}</strong></span>{% endif %}
-      </div>
-    {%- else -%}
-      <span class="lwc-kpi is-actual">✓ Đúng giờ</span>
-    {%- endif -%}
-  {%- endmacro %}
 
   <div class="lwc-sec-head">Tuần {{ s.weekStartStr }}–{{ s.weekEndStr }}</div>
   <div class="lwc-compare-row">
@@ -37,28 +24,20 @@
       <strong>{{ s.branches | join('+') if s.branches else '—' }}</strong>
     </span>
   </div>
-  <div class="lwc-compare-row">
-    <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
-    {% if s.weekActual and s.weekActual.count > 0 %}
-      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.count }}</strong> ca</span>
-      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.days }}</strong> ngày</span>
-      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.hours }}h</strong></span>
-      {{ late_tiers(s.weekActual.late) }}
-    {% else %}
-      <span class="lwc-muted-inline">Chưa có dữ liệu MITA</span>
-    {% endif %}
-  </div>
 
   <div class="lwc-week-grid">
     {% for d in s.days %}
       <div class="lwc-day{% if d.isFocus %} is-focus{% endif %}{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
            data-lwc-day-lbl="{{ d.label }} {{ d.dateStr }}"
+           data-lwc-day-lbl-full="{{ d.fullDateLabel }}"
            data-lwc-day-locked="{{ '1' if d.isLocked else '0' }}"
            data-lwc-day-hours="{% if d.isLocked and d.dayHours is not none %}{{ '%.1f' | format(d.dayHours) }}{% endif %}"
            data-lwc-day-actual="{{ d.punchSummary or '' }}"
+           data-lwc-day-status="{{ d.punchStatusBadge or '' }}"
+           data-lwc-day-late-cls="{{ d.punchLateClass or '' }}"
            data-lwc-day-detail="{% if d.detail %}{{ d.detail }}{% else %}Nghỉ (OFF){% endif %}"
            data-lwc-day-focus="{{ '1' if d.isFocus else '0' }}">
-        <span class="lwc-day-lbl">{{ d.label }}{% if d.hasActual %}<i class="lwc-dot-ok" title="Có chấm công thực tế"></i>{% endif %}</span>
+        <span class="lwc-day-lbl">{{ d.label }}{% if d.hasActual %}<i class="lwc-dot-ok" title="Có chấm công MITA"></i>{% endif %}</span>
         <span class="lwc-day-val">{{ d.shortTxt }}</span>
         {% if d.hasEarly or d.hasLate or d.hasPs or d.hasNote %}
           <span class="lwc-day-dots">
@@ -90,36 +69,13 @@
       </div>
     </div>
     <div class="lwc-focus-sub lwc-focus-actual-row" data-lwc-detail-actual-wrap{% if not s.focusActual %} hidden{% endif %}>
-      <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
-      <div class="lwc-focus-line" data-lwc-detail-actual>{{ s.focusActual }}</div>
+      <span class="lwc-mode-tag is-actual">Chấm công MITA</span>
+      <div class="lwc-focus-actual-body">
+        <div class="lwc-focus-line" data-lwc-detail-actual>{{ s.focusActual }}</div>
+        <span class="lwc-late-pill {{ s.focusLateClass }}" data-lwc-detail-status{% if not s.focusStatusBadge %} hidden{% endif %}>{{ s.focusStatusBadge }}</span>
+      </div>
     </div>
   </div>
-
-  {% if s.month %}
-    <div class="lwc-month-box">
-      <div class="lwc-sec-head">{{ s.month.label }} <span class="lwc-open-tag">chưa khóa</span></div>
-      <div class="lwc-compare-row">
-        <span class="lwc-mode-tag is-sched">📅 Lịch</span>
-        <span class="lwc-kpi is-sched"><strong>{{ s.month.totalShifts }}</strong> ca</span>
-        <span class="lwc-kpi is-sched"><strong>{{ s.month.workDays }}</strong> ngày</span>
-        <span class="lwc-kpi is-sched"><strong>{{ s.month.totalHours }}h</strong></span>
-        {% if s.month.branches %}
-          <span class="lwc-kpi is-sched"><strong>{{ s.month.branches | join('+') }}</strong></span>
-        {% endif %}
-      </div>
-      <div class="lwc-compare-row">
-        <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
-        {% if s.month.actual and s.month.actual.count > 0 %}
-          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.count }}</strong> ca</span>
-          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.days }}</strong> ngày</span>
-          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.hours }}h</strong></span>
-          {{ late_tiers(s.month.actual.late) }}
-        {% else %}
-          <span class="lwc-muted-inline">Chưa có dữ liệu MITA</span>
-        {% endif %}
-      </div>
-    </div>
-  {% endif %}
 
   {% if s.warnings %}
     <div class="lwc-section is-warn">
@@ -133,15 +89,6 @@
     <div class="lwc-section is-note">
       {% for n in s.notes %}
         <div>📝 {{ n }}</div>
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {% if s.punches %}
-    <div class="lwc-section is-punch">
-      <div class="lwc-sec-lbl">Chấm công MITA:</div>
-      {% for p in s.punches %}
-        <div><strong>{{ p.label }} ({{ p.dateStr }}):</strong> {{ p.summary }}</div>
       {% endfor %}
     </div>
   {% endif %}

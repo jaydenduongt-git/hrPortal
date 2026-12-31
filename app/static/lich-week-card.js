@@ -32,7 +32,11 @@
         el.classList.remove("is-preview");
       });
       tile.classList.add("is-preview");
-      head.textContent = tile.getAttribute("data-lwc-day-lbl") || "";
+      head.textContent = tile.getAttribute("data-lwc-day-lbl-full") || tile.getAttribute("data-lwc-day-lbl") || "";
+      var headDateEl = cardEl.querySelector("[data-lwc-head-date]");
+      if (headDateEl) {
+        headDateEl.textContent = tile.getAttribute("data-lwc-day-lbl-full") || tile.getAttribute("data-lwc-day-lbl") || "";
+      }
       var hrsEl = cardEl.querySelector("[data-lwc-detail-hrs]");
       if (hrsEl) {
         var isLocked = tile.getAttribute("data-lwc-day-locked") === "1";
@@ -59,13 +63,25 @@
       });
       var actWrap = cardEl.querySelector("[data-lwc-detail-actual-wrap]");
       var actEl = cardEl.querySelector("[data-lwc-detail-actual]");
+      var stEl = cardEl.querySelector("[data-lwc-detail-status]");
       if (actWrap && actEl) {
         var actTxt = (tile.getAttribute("data-lwc-day-actual") || "").trim();
+        var stTxt = (tile.getAttribute("data-lwc-day-status") || "").trim();
+        var stCls = (tile.getAttribute("data-lwc-day-late-cls") || "").trim();
         if (actTxt) {
           actEl.textContent = actTxt;
+          if (stEl) {
+            stEl.textContent = stTxt;
+            stEl.className = "lwc-late-pill" + (stCls ? " " + stCls : "");
+            stEl.hidden = !stTxt;
+          }
           actWrap.hidden = false;
         } else {
           actEl.textContent = "";
+          if (stEl) {
+            stEl.textContent = "";
+            stEl.hidden = true;
+          }
           actWrap.hidden = true;
         }
       }
@@ -210,7 +226,10 @@
     scheduleHide();
   });
 
-  document.addEventListener("click", hideCard, true);
+  document.addEventListener("click", function (evt) {
+    if (cardEl && !cardEl.hidden && cardEl.contains(evt.target)) return;
+    hideCard();
+  }, true);
   document.addEventListener("dragstart", hideCard, true);
   document.addEventListener("keydown", function (evt) {
     if (evt.key === "Escape") hideCard();

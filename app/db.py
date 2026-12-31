@@ -4320,6 +4320,8 @@ def fetch_employee_week_snapshot(
             for x in items
         ]
         punch_summary = ""
+        punch_status_badge = ""
+        punch_late_class = ""
         if punches:
             p0 = punches[0]
             p_flag = str(p0.get("punchStatusFlag") or "")
@@ -4327,9 +4329,21 @@ def fetch_employee_week_snapshot(
             p2 = str(p0.get("punch2") or "")[:5]
             punch_summary = f"{p1}–{p2} ({p_flag})" if (p1 or p2) else p_flag
             max_late = max(int(px.get("lateInMin") or 0) for px in punches)
-            punch_late_tag = _late_tag(max_late)
-            if punch_late_tag:
-                punch_summary = f"{punch_summary} · {punch_late_tag}"
+            if max_late >= 45:
+                punch_status_badge = f"Trễ {max_late}p (≥45p)"
+                punch_late_class = "is-l45"
+            elif max_late > 30:
+                punch_status_badge = f"Trễ {max_late}p (>30p)"
+                punch_late_class = "is-l30"
+            elif max_late > 15:
+                punch_status_badge = f"Trễ {max_late}p (>15p)"
+                punch_late_class = "is-l15"
+            elif max_late >= 5:
+                punch_status_badge = f"Trễ {max_late}p (5–15p)"
+                punch_late_class = "is-l5"
+            else:
+                punch_status_badge = "✓ Đúng giờ"
+                punch_late_class = "is-ok"
         day_min = 0
         for x in items:
             ds_m = _to_min(x.get("shiftStartLocal"))
@@ -4344,10 +4358,13 @@ def fetch_employee_week_snapshot(
         days_out.append({
             "label": day_labels[i],
             "dateStr": d.strftime("%d/%m"),
+            "fullDateLabel": f"{day_labels[i]} {d.strftime('%d/%m/%Y')}",
             "shortTxt": short_txt,
             "dayHours": round(day_min / 60.0, 1) if day_is_locked else None,
             "isLocked": day_is_locked,
             "hasActual": len(punches) > 0,
+            "punchStatusBadge": punch_status_badge,
+            "punchLateClass": punch_late_class,
             "isOff": len(items) == 0,
             "isFocus": d == fd,
             "isMulti": len(items) > 1,
@@ -4394,6 +4411,8 @@ def fetch_employee_week_snapshot(
     focus_is_locked = bool(focus_branches) and all(lock_map.get((bc.upper(), fd), False) for bc in focus_branches)
     focus_day_entry = next((x for x in days_out if x.get("isFocus")), None)
     focus_actual_txt = str(focus_day_entry.get("punchSummary") or "") if focus_day_entry else ""
+    focus_status_badge = str(focus_day_entry.get("punchStatusBadge") or "") if focus_day_entry else ""
+    focus_late_class = str(focus_day_entry.get("punchLateClass") or "") if focus_day_entry else ""
     first = sched_rows[0] if sched_rows else punch_rows[0]
     total_hours = round(total_min / 60.0, 1)
     return {
@@ -4404,6 +4423,8 @@ def fetch_employee_week_snapshot(
         "focusIsLocked": focus_is_locked,
         "focusHours": round(focus_min / 60.0, 1) if focus_is_locked else None,
         "focusActual": focus_actual_txt,
+        "focusStatusBadge": focus_status_badge,
+        "focusLateClass": focus_late_class,
         "focusShifts": focus_shifts,
         "weekStartStr": week_start.strftime("%d/%m"),
         "weekEndStr": week_end.strftime("%d/%m/%Y"),

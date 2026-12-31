@@ -6507,3 +6507,15 @@ td.lich-cell.lich-drop-over {
 .lwc-focus-actual-row[hidden] {
   display: none;
 }
+
+.lwc-focus-actual-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lwc-late-pill.is-ok {
+  color: #065f46;
+  background: #d1fae5;
+  border-color: #34d399;
+}
