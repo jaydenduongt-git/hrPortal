@@ -96,6 +96,40 @@
     input.addEventListener("input", function () {
       hidden.value = "";
       render(input.value);
+      filterGrid();
+    });
+
+    var grid = document.getElementById("my-emp-grid");
+    var emptyMsg = document.getElementById("my-grid-empty");
+    var branchPills = document.querySelectorAll(".my-branch-pill");
+    var selectedBranch = "ALL";
+
+    function filterGrid() {
+      if (!grid) return;
+      var q = norm(input.value);
+      var visible = 0;
+      grid.querySelectorAll(".my-emp-card").forEach(function (card) {
+        var b = card.dataset.branch || "";
+        var hay = norm(card.dataset.search || "");
+        var okBranch = selectedBranch === "ALL" || b === selectedBranch;
+        var okText = !q || hay.indexOf(q) !== -1;
+        var show = okBranch && okText;
+        card.hidden = !show;
+        if (show) visible += 1;
+      });
+      if (emptyMsg) emptyMsg.hidden = visible > 0;
+    }
+
+    branchPills.forEach(function (pill) {
+      pill.addEventListener("click", function () {
+        selectedBranch = pill.dataset.branch || "ALL";
+        branchPills.forEach(function (p) {
+          var active = p === pill;
+          p.classList.toggle("is-active", active);
+          p.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        filterGrid();
+      });
     });
     input.addEventListener("keydown", function (ev) {
       if (list.hidden && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {

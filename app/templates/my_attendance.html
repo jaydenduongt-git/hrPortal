@@ -59,27 +59,75 @@
 {% endif %}
 
 {% if not data and is_staff %}
+  {% set total_appr_shifts = approved_options | map(attribute='approvedShifts') | sum %}
+  {% set ns = namespace(cn1=0, cn2=0, cn3=0, cn4=0, latest='') %}
+  {% for o in approved_options %}
+    {% if o.branchCode == 'CN1' %}{% set ns.cn1 = ns.cn1 + 1 %}{% endif %}
+    {% if o.branchCode == 'CN2' %}{% set ns.cn2 = ns.cn2 + 1 %}{% endif %}
+    {% if o.branchCode == 'CN3' %}{% set ns.cn3 = ns.cn3 + 1 %}{% endif %}
+    {% if o.branchCode == 'CN4' %}{% set ns.cn4 = ns.cn4 + 1 %}{% endif %}
+    {% if o.latestApprovedWorkDate and o.latestApprovedWorkDate > ns.latest %}{% set ns.latest = o.latestApprovedWorkDate %}{% endif %}
+  {% endfor %}
+
   <section class="card my-quick-card">
     <div class="my-quick-head">
-      <h2>Nhân viên có dữ liệu đã duyệt ({{ approved_options | length }})</h2>
-      <span class="muted">Chọn 1 nhân viên để mở lịch sử giờ công chốt chính thức.</span>
+      <div class="my-quick-title-group">
+        <h2>Nhân viên có dữ liệu đã duyệt</h2>
+        <span class="my-quick-stats">
+          <span class="my-stat-chip"><strong>{{ approved_options | length }}</strong> nhân viên</span>
+          <span class="my-stat-chip"><strong>{{ total_appr_shifts }}</strong> ca đã duyệt</span>
+          {% if ns.latest %}
+            {% set lp = ns.latest.split('-') %}
+            <span class="my-stat-chip">Mới nhất <strong>{{ lp[2] }}/{{ lp[1] }}/{{ lp[0] }}</strong></span>
+          {% endif %}
+        </span>
+      </div>
+      <div class="my-branch-pills" role="tablist" aria-label="Lọc theo chi nhánh">
+        <button type="button" class="my-branch-pill is-active" data-branch="ALL" role="tab" aria-selected="true">Tất cả ({{ approved_options | length }})</button>
+        {% if ns.cn1 %}<button type="button" class="my-branch-pill" data-branch="CN1" role="tab" aria-selected="false">CN1 ({{ ns.cn1 }})</button>{% endif %}
+        {% if ns.cn2 %}<button type="button" class="my-branch-pill" data-branch="CN2" role="tab" aria-selected="false">CN2 ({{ ns.cn2 }})</button>{% endif %}
+        {% if ns.cn3 %}<button type="button" class="my-branch-pill" data-branch="CN3" role="tab" aria-selected="false">CN3 ({{ ns.cn3 }})</button>{% endif %}
+        {% if ns.cn4 %}<button type="button" class="my-branch-pill" data-branch="CN4" role="tab" aria-selected="false">CN4 ({{ ns.cn4 }})</button>{% endif %}
+      </div>
     </div>
+
     {% if approved_options %}
-      <div class="my-emp-grid">
+      <div class="my-emp-grid" id="my-emp-grid">
         {% for o in approved_options %}
-          <a href="/my?emp={{ o.employeeCode }}" class="my-emp-card">
-            <span class="my-emp-card-top">
-              <strong>{{ o.employeeNickName }}</strong>
-              <span class="my-emp-badge">{{ o.approvedShifts }} ca</span>
+          {% set parts = (o.employeeNickName or o.displayName or o.employeeCode).replace('.', ' ').split() %}
+          {% set initials = ((parts[0][:1] if parts|length > 0 else '') ~ (parts[-1][:1] if parts|length > 1 else '')) | upper %}
+          {% set dmy = '' %}
+          {% if o.latestApprovedWorkDate %}
+            {% set dp = o.latestApprovedWorkDate.split('-') %}
+            {% set dmy = dp[2] ~ '/' ~ dp[1] ~ '/' ~ dp[0] %}
+          {% endif %}
+          <a
+            href="/my?emp={{ o.employeeCode }}"
+            class="my-emp-card"
+            data-branch="{{ o.branchCode }}"
+            data-search="{{ o.employeeNickName }} {{ o.displayName }} {{ o.employeeCode }} {{ o.branchCode }} {{ o.deptName }}"
+          >
+            <span class="my-emp-card-row">
+              <span class="my-emp-avatar" aria-hidden="true">{{ initials }}</span>
+              <span class="my-emp-info">
+                <span class="my-emp-card-top">
+                  <strong class="my-emp-nick">{{ o.employeeNickName }}</strong>
+                  <span class="my-emp-badge">{{ o.approvedShifts }} ca</span>
+                </span>
+                <span class="my-emp-card-name">{{ o.displayName }}</span>
+              </span>
             </span>
-            <span class="my-emp-card-name">{{ o.displayName }}</span>
-            <span class="my-emp-card-meta">
-              <code>{{ o.employeeCode }}</code> · {{ o.branchCode }}
-              {% if o.latestApprovedWorkDate %} · Gần nhất {{ o.latestApprovedWorkDate }}{% endif %}
+            <span class="my-emp-card-foot">
+              <span class="my-emp-code-grp">
+                <code>{{ o.employeeCode }}</code>
+                <span class="my-cn-pill">{{ o.branchCode }}</span>
+              </span>
+              {% if dmy %}<span class="my-emp-date">{{ dmy }}</span>{% endif %}
             </span>
           </a>
         {% endfor %}
       </div>
+      <p class="muted my-grid-empty" id="my-grid-empty" hidden>Không có nhân viên nào khớp bộ lọc hiện tại.</p>
     {% else %}
       <p class="muted">Chưa có dòng chấm công nào ở trạng thái Đã duyệt. Hãy mở <a href="/duyet-cong/so-bo">Sơ duyệt (Prelim)</a> để duyệt dữ liệu.</p>
     {% endif %}

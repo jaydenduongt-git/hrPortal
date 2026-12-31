@@ -7570,12 +7570,12 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
 }
 .my-search-wrap {
   position: relative;
-  min-width: 240px;
+  min-width: 280px;
 }
 .my-search-input {
   width: 100%;
-  min-width: 240px;
-  padding: 7px 12px;
+  min-width: 280px;
+  padding: 8px 12px;
   border: 1.5px solid #d9c3a3;
   border-radius: 10px;
   font-size: 13px;
@@ -7642,37 +7642,125 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
 }
 .my-quick-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f0e6d6;
+}
+.my-quick-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .my-quick-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #1e293b;
+}
+.my-quick-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.my-stat-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.my-stat-chip strong {
+  color: #0f172a;
+}
+.my-branch-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.my-branch-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #d9c3a3;
+  background: #fffdf9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.my-branch-pill:hover {
+  border-color: var(--ui-active-border);
+  background: #fff7ed;
+}
+.my-branch-pill.is-active {
+  background: var(--ui-active-bg);
+  border-color: var(--ui-active-border);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
 }
 .my-emp-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 11px;
 }
 .my-emp-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 13px;
   border: 1px solid #e7d8bf;
-  border-radius: 10px;
-  background: #fffdf9;
+  border-radius: 12px;
+  background: #ffffff;
   color: #1e293b;
   text-decoration: none;
-  transition: border-color 0.12s ease, transform 0.12s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+.my-emp-card[hidden] {
+  display: none;
 }
 .my-emp-card:hover {
   border-color: var(--ui-active-border);
-  background: #fff7ed;
-  transform: translateY(-1px);
+  background: #fffaf3;
+  box-shadow: 0 6px 16px rgba(234, 88, 12, 0.12);
+  transform: translateY(-2px);
+}
+.my-emp-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.my-emp-avatar {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.my-emp-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .my-emp-card-top {
   display: flex;
@@ -7680,21 +7768,70 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
   justify-content: space-between;
   gap: 6px;
 }
+.my-emp-nick {
+  font-size: 13.5px;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .my-emp-badge {
-  padding: 1px 7px;
+  flex: 0 0 auto;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #dcfce7;
+  border: 1px solid #86efac;
   color: #166534;
   font-size: 11px;
   font-weight: 800;
+  white-space: nowrap;
 }
 .my-emp-card-name {
   font-size: 12px;
-  color: #334155;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.my-emp-card-meta {
-  font-size: 11px;
+.my-emp-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #ede5d8;
+  font-size: 11.5px;
   color: #64748b;
+  white-space: nowrap;
+}
+.my-emp-code-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.my-emp-code-grp code {
+  font-size: 11.5px;
+  color: #334155;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.my-cn-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #ffedd5;
+  color: #9a3412;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.my-emp-date {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #64748b;
+}
+.my-grid-empty {
+  text-align: center;
+  padding: 24px 0 8px;
 }
 .my-kpis-6 {
   display: grid;
