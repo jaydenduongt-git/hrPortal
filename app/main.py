@@ -3820,6 +3820,10 @@ def create_app() -> FastAPI:
     ) -> HTMLResponse:
         settings = get_settings()
         statuses = [s.strip().upper() for s in request.query_params.getlist("status") if s.strip()]
+        if not statuses:
+            # Default /duyet-cong/da-duyet to APPROVED only — drafts saved via "Lưu" (PENDING)
+            # stay on /duyet-cong/so-bo until HR explicitly clicks "Duyệt".
+            statuses = ["APPROVED"]
         branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
         rows = fetch_reviewed_ledger(
             engine,
