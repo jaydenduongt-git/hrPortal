@@ -6569,3 +6569,26 @@ td.lich-cell.lich-drop-over {
   background: #0f766e;
   color: #ffffff;
 }
+
+/* Crisp square Pin/Close buttons + tighter vertical fit so card never clips */
+.lwc-floating .lwc-card {
+  padding: 10px 12px;
+  gap: 6px;
+}
+.lwc-pin-btn,
+.lwc-close-btn {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  aspect-ratio: 1 / 1;
+}
+.lwc-floating .lwc-focus-shifts {
+  margin-top: 4px;
+  padding: 6px 8px;
+}
+.lwc-floating .lwc-section {
+  margin-top: 4px;
+  padding: 5px 8px;
+}

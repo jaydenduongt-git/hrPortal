@@ -218,6 +218,7 @@
       if (!cached) return;
       ensureCard().innerHTML = cached;
       positionCard(chip);
+      window.requestAnimationFrame(function () { if (activeChip === chip) positionCard(chip); });
       return;
     }
     var url =
@@ -235,6 +236,7 @@
         if (document.querySelector(".lich-cell-editor")) return;
         ensureCard().innerHTML = html;
         positionCard(chip);
+        window.requestAnimationFrame(function () { if (activeChip === chip) positionCard(chip); });
       })
       .catch(function () { /* ignore */ });
   }
