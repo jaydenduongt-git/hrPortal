@@ -5,12 +5,16 @@
       <p class="muted pr-modal-sub">
         <code>{{ emp.employeeCode }}</code> · <strong>{{ emp.branchCode or '—' }}</strong>
         · Ngày <strong>{{ att_date.strftime('%d/%m/%Y') }}</strong>
-        · Ca <code>{{ shift_code }}</code>
-        {% if row_info and row_info.startLocal and row_info.endLocal %}
-          ({{ row_info.startLocal | string | truncate(5, True, '') }}–{{ row_info.endLocal | string | truncate(5, True, '') }})
+        {% if day_shifts %}
+          · <strong>{{ day_shifts | length }} ca:</strong>
+          {% for ds in day_shifts %}
+            <code>{{ ds.shiftCode }}</code>{% if ds.startLocal and ds.endLocal %} ({{ ds.startLocal | string | truncate(5, True, '') }}–{{ ds.endLocal | string | truncate(5, True, '') }} · {{ ds.expectedPunches }} lượt){% endif %}{% if not loop.last %} + {% endif %}
+          {% endfor %}
+        {% else %}
+          · Ca <code>{{ shift_code }}</code>
         {% endif %}
         {% if expected_punches is not none %}
-          · <span class="pr-mp-master-pill">Chuẩn ca: <strong>{{ expected_punches }} lượt</strong></span>
+          · <span class="pr-mp-master-pill">Chuẩn ngày: <strong>{{ expected_punches }} lượt</strong></span>
         {% endif %}
       </p>
     </div>
@@ -90,6 +94,13 @@
                     {{ p.deviceName or p.punchOrigin or 'MITA' }}
                     {% if is_pending_suppress %}
                       <span class="lich-status-pill pr-pill-sm is-draft">Chờ duyệt ẩn</span>
+                      {% if p.adjustmentKey %}
+                        <button type="button"
+                                class="btn pr-btn-xs pr-mp-undo-btn"
+                                data-adj-key="{{ p.adjustmentKey }}"
+                                data-adj-rev="{{ p.revision or 1 }}"
+                                title="Hoàn tác yêu cầu ẩn lượt chấm {{ raw_hhmm }}">↩ Hoàn tác</button>
+                      {% endif %}
                       {% if user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
                         <button type="submit"
                                 formaction="/api/punches/decide"

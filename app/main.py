@@ -3858,7 +3858,23 @@ def create_app() -> FastAPI:
             (r for r in pr_res["rows"] if str(r.get("shiftCode", "")).strip() == shift_code),
             None,
         )
-        expected_punches = fetch_shift_expected_punches(engine, shift_code)
+        day_shifts: list[dict[str, Any]] = []
+        seen_shift_codes: set[str] = set()
+        for r in pr_res["rows"]:
+            sc = str(r.get("shiftCode") or "").strip()
+            if not sc or sc in seen_shift_codes:
+                continue
+            seen_shift_codes.add(sc)
+            exp_p = fetch_shift_expected_punches(engine, sc)
+            day_shifts.append(
+                {
+                    "shiftCode": sc,
+                    "startLocal": r.get("startLocal"),
+                    "endLocal": r.get("endLocal"),
+                    "expectedPunches": exp_p if exp_p is not None else 2,
+                }
+            )
+        expected_punches = sum(int(s["expectedPunches"]) for s in day_shifts) if day_shifts else fetch_shift_expected_punches(engine, shift_code)
         settings = get_settings()
         safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
         return TEMPLATES.TemplateResponse(
@@ -3870,6 +3886,7 @@ def create_app() -> FastAPI:
                 "emp": detail["employee"],
                 "att_date": att_date,
                 "shift_code": shift_code,
+                "day_shifts": day_shifts,
                 "punches": detail["punches"],
                 "row_info": row_info,
                 "expected_punches": expected_punches,
@@ -3877,6 +3894,42 @@ def create_app() -> FastAPI:
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
+
+    @application.post("/api/duyet-cong/edit-modal-undo")
+    async def api_prelim_edit_modal_undo(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        adj_key = form.get("adjustment_key", "").strip()
+        raw_rev = form.get("expected_revision", "").strip()
+        raw_ret = form.get("return_to", "").strip()
+        if not adj_key or not raw_rev.isdigit():
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Thiếu thông tin điều chỉnh.")
+        try:
+            revoke_punch_adjustment(
+                get_write_engine(),
+                adjustment_key=adj_key,
+                expected_revision=int(raw_rev),
+                decision_note="HR hoàn tác từ Popup Sơ duyệt",
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = "✓ Đã hoàn tác yêu cầu chỉnh giờ chấm."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể hoàn tác: {orig_msg}"
+        safe_ret = sanitize_return_to(raw_ret) if raw_ret else ""
+        if safe_ret and safe_ret.startswith("/duyet-cong/so-bo"):
+            base_part, sep_h, frag = safe_ret.partition("#")
+            joiner = "&" if "?" in base_part else "?"
+            target_url = f"{base_part}{joiner}{urlencode({'msg': msg})}{('#' + frag) if sep_h else ''}"
+        else:
+            target_url = f"/duyet-cong/so-bo?{urlencode({'msg': msg})}"
+        return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
 
     @application.post("/api/duyet-cong/edit-modal-save")
     async def api_prelim_edit_modal_save(

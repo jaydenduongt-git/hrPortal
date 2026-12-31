@@ -607,6 +607,7 @@
     }
 
     var PIN_KEY = "pmk_pr_modal_pinned_v1";
+    var currentModalUrl = "";
 
     function isPinned() {
       try {
@@ -640,6 +641,7 @@
       if (openBtn) {
         var url = openBtn.getAttribute("data-modal-url") || "";
         if (!url) return;
+        currentModalUrl = url;
         backdrop.hidden = false;
         host.innerHTML = '<div class="pr-modal-card"><p class="muted">Đang tải dữ liệu...</p></div>';
         fetch(url, { credentials: "same-origin" })
@@ -666,6 +668,45 @@
           // ignore
         }
         syncPinUI();
+        return;
+      }
+      var undoBtn = evt.target && evt.target.closest ? evt.target.closest(".pr-mp-undo-btn") : null;
+      if (undoBtn) {
+        var form = host.querySelector("form.pr-modal-form");
+        if (!form) return;
+        var csrfInp = form.querySelector('input[name="csrf_token"]');
+        var retInp = form.querySelector('input[name="return_to"]');
+        var params = new URLSearchParams();
+        params.set("csrf_token", csrfInp ? csrfInp.value : "");
+        params.set("adjustment_key", undoBtn.getAttribute("data-adj-key") || "");
+        params.set("expected_revision", undoBtn.getAttribute("data-adj-rev") || "1");
+        params.set("return_to", retInp ? retInp.value : "/duyet-cong/so-bo");
+        undoBtn.disabled = true;
+        undoBtn.textContent = "Đang hoàn tác...";
+        fetch("/api/duyet-cong/edit-modal-undo", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString(),
+          credentials: "same-origin",
+        })
+          .then(function () {
+            if (currentModalUrl) {
+              return fetch(currentModalUrl, { credentials: "same-origin" }).then(function (r) { return r.text(); });
+            }
+            window.location.reload();
+            return null;
+          })
+          .then(function (html) {
+            if (html) {
+              host.innerHTML = html;
+              updateModalPunchCount();
+              syncPinUI();
+            }
+          })
+          .catch(function () {
+            undoBtn.disabled = false;
+            undoBtn.textContent = "↩ Hoàn tác";
+          });
         return;
       }
       if (evt.target === backdrop && !isPinned()) {
