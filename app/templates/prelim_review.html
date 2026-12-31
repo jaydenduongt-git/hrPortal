@@ -385,6 +385,8 @@
                     <span class="lich-status-pill pr-pill-sm{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% elif r.decisionStatus == 'DRAFT' %} is-draft{% else %} is-lock{% endif %}">{% if r.decisionStatus == 'DRAFT' %}Đã lưu{% else %}{{ r.decisionStatus }}{% endif %}</span>
                   </div>
                 {% endif %}
+              {% elif col.key == 'passReason' %}
+                {% if val %}<span class="lich-status-pill pr-pill-sm is-pub">{{ val }}</span>{% else %}—{% endif %}
               {% elif col.key == 'scheduleStatus' %}
                 <span class="lich-status-pill pr-pill-sm{% if val == 'Approved' %} is-pub{% elif val == 'Unscheduled' %} is-lock{% else %} is-pending{% endif %}">{{ val or '—' }}</span>
               {% elif col.key == 'extraShiftFlag' %}

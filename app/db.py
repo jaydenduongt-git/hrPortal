@@ -4930,6 +4930,7 @@ PRELIM_COLUMNS: tuple[dict[str, Any], ...] = (
     {"key": "earlyOutMin", "label": "Số Phút Ra Sớm", "default": False, "group": "punch"},
     {"key": "lateOutMin", "label": "Số Phút Ra Trễ", "default": False, "group": "punch"},
     {"key": "punchStatusFlag", "label": "Trạng Thái Chấm Công", "default": True, "group": "status"},
+    {"key": "passReason", "label": "Lý Do Đạt Chuẩn", "default": False, "group": "status"},
     {"key": "deviceEmployeeCode", "label": "deviceEmployeeCode", "default": False, "group": "emp"},
     {"key": "shiftLabel", "label": "Tên Ca Làm Việc", "default": False, "group": "shift"},
     {"key": "weekDayLabel", "label": "Thứ", "default": False, "group": "shift"},
@@ -5110,7 +5111,7 @@ def fetch_prelim_review(
     bc = ",".join(branches)
     q_norm = query.strip()
     safe_limit = max(1, min(int(limit), 10000))
-    safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS else ""
+    safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS and sort_by.strip() != "passReason" else ""
     safe_dir = "desc" if sort_dir.strip().lower() == "desc" else "asc"
     active_cf: dict[str, list[str]] = {}
 
@@ -5252,7 +5253,7 @@ def fetch_prelim_review(
             ),
             counts_params,
         ).mappings().one()
-        opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS]
+        opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS and k != "passReason"]
         if opt_keys:
             select_cols_sql = ", ".join(f'"{k}"' for k in opt_keys)
             opt_rows = conn.execute(

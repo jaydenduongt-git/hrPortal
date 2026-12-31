@@ -3757,6 +3757,15 @@ def create_app() -> FastAPI:
         )
         selected_columns = parse_prelim_columns(raw_cols)
         selected_col_keys = [c["key"] for c in selected_columns]
+        if tab.strip().lower() == "good" and "passReason" not in selected_col_keys:
+            pass_col = next((c for c in PRELIM_COLUMNS if c["key"] == "passReason"), None)
+            if pass_col is not None:
+                insert_at = next(
+                    (i + 1 for i, c in enumerate(selected_columns) if c["key"] == "punchStatusFlag"),
+                    len(selected_columns),
+                )
+                selected_columns.insert(insert_at, pass_col)
+                selected_col_keys = [c["key"] for c in selected_columns]
         raw_cf: dict[str, list[str]] = {}
         for k in request.query_params.keys():
             if k.startswith("cf_"):
@@ -3777,12 +3786,45 @@ def create_app() -> FastAPI:
             col_filters=raw_cf,
             filter_col_keys=selected_col_keys,
         )
+        shifts_by_emp_date: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for _row in review["rows"]:
+            _k = (str(_row.get("employeeCode") or ""), str(_row.get("attendanceDate") or ""))
+            shifts_by_emp_date.setdefault(_k, []).append(_row)
+        contiguous_keys: set[tuple[str, str]] = set()
+        for _k, _srows in shifts_by_emp_date.items():
+            if len(_srows) == 2:
+                _s_sorted = sorted(_srows, key=lambda x: str(x.get("startLocal") or ""))
+                _e0 = _s_sorted[0].get("endLocal")
+                _s1 = _s_sorted[1].get("startLocal")
+                if _e0 is not None and _s1 is not None and str(_e0)[:5] == str(_s1)[:5]:
+                    contiguous_keys.add(_k)
         for _row in review["rows"]:
             _ad = _row.get("attendanceDate")
             if isinstance(_ad, datetime.date):
                 _row["weekStartIso"] = (_ad - datetime.timedelta(days=_ad.weekday())).isoformat()
             else:
                 _row["weekStartIso"] = ""
+            _emp_dt = (str(_row.get("employeeCode") or ""), str(_ad or ""))
+            _ds = str(_row.get("decisionStatus") or "").upper()
+            _fl = str(_row.get("punchStatusFlag") or "")
+            _sc_day = int(_row.get("shiftCountDay") or 1)
+            if _ds == "APPROVED":
+                if _fl in ("Paired Punches", "4 Punches", "OK", "Normal", "Valid"):
+                    _row["passReason"] = f"✓ HR đã duyệt ({_fl})"
+                else:
+                    _row["passReason"] = f"✓ HR đã duyệt ngoại lệ ({_fl})" if _fl else "✓ HR đã duyệt"
+            elif _emp_dt in contiguous_keys and _fl == "Paired Punches":
+                _row["passReason"] = "✓ Ca nối đuôi BR-01 (−60p)"
+            elif _sc_day >= 2 and _fl == "Paired Punches" and not _row.get("punch3") and not _row.get("punch4"):
+                _row["passReason"] = "✓ Tách 2 ca (2 lượt/ca)"
+            elif _fl == "4 Punches":
+                _row["passReason"] = "✓ Đủ 4 lượt chấm"
+            elif _fl == "Paired Punches":
+                _row["passReason"] = "✓ Đủ 2 lượt chấm"
+            elif _fl in ("OK", "Normal", "Valid"):
+                _row["passReason"] = f"✓ {_fl}"
+            else:
+                _row["passReason"] = ""
         current_pr_url = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
