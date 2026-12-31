@@ -3927,6 +3927,8 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Hành động xử lý nhanh không hợp lệ.",
             )
+        raw_rev = form.get("expected_rev", "").strip()
+        expected_rev: int | None = int(raw_rev) if raw_rev.isdigit() else None
         allow_early, allow_late, extra_flag, note_text = presets[quick_code]
         try:
             saved = record_attendance_decision(
@@ -3934,9 +3936,10 @@ def create_app() -> FastAPI:
                 employee_code=emp_code,
                 attendance_date=adate,
                 shift_code=shift_code,
+                expected_rev=expected_rev,
                 allow_early=allow_early,
                 allow_late=allow_late,
-                extra_shift_flag=extra_flag,
+                extra_shift=extra_flag,
                 note=note_text,
                 actor_email=user.email,
                 actor_role=user.role_code,
