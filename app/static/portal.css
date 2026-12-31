@@ -7300,3 +7300,28 @@ table.pr-table tbody tr.pr-row-lich-changed > td:first-child {
 .lwc-sobo-link[hidden] {
   display: none !important;
 }
+
+/* Apply canonical --ui-active-* selected highlight to ALL popup windows */
+.lwc-week-grid:not(:has(.lwc-day.is-preview)) .lwc-day.is-focus,
+.lwc-day.is-preview,
+.pr-cf-opt:has(input:checked),
+.hr-grid-filter-opt:has(input:checked),
+.lich-modal-item.is-selected {
+  background: var(--ui-active-bg) !important;
+  border-color: var(--ui-active-border) !important;
+  color: var(--ui-active-text) !important;
+  box-shadow: var(--ui-active-shadow) !important;
+}
+.lwc-week-grid:not(:has(.lwc-day.is-preview)) .lwc-day.is-focus .lwc-day-lbl,
+.lwc-week-grid:not(:has(.lwc-day.is-preview)) .lwc-day.is-focus .lwc-day-val,
+.lwc-day.is-preview .lwc-day-lbl,
+.lwc-day.is-preview .lwc-day-val,
+.pr-cf-opt:has(input:checked) span,
+.hr-grid-filter-opt:has(input:checked) span {
+  color: #ffffff !important;
+}
+.lwc-week-grid:not(:has(.lwc-day.is-preview)) .lwc-day.is-focus .lwc-dot-ok,
+.lwc-day.is-preview .lwc-dot-ok {
+  background: #ffffff !important;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
