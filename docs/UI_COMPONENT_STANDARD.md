@@ -30,3 +30,11 @@ Single source of truth for **every** navigation menu, filter bar, dropdown, and 
 ## 5. Grouped Column Picker (Wide Tables — e.g. 32-col Prelim Review)
 - Native `<details>` popover anchored right-aligned (`right: 0; max-width: calc(100vw - 24px)`) so it opens toward the left inside the viewport.
 - Logical category groups with per-group `Tất cả · Bỏ`, one-click presets (`Mặc định`, `Soát giờ / Trễ`, `Tính công`, `Tất cả 32`, `Bỏ chọn`), live diacritic-insensitive search, live selected counter, and `Esc` close.
+
+## 6. Floating Cards, Popups & Icon Buttons (e.g. `/lich` Hover Card)
+- **100% Viewport Fit:** Place smartly (**below → above → right/left → clamp `10px`** inside viewport), re-run `positionCard()` inside `requestAnimationFrame` after HTML render, and set `max-height: calc(100vh - 20px); max-width: calc(100vw - 20px); overflow-y: auto;`.
+- **No Nested Floating Sub-Tooltips:** Do not put native/custom `title=` tooltips on tiles inside a floating card (they blanket the card header/KPIs). Use an inline live detail box instead.
+- **Pin Persistence:** Pin button toggles icon unmistakably (**`📍`** unpinned / **`📌`** pinned + active background). Pinned cards MUST stay open across `pointerleave`, outside clicks, and `dragstart` (close only via unpin, **`✕`**, or **`Esc`**).
+- **Drag Anywhere:** Bind `pointermove` / `pointerup` on **`window`** (not just the card element), allow dragging from anywhere on the card except `button, a, input, select`, and clamp inside `[8px, viewport - size - 8px]`.
+- **Square Icon Buttons:** Always enforce `flex: 0 0 26px; width: 26px; height: 26px; min-width: 26px; min-height: 26px; aspect-ratio: 1 / 1;` so icons never stretch into tall ovals.
+- **`[hidden]` with `display: flex`:** Any flex element toggled with the HTML `hidden` attribute MUST declare `.class[hidden] { display: none !important; }` in CSS.
