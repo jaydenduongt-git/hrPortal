@@ -9,6 +9,8 @@
   var activeChip = null;
   var cardEl = null;
   var isPinned = false;
+  var dragState = null;
+  var hasCustomPos = false;
 
   function ensureCard() {
     if (cardEl && cardEl.isConnected) return cardEl;
@@ -20,8 +22,49 @@
       if (hideTimer) window.clearTimeout(hideTimer);
     });
     cardEl.addEventListener("pointerleave", function () {
-      if (!isPinned) scheduleHide();
+      if (!isPinned && !dragState) scheduleHide();
     });
+    cardEl.addEventListener("pointerdown", function (evt) {
+      if (evt.button !== 0) return;
+      var head = evt.target && evt.target.closest ? evt.target.closest(".lwc-head") : null;
+      if (!head) return;
+      if (evt.target.closest("[data-lwc-pin], [data-lwc-close]")) return;
+      var rect = cardEl.getBoundingClientRect();
+      dragState = {
+        pointerId: evt.pointerId,
+        startX: evt.clientX,
+        startY: evt.clientY,
+        origLeft: rect.left,
+        origTop: rect.top,
+      };
+      hasCustomPos = true;
+      cardEl.classList.add("is-dragging");
+      if (hideTimer) window.clearTimeout(hideTimer);
+      try { cardEl.setPointerCapture(evt.pointerId); } catch (_) { /* ignore */ }
+      evt.preventDefault();
+    });
+    cardEl.addEventListener("pointermove", function (evt) {
+      if (!dragState || evt.pointerId !== dragState.pointerId) return;
+      var cw = cardEl.offsetWidth || 380;
+      var ch = cardEl.offsetHeight || 260;
+      var margin = 8;
+      var nx = dragState.origLeft + (evt.clientX - dragState.startX);
+      var ny = dragState.origTop + (evt.clientY - dragState.startY);
+      if (nx < margin) nx = margin;
+      if (nx + cw > window.innerWidth - margin) nx = Math.max(margin, window.innerWidth - cw - margin);
+      if (ny < margin) ny = margin;
+      if (ny + ch > window.innerHeight - margin) ny = Math.max(margin, window.innerHeight - ch - margin);
+      cardEl.style.left = Math.round(nx) + "px";
+      cardEl.style.top = Math.round(ny) + "px";
+    });
+    function endCardDrag(evt) {
+      if (!dragState || (evt && evt.pointerId !== dragState.pointerId)) return;
+      try { cardEl.releasePointerCapture(dragState.pointerId); } catch (_) { /* ignore */ }
+      dragState = null;
+      cardEl.classList.remove("is-dragging");
+    }
+    cardEl.addEventListener("pointerup", endCardDrag);
+    cardEl.addEventListener("pointercancel", endCardDrag);
     cardEl.addEventListener("click", function (evt) {
       var pinBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lwc-pin]") : null;
       if (pinBtn) {
@@ -145,6 +188,7 @@
   }
 
   function positionCard(chip) {
+    if (hasCustomPos && cardEl && !cardEl.hidden) return;
     var el = ensureCard();
     var r = chip.getBoundingClientRect();
     el.hidden = false;
@@ -181,12 +225,15 @@
 
   function forceHideCard() {
     isPinned = false;
-    if (cardEl) cardEl.classList.remove("is-pinned");
+    hasCustomPos = false;
+    dragState = null;
+    if (cardEl) cardEl.classList.remove("is-pinned", "is-dragging");
     hideCard();
   }
 
   function hideCard() {
-    if (isPinned) return;
+    if (isPinned || dragState) return;
+    hasCustomPos = false;
     if (showTimer) window.clearTimeout(showTimer);
     if (hideTimer) window.clearTimeout(hideTimer);
     showTimer = null;

@@ -6592,3 +6592,16 @@ td.lich-cell.lich-drop-over {
   margin-top: 4px;
   padding: 5px 8px;
 }
+
+/* Draggable header for /lich hover card (pinned or unpinned) */
+.lwc-floating .lwc-head {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.lwc-floating.is-dragging .lwc-head {
+  cursor: grabbing;
+}
+.lwc-floating.is-dragging .lwc-card {
+  box-shadow: 0 22px 48px rgba(6, 95, 70, 0.28);
+}
