@@ -941,6 +941,9 @@
           initDragDrop();
           syncUndoButton(loadUndoStack().length);
           syncCalPinUI(document.querySelector("details.lich-cal-picker"));
+          if (typeof window.__pmkRefreshJumpSession === "function") {
+            window.__pmkRefreshJumpSession();
+          }
         })
         .catch(function () {
           window.location.href = url;
@@ -1016,36 +1019,185 @@
     });
   }
 
+  function initJumpSessionBar() {
+    var KEY = "pmk_sobo_return_ctx_v1";
+
+    function loadCtx() {
+      try {
+        var raw = sessionStorage.getItem(KEY);
+        if (!raw) return null;
+        var obj = JSON.parse(raw);
+        if (!obj || typeof obj.returnTo !== "string" || obj.returnTo.indexOf("/duyet-cong/so-bo") !== 0) {
+          return null;
+        }
+        return obj;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function saveCtx(ctx) {
+      try {
+        if (!ctx) {
+          sessionStorage.removeItem(KEY);
+        } else {
+          sessionStorage.setItem(KEY, JSON.stringify(ctx));
+        }
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+
+    function applyChipHighlight(ctx) {
+      if (!ctx || !ctx.focusEmp) return 0;
+      var matched = 0;
+      document.querySelectorAll("button.lich-chip[data-emp-code]").forEach(function (chip) {
+        var emp = (chip.getAttribute("data-emp-code") || "").toUpperCase();
+        var td = chip.closest("td.lich-cell");
+        var dt = td ? (td.getAttribute("data-date") || "") : "";
+        var ok = emp === ctx.focusEmp.toUpperCase() && (!ctx.focusDate || !dt || dt === ctx.focusDate);
+        if (ok) {
+          chip.classList.add("is-focus-target", "ui-active");
+          matched += 1;
+        }
+      });
+      if (ctx.focusDate) {
+        document.querySelectorAll('td.lich-cell[data-date="' + ctx.focusDate + '"]').forEach(function (td) {
+          td.classList.add("is-focus-day");
+        });
+      }
+      return matched;
+    }
+
+    function renderBar(ctx) {
+      var bar = document.getElementById("lich-return-bar");
+      if (!bar) return;
+      if (!ctx) {
+        bar.hidden = true;
+        return;
+      }
+      bar.hidden = false;
+      var link = document.getElementById("lich-return-link");
+      if (link) {
+        link.setAttribute("href", ctx.returnTo);
+        var label = "← Quay lại Sơ duyệt";
+        if (ctx.focusEmp || ctx.focusDateFmt) {
+          label += " · " + (ctx.focusEmp || "") + (ctx.focusDateFmt ? " · " + ctx.focusDateFmt : "");
+        }
+        link.textContent = label;
+      }
+      var chipCount = document.querySelectorAll(".lich-chip.is-focus-target").length;
+      if (chipCount === 0 && ctx.focusEmp) {
+        chipCount = applyChipHighlight(ctx);
+      }
+      var status = document.getElementById("lich-focus-status");
+      if (status && ctx.focusEmp) {
+        if (chipCount > 0) {
+          status.textContent = "✓ Đang tô nổi " + ctx.focusEmp + (ctx.focusDateFmt ? " ngày " + ctx.focusDateFmt : "") + " (" + chipCount + " ca)";
+        } else {
+          var totalChips = document.querySelectorAll(".lich-chip").length;
+          if (totalChips === 0) {
+            status.textContent = "⚠ Tuần này chưa có dữ liệu lịch" + (ctx.focusDateFmt ? " (" + ctx.focusDateFmt + ")" : "") + " — chưa có ca để tô nổi " + ctx.focusEmp + ".";
+          } else {
+            status.textContent = "⚠ Không thấy ca của " + ctx.focusEmp + (ctx.focusDateFmt ? " ngày " + ctx.focusDateFmt : "") + " ở chi nhánh/bộ phận này (chưa xếp ca hoặc khác CN).";
+          }
+        }
+      }
+      var chg = document.getElementById("lich-return-changes");
+      if (chg) {
+        var n = Number(ctx.changes || 0);
+        if (n > 0) {
+          chg.hidden = false;
+          chg.textContent = "✓ Đã chỉnh " + n + " thao tác";
+        } else {
+          chg.hidden = true;
+        }
+      }
+    }
+
+    function bumpChange() {
+      var ctx = loadCtx();
+      if (!ctx) return;
+      ctx.changes = Number(ctx.changes || 0) + 1;
+      saveCtx(ctx);
+      renderBar(ctx);
+    }
+
+    // Seed session context from URL/DOM whenever jumping from Sơ duyệt
+    var barInit = document.getElementById("lich-return-bar");
+    var urlRet = barInit ? (barInit.getAttribute("data-return-to") || "") : "";
+    var ctx = loadCtx();
+    if (urlRet && urlRet.indexOf("/duyet-cong/so-bo") === 0) {
+      var isSameTarget = ctx && ctx.returnTo === urlRet;
+      ctx = {
+        returnTo: urlRet,
+        focusEmp: (barInit.getAttribute("data-focus-emp") || "").trim(),
+        focusDate: (barInit.getAttribute("data-focus-date") || "").trim(),
+        focusDateFmt: (barInit.getAttribute("data-focus-date-fmt") || "").trim(),
+        changes: isSameTarget ? Number(ctx.changes || 0) : 0,
+      };
+      saveCtx(ctx);
+    }
+
+    renderBar(ctx);
+
+    var focusEl = document.querySelector(".lich-chip.is-focus-target") || document.querySelector(".lich-cell.is-focus-day");
+    if (ctx && focusEl && typeof focusEl.scrollIntoView === "function") {
+      setTimeout(function () {
+        focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      }, 120);
+    }
+
+    // Bind dismiss & return click handlers (delegated so they survive swaps)
+    if (!window.__pmkJumpSessionBound) {
+      window.__pmkJumpSessionBound = true;
+      document.addEventListener("click", function (evt) {
+        if (evt.target && evt.target.closest && evt.target.closest("#lich-return-dismiss")) {
+          evt.preventDefault();
+          saveCtx(null);
+          renderBar(null);
+          return;
+        }
+        if (evt.target && evt.target.closest && evt.target.closest("#lich-return-link")) {
+          saveCtx(null);
+        }
+      });
+      // Track HTMX schedule edits (add/remove/move/override/edit)
+      document.body.addEventListener("htmx:afterRequest", function (evt) {
+        var detail = evt.detail || {};
+        if (!detail.successful) return;
+        var reqCfg = detail.requestConfig || {};
+        var verb = String(reqCfg.verb || "").toUpperCase();
+        var path = String(reqCfg.path || (detail.pathInfo && detail.pathInfo.requestPath) || "");
+        if (verb && verb !== "GET" && (path.indexOf("/api/lich/") === 0 || path.indexOf("/api/schedule/") === 0 || path.indexOf("/partials/lich/") === 0)) {
+          bumpChange();
+        }
+      });
+      // Track full-page form POST edits on /lich
+      document.addEventListener("submit", function (evt) {
+        var form = evt.target;
+        if (!form || !form.getAttribute) return;
+        var method = String(form.getAttribute("method") || "get").toUpperCase();
+        var action = String(form.getAttribute("action") || "");
+        if (method === "POST" && (action.indexOf("/api/lich/") === 0 || action.indexOf("/api/schedule/") === 0)) {
+          bumpChange();
+        }
+      });
+      // Re-render sticky bar + highlight after smooth branch/week swap
+      window.__pmkRefreshJumpSession = function () {
+        var cur = loadCtx();
+        if (cur) renderBar(cur);
+      };
+    }
+  }
+
   function boot() {
     syncUndoButton(loadUndoStack().length);
     restoreLastChipHighlight();
     initDragDrop();
     initSpotlight();
     initCalendarPicker();
-    var focusChip = document.querySelector(".lich-chip.is-focus-target");
-    var focusDayCell = document.querySelector(".lich-cell.is-focus-day");
-    var focusStatus = document.getElementById("lich-focus-status");
-    if (focusStatus) {
-      var fEmp = focusStatus.getAttribute("data-focus-emp") || "";
-      var fDate = focusStatus.getAttribute("data-focus-date-fmt") || "";
-      var chipCount = document.querySelectorAll(".lich-chip.is-focus-target").length;
-      if (chipCount > 0) {
-        focusStatus.textContent = "✓ Đang tô nổi " + fEmp + (fDate ? " ngày " + fDate : "") + " (" + chipCount + " ca)";
-      } else {
-        var totalChips = document.querySelectorAll(".lich-chip").length;
-        if (totalChips === 0) {
-          focusStatus.textContent = "⚠ Tuần này chưa có dữ liệu lịch" + (fDate ? " (" + fDate + ")" : "") + " — chưa có ca để tô nổi " + fEmp + ".";
-        } else {
-          focusStatus.textContent = "⚠ Không thấy ca của " + fEmp + (fDate ? " ngày " + fDate : "") + " ở chi nhánh/bộ phận này (chưa xếp ca hoặc khác CN).";
-        }
-      }
-    }
-    var focusEl = focusChip || focusDayCell;
-    if (focusEl && typeof focusEl.scrollIntoView === "function") {
-      setTimeout(function () {
-        focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-      }, 120);
-    }
+    initJumpSessionBar();
   }
 
   if (document.readyState === "loading") {
