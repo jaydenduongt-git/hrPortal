@@ -7491,3 +7491,53 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
   color: #94a3b8;
   cursor: not-allowed;
 }
+
+/* Sticky nav breadcrumb — zero extra vertical height, canonical PMK orange active pill */
+.nav-breadcrumb {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 1px solid #e7d8bf;
+  min-width: 0;
+  max-width: 55vw;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+.nav-crumb-link,
+.nav-crumb-parent {
+  color: #64748b;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.nav-crumb-link:hover {
+  color: var(--ui-active-border);
+  text-decoration: underline;
+}
+.nav-crumb-sep {
+  color: #cbd5e1;
+  font-weight: 700;
+  user-select: none;
+}
+.nav-crumb-current {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ui-active-soft, #fff7ed);
+  border: 1.5px solid var(--ui-active-border);
+  color: var(--ui-active-border);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 780px) {
+  .nav-breadcrumb {
+    display: none;
+  }
+}
