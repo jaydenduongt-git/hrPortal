@@ -5387,7 +5387,7 @@ td.lich-cell.lich-drop-over {
 .lwc-floating {
   position: fixed;
   z-index: 1150;
-  width: min(350px, 92vw);
+  width: min(410px, calc(100vw - 20px));
   pointer-events: auto;
 }
 .lwc-floating[hidden] {
@@ -6606,8 +6606,8 @@ td.lich-cell.lich-drop-over {
 
 /* Pixel-perfect 2-column grid alignment for daily sub-box in /lich hover card */
 .lwc-floating .lwc-card {
-  width: 392px;
-  max-width: calc(100vw - 20px);
+  width: 100%;
+  box-sizing: border-box;
 }
 .lwc-floating .lwc-title {
   display: flex;
