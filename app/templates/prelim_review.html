@@ -69,10 +69,6 @@
       <input type="date" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}" class="pr-date" aria-label="Từ ngày" title="Từ ngày">
       <input type="date" name="date_to" value="{{ review.date_to.isoformat() if review.date_to else '' }}" class="pr-date" aria-label="Đến ngày" title="Đến ngày">
       <input type="search" name="q" value="{{ review.query }}" placeholder="🔍 Mã NV / Tên / Ca / Cờ..." class="pr-search" aria-label="Tìm nhân viên">
-      <button type="submit" class="btn lich-ctl-btn">Lọc</button>
-      {% if review.branch_code or review.date_from or review.date_to or review.query or column_filters %}
-        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}{{ cols_qs }}" class="btn lich-ctl-btn" title="Xóa toàn bộ bộ lọc">↺ Xóa lọc</a>
-      {% endif %}
     </form>
 
     <div class="pr-cmd-right">

@@ -418,16 +418,121 @@
     });
   }
 
+  function initSeamlessAutoFilter() {
+    var searchTimer = null;
+
+    function buildFilterUrl(form) {
+      var fd = new FormData(form);
+      var qs = new URLSearchParams();
+      fd.forEach(function (v, k) {
+        if (typeof v === "string" && v.trim() !== "") {
+          qs.append(k, v.trim());
+        }
+      });
+      var action = form.getAttribute("action") || "/duyet-cong/so-bo";
+      var qstr = qs.toString();
+      return qstr ? action + "?" + qstr : action;
+    }
+
+    function swapPrelimSmooth(url) {
+      var shell = document.querySelector("section.pr-cmd-shell");
+      if (shell) shell.setAttribute("aria-busy", "true");
+      var prevX = window.scrollX;
+      var prevY = window.scrollY;
+      fetch(url, { credentials: "same-origin" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.text();
+        })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var oMain = document.querySelector("main");
+          var nMain = doc.querySelector("main");
+          if (!oMain || !nMain) {
+            window.location.href = url;
+            return;
+          }
+          var activeEl = document.activeElement;
+          var activeName = activeEl && activeEl.getAttribute ? activeEl.getAttribute("name") : "";
+          var selStart = activeEl && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+          oMain.innerHTML = nMain.innerHTML;
+          if (doc.title) document.title = doc.title;
+          window.history.replaceState({}, "", url);
+          applyFrozenOffsets();
+          applyLichChangedHighlights();
+          updateBulkCount();
+          if (window.htmx && typeof window.htmx.process === "function") {
+            window.htmx.process(oMain);
+          }
+          if (activeName) {
+            var restored = oMain.querySelector('.pr-filter-form [name="' + activeName + '"]');
+            if (restored && typeof restored.focus === "function") {
+              restored.focus();
+              if (selStart !== null && typeof restored.setSelectionRange === "function") {
+                try { restored.setSelectionRange(selStart, selStart); } catch (_e) { /* ignore */ }
+              }
+            }
+          }
+          window.scrollTo(prevX, prevY);
+        })
+        .catch(function () {
+          window.location.href = url;
+        });
+    }
+
+    document.addEventListener("change", function (evt) {
+      var el = evt.target;
+      if (!el || !el.closest) return;
+      var form = el.closest("form.pr-filter-form");
+      if (!form) return;
+      if (el.name === "date_from" || el.name === "date_to" || el.name === "branch" || el.type === "checkbox") {
+        swapPrelimSmooth(buildFilterUrl(form));
+      }
+    });
+
+    document.addEventListener("input", function (evt) {
+      var el = evt.target;
+      if (!el || el.name !== "q" || !el.closest) return;
+      var form = el.closest("form.pr-filter-form");
+      if (!form) return;
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        swapPrelimSmooth(buildFilterUrl(form));
+      }, 320);
+    });
+
+    document.addEventListener("submit", function (evt) {
+      var form = evt.target;
+      if (!form || !form.classList || !form.classList.contains("pr-filter-form")) return;
+      evt.preventDefault();
+      if (searchTimer) clearTimeout(searchTimer);
+      swapPrelimSmooth(buildFilterUrl(form));
+    });
+
+    // Seamless tab / group / triage / sort links on /duyet-cong/so-bo
+    document.addEventListener("click", function (evt) {
+      if (evt.button !== 0 || evt.metaKey || evt.ctrlKey || evt.shiftKey) return;
+      var a = evt.target && evt.target.closest ? evt.target.closest('section.pr-cmd-shell a[href^="/duyet-cong/so-bo"], table.pr-table thead a[href^="/duyet-cong/so-bo"]') : null;
+      if (!a) return;
+      var href = a.getAttribute("href") || "";
+      if (!href) return;
+      evt.preventDefault();
+      swapPrelimSmooth(href);
+    });
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       applyFrozenOffsets();
       applyLichChangedHighlights();
       focusReturnedRow();
+      initSeamlessAutoFilter();
     });
   } else {
     applyFrozenOffsets();
     applyLichChangedHighlights();
     focusReturnedRow();
+    initSeamlessAutoFilter();
   }
   window.addEventListener("load", applyFrozenOffsets);
   window.addEventListener("resize", function () {
