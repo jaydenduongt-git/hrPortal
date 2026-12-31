@@ -5070,7 +5070,7 @@ def fetch_prelim_review(
     sort_dir: str = "",
     col_filters: dict[str, list[str] | str] | None = None,
     filter_col_keys: list[str] | tuple[str, ...] | None = None,
-    limit: int = 5000,
+    limit: int = 200,
 ) -> dict[str, Any]:
     """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
 
@@ -5443,11 +5443,44 @@ def bulk_approve_attendance_decisions(
         return {"approvedCount": int(row["approvedCount"]), "skippedCount": int(row["skippedCount"])}
 
 
-def fetch_pending_decision_ids(engine: Engine) -> list[int]:
-    """Return all currently PENDING decisionIds from hr.\"vwAttendanceDecisionCurrent\"."""
+def fetch_pending_decision_ids(
+    engine: Engine,
+    *,
+    group: str = "ALL",
+    branch_code: str | list[str] = "",
+    date_from: datetime.date | None = None,
+    date_to: datetime.date | None = None,
+    query: str = "",
+) -> list[int]:
+    """Return DRAFT/PENDING decisionIds scoped strictly to the active /duyet-cong/so-bo filters."""
+    safe_group = group.strip().upper()
+    branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
+    q_norm = query.strip()
+    clauses = ['"decisionId" IS NOT NULL', '"decisionStatus" IN (\'DRAFT\', \'PENDING\')']
+    params: dict[str, Any] = {}
+    if safe_group in ("KHO_HANG", "BAN_HANG"):
+        clauses.append('"scheduleGroup" = :sg')
+        params["sg"] = safe_group
+    if branches:
+        clauses.append('"branchCode" = ANY(:bc)')
+        params["bc"] = branches
+    if date_from:
+        clauses.append('"attendanceDate" >= :d0')
+        params["d0"] = date_from
+    if date_to:
+        clauses.append('"attendanceDate" <= :d1')
+        params["d1"] = date_to
+    if q_norm:
+        clauses.append(
+            '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
+            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q)'
+        )
+        params["q"] = f"%{q_norm.upper()}%"
+    where_sql = " AND ".join(clauses)
     with engine.connect() as conn:
         rows = conn.execute(
-            text('SELECT "decisionId" FROM hr."vwAttendanceDecisionCurrent" WHERE "decisionStatus" = \'PENDING\'')
+            text(f'SELECT "decisionId" FROM hr."vwPrelimReview" WHERE {where_sql}'),
+            params,
         ).fetchall()
     return [int(r[0]) for r in rows]
 

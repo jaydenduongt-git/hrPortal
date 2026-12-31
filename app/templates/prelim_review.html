@@ -397,6 +397,9 @@
                 {% if r.decisionStatus == 'DRAFT' %}
                   <span class="pr-saved-badge">✓ Đã lưu</span>
                 {% endif %}
+                {% if r.decisionStatus == 'APPROVED' %}
+                  <span class="lich-status-pill pr-pill-sm is-pub">✓ Đã duyệt (khóa sửa)</span>
+                {% else %}
                 <form method="post" action="/api/duyet-cong/record" class="pr-inline-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
@@ -416,6 +419,7 @@
                      title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
                      aria-label="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">📅</a>
                 </form>
+                {% endif %}
                 {% if r.decisionId and r.decisionStatus == 'PENDING' %}
                   <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

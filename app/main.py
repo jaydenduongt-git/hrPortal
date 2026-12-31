@@ -4117,7 +4117,7 @@ def create_app() -> FastAPI:
             for grow in good_data["rows"]:
                 try:
                     did_cur = grow.get("decisionId")
-                    if did_cur is not None and str(grow.get("decisionStatus")) == "PENDING":
+                    if did_cur is not None and str(grow.get("decisionStatus")) in ("DRAFT", "PENDING"):
                         created_ids.append(int(did_cur))
                     else:
                         raw_rev = grow.get("revision")
@@ -4161,7 +4161,27 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_303_SEE_OTHER,
             )
         if approve_all:
-            ids = fetch_pending_decision_ids(get_engine())
+            raw_branches = [b.strip().upper() for b in parsed_form.get("branch", []) if str(b).strip()]
+            raw_df = (parsed_form.get("date_from", [""])[0] or "").strip()
+            raw_dt = (parsed_form.get("date_to", [""])[0] or "").strip()
+            d_from_sc: datetime.date | None = None
+            d_to_sc: datetime.date | None = None
+            try:
+                if raw_df:
+                    d_from_sc = datetime.date.fromisoformat(raw_df)
+                if raw_dt:
+                    d_to_sc = datetime.date.fromisoformat(raw_dt)
+            except ValueError:
+                d_from_sc = None
+                d_to_sc = None
+            ids = fetch_pending_decision_ids(
+                get_engine(),
+                group=grp,
+                branch_code=raw_branches,
+                date_from=d_from_sc,
+                date_to=d_to_sc,
+                query=(parsed_form.get("q", [""])[0] or "").strip(),
+            )
         else:
             ids = []
             for raw in parsed_form.get("decision_ids", []):
