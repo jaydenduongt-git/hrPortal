@@ -40,7 +40,7 @@ from app.auth import (
     verify_csrf,
     verify_pin,
 )
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db import (
     ALL_BRANCHES,
     ALL_MONTHS,

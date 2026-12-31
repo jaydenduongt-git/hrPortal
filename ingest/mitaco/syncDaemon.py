@@ -712,7 +712,7 @@ def run_sync_cycle(
                 "status": "OK",
                 "requestId": request_id,
                 "changedSources": changed,
-                "preGapDays": len(set(gap_punch_dates) | set(gap_payroll_dates)),
+                "preGapDays": len(set(gap_punch_dates)),
                 "remainingGapRows": remaining_gaps,
                 "results": results,
             }

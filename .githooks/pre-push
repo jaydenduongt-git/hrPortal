@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+echo "[hrPortal pre-push] Running portal gate (app/, db/migrations/, ingest/)..."
+hr-attendance/.venv/bin/python scripts/portal_pre_push_check.py
 echo "[hrPortal pre-push] Running make -C hr-attendance check..."
 make -C hr-attendance check
