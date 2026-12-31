@@ -261,6 +261,81 @@
     });
   }
 
+  function applyLichChangedHighlights() {
+    var CHANGED_KEY = "pmk_lich_changed_rows_v1";
+    var TTL_MS = 24 * 3600 * 1000;
+    var banner = document.getElementById("pr-lich-changed-banner");
+    var txt = document.getElementById("pr-lich-changed-text");
+    var list = [];
+    try {
+      var raw = window.localStorage.getItem(CHANGED_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      var now = Date.now();
+      if (Array.isArray(parsed)) {
+        list = parsed.filter(function (it) {
+          return it && it.emp && it.date && (now - Number(it.ts || 0) < TTL_MS);
+        });
+      }
+    } catch (_e) {
+      list = [];
+    }
+    var changedSet = {};
+    list.forEach(function (it) {
+      changedSet[String(it.emp).toUpperCase() + "|" + String(it.date).slice(0, 10)] = true;
+    });
+
+    var matchedRows = [];
+    document.querySelectorAll("tbody tr[data-emp-code][data-att-date]").forEach(function (tr) {
+      var key = (tr.getAttribute("data-emp-code") || "").toUpperCase() + "|" + (tr.getAttribute("data-att-date") || "").slice(0, 10);
+      if (!changedSet[key]) return;
+      tr.classList.add("pr-row-lich-changed");
+      matchedRows.push(tr);
+      var actionCell = tr.querySelector(".pr-action-cell");
+      if (actionCell && !actionCell.querySelector(".pr-lich-changed-badge")) {
+        var badge = document.createElement("span");
+        badge.className = "pr-lich-changed-badge";
+        badge.textContent = "↻ Đã sửa từ Lịch";
+        actionCell.insertBefore(badge, actionCell.firstChild);
+      }
+    });
+
+    if (banner && txt) {
+      if (matchedRows.length > 0) {
+        banner.hidden = false;
+        txt.textContent = "✓ Có " + matchedRows.length + " dòng vừa được thay đổi từ Lịch (đánh dấu xanh lá).";
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    var jumpBtn = document.getElementById("pr-lich-changed-jump");
+    if (jumpBtn && !jumpBtn.dataset.bound) {
+      jumpBtn.dataset.bound = "1";
+      jumpBtn.addEventListener("click", function () {
+        var first = document.querySelector("tbody tr.pr-row-lich-changed");
+        if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+    var clearBtn = document.getElementById("pr-lich-changed-clear");
+    if (clearBtn && !clearBtn.dataset.bound) {
+      clearBtn.dataset.bound = "1";
+      clearBtn.addEventListener("click", function () {
+        try {
+          window.localStorage.removeItem(CHANGED_KEY);
+        } catch (_e) {
+          /* ignore */
+        }
+        document.querySelectorAll("tbody tr.pr-row-lich-changed").forEach(function (tr) {
+          tr.classList.remove("pr-row-lich-changed");
+        });
+        document.querySelectorAll(".pr-lich-changed-badge").forEach(function (b) {
+          if (b.parentNode) b.parentNode.removeChild(b);
+        });
+        if (banner) banner.hidden = true;
+      });
+    }
+  }
+
   function focusReturnedRow() {
     var h = window.location.hash || "";
     if (!h || h.indexOf("#pr-row-") !== 0) return;
@@ -287,10 +362,12 @@
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       applyFrozenOffsets();
+      applyLichChangedHighlights();
       focusReturnedRow();
     });
   } else {
     applyFrozenOffsets();
+    applyLichChangedHighlights();
     focusReturnedRow();
   }
   window.addEventListener("load", applyFrozenOffsets);

@@ -228,6 +228,10 @@
           return false;
         }
         if (data.actionCode === "NOOP") return true;
+        if (typeof window.__pmkRecordLichChange === "function" && data.employeeCode) {
+          if (data.sourceDate) window.__pmkRecordLichChange(data.employeeCode, data.sourceDate);
+          if (data.targetDate) window.__pmkRecordLichChange(data.employeeCode, data.targetDate);
+        }
 
         var targetCell = findTargetCell(data.targetVersionId, data.targetShiftCode, data.targetDate);
         if (srcChip && targetCell) {
@@ -1021,6 +1025,67 @@
 
   function initJumpSessionBar() {
     var KEY = "pmk_sobo_return_ctx_v1";
+    var CHANGED_KEY = "pmk_lich_changed_rows_v1";
+    var CHANGED_TTL_MS = 24 * 3600 * 1000;
+
+    function recordLichChange(empCode, dateIso) {
+      var emp = String(empCode || "").trim().toUpperCase();
+      var dt = String(dateIso || "").trim().slice(0, 10);
+      if (!emp || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
+      try {
+        var now = Date.now();
+        var raw = localStorage.getItem(CHANGED_KEY);
+        var list = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(list)) list = [];
+        list = list.filter(function (it) {
+          return it && it.emp && it.date && (now - Number(it.ts || 0) < CHANGED_TTL_MS);
+        });
+        var existing = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].emp === emp && list[i].date === dt) {
+            existing = list[i];
+            break;
+          }
+        }
+        if (existing) {
+          existing.ts = now;
+          existing.count = Number(existing.count || 1) + 1;
+        } else {
+          list.push({ emp: emp, date: dt, ts: now, count: 1 });
+        }
+        if (list.length > 60) list = list.slice(list.length - 60);
+        localStorage.setItem(CHANGED_KEY, JSON.stringify(list));
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+    window.__pmkRecordLichChange = recordLichChange;
+
+    function extractMutationTargets(params, elt, fallbackCtx) {
+      var emps = [];
+      var dates = [];
+      if (params && typeof params === "object") {
+        ["employee_code", "new_employee_code", "emp_code"].forEach(function (k) {
+          if (params[k]) emps.push(String(params[k]).trim().toUpperCase());
+        });
+        ["attendance_date", "target_date", "source_date", "date"].forEach(function (k) {
+          if (params[k]) dates.push(String(params[k]).trim().slice(0, 10));
+        });
+      }
+      if (elt && elt.closest) {
+        var chip = elt.closest("button.lich-chip[data-emp-code]");
+        if (chip && emps.length === 0) emps.push((chip.getAttribute("data-emp-code") || "").toUpperCase());
+        var td = elt.closest("td.lich-cell[data-date]");
+        if (td && dates.length === 0) dates.push((td.getAttribute("data-date") || "").slice(0, 10));
+      }
+      if (emps.length === 0 && fallbackCtx && fallbackCtx.focusEmp) emps.push(fallbackCtx.focusEmp.toUpperCase());
+      if (dates.length === 0 && fallbackCtx && fallbackCtx.focusDate) dates.push(fallbackCtx.focusDate.slice(0, 10));
+      emps.forEach(function (e) {
+        dates.forEach(function (d) {
+          recordLichChange(e, d);
+        });
+      });
+    }
 
     function loadCtx() {
       try {
@@ -1170,6 +1235,7 @@
         var verb = String(reqCfg.verb || "").toUpperCase();
         var path = String(reqCfg.path || (detail.pathInfo && detail.pathInfo.requestPath) || "");
         if (verb && verb !== "GET" && (path.indexOf("/api/lich/") === 0 || path.indexOf("/api/schedule/") === 0 || path.indexOf("/partials/lich/") === 0)) {
+          extractMutationTargets(reqCfg.parameters || detail.parameters || {}, detail.elt, loadCtx());
           bumpChange();
         }
       });
@@ -1180,6 +1246,15 @@
         var method = String(form.getAttribute("method") || "get").toUpperCase();
         var action = String(form.getAttribute("action") || "");
         if (method === "POST" && (action.indexOf("/api/lich/") === 0 || action.indexOf("/api/schedule/") === 0)) {
+          var fParams = {};
+          try {
+            new FormData(form).forEach(function (v, k) {
+              if (typeof v === "string") fParams[k] = v;
+            });
+          } catch (_e) {
+            /* ignore */
+          }
+          extractMutationTargets(fParams, form, loadCtx());
           bumpChange();
         }
       });

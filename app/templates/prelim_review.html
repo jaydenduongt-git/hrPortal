@@ -230,6 +230,11 @@
       <input type="hidden" name="dir" value="{{ review.sort_dir }}">
     {% endif %}
   </form>
+  <div id="pr-lich-changed-banner" class="pr-lich-changed-banner" role="status" hidden>
+    <span id="pr-lich-changed-text"></span>
+    <button type="button" id="pr-lich-changed-jump" class="btn pr-btn-xs">↓ Tới dòng đầu</button>
+    <button type="button" id="pr-lich-changed-clear" class="btn pr-btn-xs">Đã xem / Xóa đánh dấu</button>
+  </div>
   <div class="table-wrap pr-nowrap-wrap{% if is_wide_cols %} is-wide-cols{% endif %}">
     <table data-grid="server" class="data-table pr-table{% if is_wide_cols %} pr-table-wide{% else %} pr-table-fixed{% endif %}">
       <thead>
@@ -322,7 +327,7 @@
           {% set pr_ns.prev_group = r.scheduleGroup %}
         {% endif %}
         {% set pr_row_id = 'pr-row-' ~ r.employeeCode ~ '-' ~ r.attendanceDate.isoformat() ~ '-' ~ (r.shiftCode | replace(' ', '_') | replace('/', '_')) %}
-        <tr id="{{ pr_row_id }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
+        <tr id="{{ pr_row_id }}" data-emp-code="{{ r.employeeCode }}" data-att-date="{{ r.attendanceDate.isoformat() }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
           <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write and r.decisionId and r.decisionStatus == 'PENDING' %}
               <input type="checkbox" name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form" class="pr-bulk-chk" aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
