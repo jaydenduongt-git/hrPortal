@@ -1,11 +1,17 @@
 <div class="lwc-card" role="tooltip" aria-label="Tổng quan tuần của {{ s.displayName }}">
   <div class="lwc-head">
-    <div class="lwc-title">
-      <code class="lwc-code">{{ s.employeeCode }}</code>
-      <span class="lwc-sep">·</span>
-      <span class="lwc-fullname">{{ s.displayName }}</span>
-      <span class="lwc-sep">·</span>
-      <strong>{{ s.nickName }}</strong>
+    <div class="lwc-head-top">
+      <div class="lwc-title">
+        <code class="lwc-code">{{ s.employeeCode }}</code>
+        <span class="lwc-sep">·</span>
+        <span class="lwc-fullname">{{ s.displayName }}</span>
+        <span class="lwc-sep">·</span>
+        <strong>{{ s.nickName }}</strong>
+      </div>
+      <div class="lwc-head-actions">
+        <button type="button" class="lwc-pin-btn" data-lwc-pin title="Ghim thẻ để không tự tắt" aria-pressed="false">📌</button>
+        <button type="button" class="lwc-close-btn" data-lwc-close title="Đóng">✕</button>
+      </div>
     </div>
     <div class="lwc-meta">
       {% if s.groups %}{{ s.groups | join(', ') }} · {% endif %}<span class="lwc-focus-date" data-lwc-head-date>{{ s.focusDateLabel }}</span>

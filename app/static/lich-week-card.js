@@ -8,6 +8,7 @@
   var hideTimer = null;
   var activeChip = null;
   var cardEl = null;
+  var isPinned = false;
 
   function ensureCard() {
     if (cardEl && cardEl.isConnected) return cardEl;
@@ -19,7 +20,25 @@
       if (hideTimer) window.clearTimeout(hideTimer);
     });
     cardEl.addEventListener("pointerleave", function () {
-      scheduleHide();
+      if (!isPinned) scheduleHide();
+    });
+    cardEl.addEventListener("click", function (evt) {
+      var pinBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lwc-pin]") : null;
+      if (pinBtn) {
+        evt.stopPropagation();
+        isPinned = !isPinned;
+        cardEl.classList.toggle("is-pinned", isPinned);
+        pinBtn.classList.toggle("is-active", isPinned);
+        pinBtn.setAttribute("aria-pressed", isPinned ? "true" : "false");
+        pinBtn.setAttribute("title", isPinned ? "Bỏ ghim thẻ" : "Ghim thẻ để không tự tắt");
+        if (hideTimer) window.clearTimeout(hideTimer);
+        return;
+      }
+      var closeBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lwc-close]") : null;
+      if (closeBtn) {
+        evt.stopPropagation();
+        forceHideCard();
+      }
     });
     cardEl.addEventListener("pointerover", function (evt) {
       var tile = evt.target && evt.target.closest ? evt.target.closest(".lwc-day[data-lwc-day-lbl]") : null;
@@ -129,24 +148,45 @@
     var el = ensureCard();
     var r = chip.getBoundingClientRect();
     el.hidden = false;
-    var cw = el.offsetWidth || 340;
-    var ch = el.offsetHeight || 180;
-    var margin = 8;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var margin = 10;
+    var cw = el.offsetWidth || 380;
+    var ch = el.offsetHeight || 260;
+
+    // Smart placement: prefer below, then above, then right/left side, then clamp 100% inside viewport
     var left = r.left + r.width / 2 - cw / 2;
-    if (left < margin) left = margin;
-    if (left + cw > window.innerWidth - margin) {
-      left = Math.max(margin, window.innerWidth - cw - margin);
-    }
     var top = r.bottom + margin;
-    if (top + ch > window.innerHeight - margin) {
-      top = r.top - ch - margin;
+    if (top + ch > vh - margin) {
+      var aboveTop = r.top - ch - margin;
+      if (aboveTop >= margin) {
+        top = aboveTop;
+      } else {
+        // Place beside the chip vertically centered so the full card is 100% visible
+        top = Math.max(margin, Math.min(vh - ch - margin, r.top + r.height / 2 - ch / 2));
+        if (r.right + margin + cw <= vw - margin) {
+          left = r.right + margin;
+        } else if (r.left - margin - cw >= margin) {
+          left = r.left - margin - cw;
+        }
+      }
     }
+    if (left + cw > vw - margin) left = vw - cw - margin;
+    if (left < margin) left = margin;
+    if (top + ch > vh - margin) top = vh - ch - margin;
     if (top < margin) top = margin;
     el.style.left = Math.round(left) + "px";
     el.style.top = Math.round(top) + "px";
   }
 
+  function forceHideCard() {
+    isPinned = false;
+    if (cardEl) cardEl.classList.remove("is-pinned");
+    hideCard();
+  }
+
   function hideCard() {
+    if (isPinned) return;
     if (showTimer) window.clearTimeout(showTimer);
     if (hideTimer) window.clearTimeout(hideTimer);
     showTimer = null;
@@ -160,8 +200,9 @@
   }
 
   function scheduleHide() {
+    if (isPinned) return;
     if (hideTimer) window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(hideCard, 120);
+    hideTimer = window.setTimeout(hideCard, 150);
   }
 
   function loadAndShow(chip) {
@@ -201,6 +242,7 @@
   document.addEventListener("pointerover", function (evt) {
     var chip = evt.target && evt.target.closest ? evt.target.closest(".lich-matrix .lich-chip[data-emp-code]") : null;
     if (!chip) return;
+    if (isPinned) return;
     if (document.querySelector(".lich-cell-editor")) return;
     // Suppress plain native title tooltip while rich week card is active
     if (chip.hasAttribute("title") && !chip.hasAttribute("data-orig-title")) {
@@ -228,11 +270,12 @@
 
   document.addEventListener("click", function (evt) {
     if (cardEl && !cardEl.hidden && cardEl.contains(evt.target)) return;
+    if (isPinned) return;
     hideCard();
   }, true);
-  document.addEventListener("dragstart", hideCard, true);
+  document.addEventListener("dragstart", forceHideCard, true);
   document.addEventListener("keydown", function (evt) {
-    if (evt.key === "Escape") hideCard();
+    if (evt.key === "Escape") forceHideCard();
   });
   document.addEventListener("htmx:afterSwap", function (evt) {
     var t = evt.detail && evt.detail.target;
