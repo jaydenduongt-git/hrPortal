@@ -711,23 +711,67 @@
   }
 
   function initCalendarPicker() {
+    var CAL_YR_KEY = "pmk_lich_cal_yr";
+    var CAL_REOPEN_KEY = "pmk_lich_cal_reopen";
+
+    function selectCalYear(pop, yr) {
+      if (!pop || !yr) return;
+      var targetTab = pop.querySelector('[data-lich-cal-yr="' + yr + '"]');
+      if (!targetTab) return;
+      pop.querySelectorAll("[data-lich-cal-yr]").forEach(function (b) {
+        var on = b === targetTab;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      pop.querySelectorAll("[data-lich-cal-pane]").forEach(function (p) {
+        var show = p.getAttribute("data-lich-cal-pane") === yr;
+        p.hidden = !show;
+        p.classList.toggle("is-active", show);
+      });
+    }
+
+    // Restore persisted year tab + keep picker open after switching CN inside picker
+    try {
+      var savedYr = sessionStorage.getItem(CAL_YR_KEY) || "";
+      var shouldReopen = sessionStorage.getItem(CAL_REOPEN_KEY) === "1";
+      var detInit = document.querySelector("details.lich-cal-picker");
+      if (detInit) {
+        var popInit = detInit.querySelector(".lich-cal-popover");
+        if (savedYr && popInit) selectCalYear(popInit, savedYr);
+        if (shouldReopen) {
+          detInit.open = true;
+          sessionStorage.removeItem(CAL_REOPEN_KEY);
+        }
+      }
+    } catch (_e) {
+      /* ignore */
+    }
+
     document.addEventListener("click", function (evt) {
+      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn") : null;
+      if (brBtn) {
+        try {
+          var p0 = brBtn.closest(".lich-cal-popover");
+          var actTab = p0 ? p0.querySelector("[data-lich-cal-yr].is-active") : null;
+          if (actTab) sessionStorage.setItem(CAL_YR_KEY, actTab.getAttribute("data-lich-cal-yr") || "");
+          sessionStorage.setItem(CAL_REOPEN_KEY, "1");
+        } catch (_e) {
+          /* ignore */
+        }
+        return;
+      }
       var tab = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-yr]") : null;
       if (tab) {
         evt.preventDefault();
         var yr = tab.getAttribute("data-lich-cal-yr");
         var pop = tab.closest(".lich-cal-popover");
         if (!pop || !yr) return;
-        pop.querySelectorAll("[data-lich-cal-yr]").forEach(function (b) {
-          var on = b === tab;
-          b.classList.toggle("is-active", on);
-          b.setAttribute("aria-selected", on ? "true" : "false");
-        });
-        pop.querySelectorAll("[data-lich-cal-pane]").forEach(function (p) {
-          var show = p.getAttribute("data-lich-cal-pane") === yr;
-          p.hidden = !show;
-          p.classList.toggle("is-active", show);
-        });
+        selectCalYear(pop, yr);
+        try {
+          sessionStorage.setItem(CAL_YR_KEY, yr);
+        } catch (_e) {
+          /* ignore */
+        }
         return;
       }
       var closeBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-close]") : null;
