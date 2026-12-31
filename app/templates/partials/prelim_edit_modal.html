@@ -14,7 +14,10 @@
         {% endif %}
       </p>
     </div>
-    <button type="button" class="btn pr-modal-close pr-icon-sq" data-pr-modal-close aria-label="Đóng">✕</button>
+    <div class="pr-modal-head-btns">
+      <button type="button" class="btn pr-icon-sq pr-modal-pin" data-pr-modal-pin aria-pressed="false" title="Ghim cửa sổ" aria-label="Ghim cửa sổ">📍</button>
+      <button type="button" class="btn pr-modal-close pr-icon-sq" data-pr-modal-close aria-label="Đóng">✕</button>
+    </div>
   </div>
 
   <form method="post" action="/api/duyet-cong/edit-modal-save" class="pr-modal-form">
@@ -128,8 +131,7 @@
       <input type="text" name="note" value="{{ row_info.note if row_info and row_info.note else '' }}" placeholder="Ghi chú HR..." class="pr-mp-note">
     </div>
 
-    <div class="pr-modal-foot">
-      <a href="/punches/{{ emp.employeeCode | urlencode }}/{{ att_date.isoformat() }}" class="muted pr-mp-full-link">Mở trang chi tiết ↗</a>
+    <div class="pr-modal-foot pr-modal-foot-end">
       <div class="pr-modal-actions">
         <button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Hủy</button>
         <button type="submit" name="submit_action" value="save_draft" class="btn lich-ctl-btn">Lưu nháp</button>

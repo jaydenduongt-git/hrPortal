@@ -606,8 +606,32 @@
       badge.classList.toggle("is-warn", !ok);
     }
 
+    var PIN_KEY = "pmk_pr_modal_pinned_v1";
+
+    function isPinned() {
+      try {
+        return window.localStorage.getItem(PIN_KEY) === "1";
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function syncPinUI() {
+      var pinned = isPinned();
+      backdrop.classList.toggle("is-pinned", pinned);
+      var pinBtn = host.querySelector("[data-pr-modal-pin]");
+      if (pinBtn) {
+        pinBtn.classList.toggle("is-pinned", pinned);
+        pinBtn.setAttribute("aria-pressed", pinned ? "true" : "false");
+        pinBtn.textContent = pinned ? "📌" : "📍";
+        pinBtn.title = pinned ? "Bỏ ghim cửa sổ" : "Ghim cửa sổ";
+        pinBtn.setAttribute("aria-label", pinBtn.title);
+      }
+    }
+
     function closeModal() {
       backdrop.hidden = true;
+      backdrop.classList.remove("is-pinned");
       host.innerHTML = "";
     }
 
@@ -626,13 +650,29 @@
           .then(function (html) {
             host.innerHTML = html;
             updateModalPunchCount();
+            syncPinUI();
           })
           .catch(function (err) {
             host.innerHTML = '<div class="pr-modal-card"><p class="muted">Không tải được popup (' + String(err) + ').</p><button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Đóng</button></div>';
           });
         return;
       }
-      if (evt.target === backdrop || (evt.target && evt.target.closest && evt.target.closest("[data-pr-modal-close]"))) {
+      var pinClick = evt.target && evt.target.closest ? evt.target.closest("[data-pr-modal-pin]") : null;
+      if (pinClick) {
+        var next = !isPinned();
+        try {
+          window.localStorage.setItem(PIN_KEY, next ? "1" : "0");
+        } catch (_e) {
+          // ignore
+        }
+        syncPinUI();
+        return;
+      }
+      if (evt.target === backdrop && !isPinned()) {
+        closeModal();
+        return;
+      }
+      if (evt.target && evt.target.closest && evt.target.closest("[data-pr-modal-close]")) {
         closeModal();
       }
     });

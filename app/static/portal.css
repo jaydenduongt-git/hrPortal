@@ -7877,6 +7877,30 @@ table.pr-table tbody tr.pr-row-saved > td:first-child {
   justify-content: center;
   padding: 16px;
 }
+.pr-modal-backdrop.is-pinned {
+  background: transparent;
+  pointer-events: none;
+}
+.pr-modal-backdrop.is-pinned .pr-modal-card {
+  pointer-events: auto;
+  border-color: var(--ui-active-border);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
+}
+.pr-modal-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.pr-modal-pin.is-pinned {
+  background: var(--ui-active-bg);
+  border-color: var(--ui-active-border);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
+}
+.pr-modal-foot-end {
+  justify-content: flex-end;
+}
 .pr-modal-backdrop[hidden] {
   display: none !important;
 }
