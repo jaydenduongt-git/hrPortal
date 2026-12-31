@@ -4092,7 +4092,7 @@ def create_app() -> FastAPI:
                 branch_code=branch_f,
                 date_from=d_from,
                 date_to=d_to,
-                limit=600,
+                limit=5000,
             )
             created_ids: list[int] = []
             skipped_locked = 0
@@ -4102,14 +4102,17 @@ def create_app() -> FastAPI:
                     if did_cur is not None and str(grow.get("decisionStatus")) == "PENDING":
                         created_ids.append(int(did_cur))
                     else:
+                        raw_rev = grow.get("revision")
+                        exp_rev: int | None = int(raw_rev) if raw_rev is not None else None
                         saved = record_attendance_decision(
                             get_write_engine(),
                             employee_code=str(grow["employeeCode"]),
                             attendance_date=grow["attendanceDate"],
                             shift_code=str(grow["shiftCode"]),
+                            expected_rev=exp_rev,
                             allow_early=bool(grow.get("allowEarly")),
                             allow_late=bool(grow.get("allowLate")),
-                            extra_shift_flag=False,
+                            extra_shift=False,
                             note="Duyệt nhanh danh sách Đạt chuẩn BRD",
                             actor_email=user.email,
                             actor_role=user.role_code,
@@ -4128,8 +4131,15 @@ def create_app() -> FastAPI:
                 f"✓ Đã duyệt nhanh {res['approvedCount']} dòng Đạt chuẩn BRD sang Đã duyệt"
                 + (f" (bỏ qua {total_skip} dòng đã khóa/trùng)." if total_skip else ".")
             )
+            redir_q: dict[str, str] = {"tab": tab, "group": grp, "msg": msg}
+            if branch_f:
+                redir_q["branch"] = branch_f
+            if df_raw:
+                redir_q["date_from"] = df_raw
+            if dt_raw:
+                redir_q["date_to"] = dt_raw
             return RedirectResponse(
-                url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+                url=f"/duyet-cong/so-bo?{urlencode(redir_q)}",
                 status_code=status.HTTP_303_SEE_OTHER,
             )
         if approve_all:
