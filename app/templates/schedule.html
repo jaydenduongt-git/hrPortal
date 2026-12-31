@@ -474,7 +474,7 @@
       <tbody>
         {% if is_unified %}
           {% for sec in matrix.sections %}
-            {% set sec_can_edit = (can_edit_role and sec.versionId is not none and (is_hr_or_founder or sec.approvalStatus not in ('PENDING_APPROVAL', 'APPROVED'))) %}
+            {% set sec_can_edit = (can_edit_role and (sec.versionId is not none or is_hr_or_founder) and (is_hr_or_founder or sec.approvalStatus not in ('PENDING_APPROVAL', 'APPROVED'))) %}
             <tr class="lich-sec-hdr-row">
               <th class="lich-sticky-col lich-sec-title-cell" scope="colgroup" colspan="8">
                 <span class="lich-sec-name">{{ sec.branchLabel }}</span>
@@ -643,35 +643,4 @@
     <span class="lich-legend-item">🔒 Khóa ngày dùng chung cho Kho Hàng &amp; Bán Hàng</span>
   </footer>
 </section>
-
-{% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-<details class="card lich-gen">
-  <summary class="lich-gen-summary">
-    <span>↻ Tạo bản nháp lịch xoay ca trước tới 2 năm (<code>DRAFT</code> · 1–104 tuần)</span>
-    <span class="muted">Mở công cụ sinh lịch từ Nguyên Tắc</span>
-  </summary>
-  <form method="post" action="/api/schedule/generate-12w" class="lich-gen-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="group" value="{{ grp }}">
-    <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
-    <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
-    <label class="lich-gen-field">
-      <span>Tuần đang vận hành (gốc CN1–CN4)</span>
-      <input type="date" name="anchor_monday" value="2026-12-28" required>
-    </label>
-    <label class="lich-gen-field">
-      <span>Bắt đầu tạo từ Thứ Hai</span>
-      <input type="date" name="target_start" value="2027-01-04" required>
-    </label>
-    <label class="lich-gen-field">
-      <span>Số tuần (1–104 · tối đa 2 năm)</span>
-      <input type="number" name="weeks" value="12" min="1" max="104" required>
-    </label>
-    <div class="lich-gen-submit">
-      <button type="submit" name="commit" value="0" class="btn lich-ctl-btn" {% if not writes_enabled %}disabled{% endif %}>🔎 Xem trước</button>
-      <button type="submit" name="commit" value="1" class="btn btn-primary lich-ctl-btn" {% if not writes_enabled %}disabled title="ALLOW_LOCAL_DEV_WRITES chưa bật"{% endif %}>↻ Tạo bản nháp lịch</button>
-    </div>
-  </form>
-</details>
-{% endif %}
 {% endblock %}

@@ -2596,6 +2596,23 @@ def fetch_schedule_matrix_unified(
     for bc in branches:
         ver = ver_by_branch.get(bc)
         sec_shifts = sorted(shifts_by_branch.get(bc, []), key=_shift_sort_key)
+        if not sec_shifts:
+            bc_defaults = [opt for opt in all_options if str(opt.get("branchCode")) == bc]
+            seen_def: set[str] = set()
+            for opt in bc_defaults:
+                opt_sc = str(opt["shiftCode"])
+                if opt_sc not in seen_def:
+                    seen_def.add(opt_sc)
+                    sec_shifts.append(
+                        {
+                            "branchCode": bc,
+                            "shiftCode": opt_sc,
+                            "startLocal": opt["startLocal"],
+                            "endLocal": opt["endLocal"],
+                            "isAddedRow": False,
+                        }
+                    )
+            sec_shifts.sort(key=_shift_sort_key)
         for s in sec_shifts:
             if s["shiftCode"].upper() in valid_added_upper:
                 s["isAddedRow"] = True
