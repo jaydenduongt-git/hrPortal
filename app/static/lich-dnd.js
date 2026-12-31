@@ -51,15 +51,25 @@
     return btn;
   }
 
+  function isScheduleApprovedOrLocked() {
+    var pill = document.querySelector(".lich-status-pill");
+    if (!pill) return false;
+    var txt = (pill.textContent || "").toUpperCase();
+    return txt.indexOf("ĐÃ DUYỆT") >= 0 || txt.indexOf("ĐÃ KHÓA") >= 0 || pill.classList.contains("is-pub");
+  }
+
   function syncUndoButton(count) {
     var btn = ensureUndoButton();
     if (!btn) return;
+    if (count <= 0 || isScheduleApprovedOrLocked()) {
+      btn.hidden = true;
+      btn.disabled = true;
+      return;
+    }
     btn.hidden = false;
-    btn.disabled = count <= 0;
+    btn.disabled = false;
     btn.textContent = "↺ Hoàn tác (" + count + "/" + MAX_UNDO + ")";
-    btn.title = count > 0
-      ? "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)"
-      : "Chưa có thao tác kéo thả nào để hoàn tác (tối đa 10 bước)";
+    btn.title = "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)";
   }
 
   function showToast(msg, kind, showUndoBtn) {
