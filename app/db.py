@@ -4251,10 +4251,20 @@ def fetch_employee_week_snapshot(
             p1 = str(p0.get("punch1") or "")[:5]
             p2 = str(p0.get("punch2") or "")[:5]
             punch_summary = f"{p1}–{p2} ({p_flag})" if (p1 or p2) else p_flag
+        day_min = 0
+        for x in items:
+            ds_m = _to_min(x.get("shiftStartLocal"))
+            de_m = _to_min(x.get("shiftEndLocal"))
+            if ds_m is not None and de_m is not None:
+                ddur = de_m - ds_m
+                if ddur <= 0:
+                    ddur += 1440
+                day_min += ddur
         days_out.append({
             "label": day_labels[i],
             "dateStr": d.strftime("%d/%m"),
             "shortTxt": short_txt,
+            "dayHours": round(day_min / 60.0, 1),
             "isOff": len(items) == 0,
             "isFocus": d == fd,
             "isMulti": len(items) > 1,
@@ -4269,6 +4279,15 @@ def fetch_employee_week_snapshot(
         })
 
     focus_items = by_day.get(fd, [])
+    focus_min = 0
+    for x in focus_items:
+        fs_m = _to_min(x.get("shiftStartLocal"))
+        fe_m = _to_min(x.get("shiftEndLocal"))
+        if fs_m is not None and fe_m is not None:
+            fdur = fe_m - fs_m
+            if fdur <= 0:
+                fdur += 1440
+            focus_min += fdur
     focus_shifts = [
         f"{str(x['shiftCode'])} ({_fmt_hhmm(x.get('shiftStartLocal'))}–{_fmt_hhmm(x.get('shiftEndLocal'))})"
         for x in focus_items
@@ -4295,6 +4314,7 @@ def fetch_employee_week_snapshot(
         "displayName": str(first.get("displayName") or code),
         "nickName": str(first.get("employeeNickName") or first.get("displayName") or code),
         "focusDateLabel": f"{day_labels[fd.weekday()]} {fd.strftime('%d/%m/%Y')}",
+        "focusHours": round(focus_min / 60.0, 1),
         "focusShifts": focus_shifts,
         "weekStartStr": week_start.strftime("%d/%m"),
         "weekEndStr": week_end.strftime("%d/%m/%Y"),

@@ -33,6 +33,13 @@
       });
       tile.classList.add("is-preview");
       head.textContent = tile.getAttribute("data-lwc-day-lbl") || "";
+      var hrsEl = cardEl.querySelector("[data-lwc-detail-hrs]");
+      if (hrsEl) {
+        var hrsRaw = tile.getAttribute("data-lwc-day-hours") || "0.0";
+        var hrsNum = parseFloat(hrsRaw);
+        hrsEl.textContent = hrsRaw + "h";
+        hrsEl.classList.toggle("is-warn", !isNaN(hrsNum) && hrsNum > 8.0);
+      }
       var raw = tile.getAttribute("data-lwc-day-detail") || "";
       linesEl.innerHTML = "";
       raw.split("\n").forEach(function (ln) {

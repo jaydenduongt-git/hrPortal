@@ -28,6 +28,7 @@
     {% for d in s.days %}
       <div class="lwc-day{% if d.isFocus %} is-focus{% endif %}{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
            data-lwc-day-lbl="{{ d.label }} {{ d.dateStr }}"
+           data-lwc-day-hours="{{ '%.1f' | format(d.dayHours) }}"
            data-lwc-day-detail="{% if d.detail %}{{ d.detail }}{% else %}Nghỉ (OFF){% endif %}"
            data-lwc-day-focus="{{ '1' if d.isFocus else '0' }}">
         <span class="lwc-day-lbl">{{ d.label }}</span>
@@ -45,7 +46,10 @@
   </div>
 
   <div class="lwc-focus-shifts" data-lwc-detail-box>
-    <div class="lwc-focus-head" data-lwc-detail-head>{{ s.focusDateLabel }}</div>
+    <div class="lwc-focus-head">
+      <span data-lwc-detail-head>{{ s.focusDateLabel }}</span>
+      <span class="lwc-day-hrs{% if s.focusHours > 8.0 %} is-warn{% endif %}" data-lwc-detail-hrs>{{ '%.1f' | format(s.focusHours) }}h</span>
+    </div>
     <div class="lwc-focus-lines" data-lwc-detail-lines>
       {% if s.focusShifts %}
         {% for fs in s.focusShifts %}
