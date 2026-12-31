@@ -3964,6 +3964,26 @@ def create_employee_with_alias(
         }).mappings().one())
 
 
+def fetch_shift_expected_punches(engine: Engine, shift_code: str) -> int | None:
+    """Read expectedPunches for a shift from hr.\"vwShiftTemplateCurrent\"."""
+    sc = (shift_code or "").strip()
+    if not sc:
+        return None
+    with engine.connect() as conn:
+        val = conn.execute(
+            text(
+                """
+                SELECT "expectedPunches"
+                FROM hr."vwShiftTemplateCurrent"
+                WHERE UPPER(BTRIM("shiftCode")) = UPPER(BTRIM(:sc))
+                LIMIT 1
+                """
+            ),
+            {"sc": sc},
+        ).scalar_one_or_none()
+    return int(val) if val is not None else None
+
+
 def fetch_shift_target_headcounts(engine: Engine) -> dict[tuple[str, str], int]:
     """Read configured targetHeadcount per (BRANCH_CODE, SHIFT_CODE_UPPER) via hr.\"vwShiftTargetHeadcounts\"."""
     sql = text(

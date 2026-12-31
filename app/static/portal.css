@@ -7975,13 +7975,30 @@ table.pr-table tbody tr.pr-row-saved > td:first-child {
   font-size: 12px;
   font-weight: 700;
 }
-.pr-mp-reason,
-.pr-mp-note {
+.pr-mp-reason {
   flex: 1 1 220px;
   padding: 6px 10px;
   border: 1px solid #cbd5e1;
   border-radius: 7px;
   font-size: 12.5px;
+}
+.pr-mp-note {
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.pr-mp-master-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11.5px;
 }
 .pr-mp-flags {
   display: flex;

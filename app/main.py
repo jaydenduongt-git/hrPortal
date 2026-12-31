@@ -91,6 +91,7 @@ from app.db import (
     fetch_mita_unmapped_employees,
     upsert_employee_preferred_alias,
     create_employee_with_alias,
+    fetch_shift_expected_punches,
     fetch_shift_target_headcounts,
     set_shift_target_headcount,
     fetch_substitute_candidates,
@@ -3857,6 +3858,7 @@ def create_app() -> FastAPI:
             (r for r in pr_res["rows"] if str(r.get("shiftCode", "")).strip() == shift_code),
             None,
         )
+        expected_punches = fetch_shift_expected_punches(engine, shift_code)
         settings = get_settings()
         safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
         return TEMPLATES.TemplateResponse(
@@ -3870,6 +3872,7 @@ def create_app() -> FastAPI:
                 "shift_code": shift_code,
                 "punches": detail["punches"],
                 "row_info": row_info,
+                "expected_punches": expected_punches,
                 "return_to": safe_ret,
                 "csrf_token": make_csrf_token(user, settings),
             },

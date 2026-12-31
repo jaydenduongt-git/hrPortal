@@ -584,8 +584,24 @@
       var kept = host.querySelectorAll(".pr-mp-keep:checked").length;
       var addInp = host.querySelector('input[name="add_punch_time"]');
       var total = kept + (addInp && addInp.value ? 1 : 0);
-      var ok = (total === 2 || total === 4);
-      badge.textContent = "Đang dùng: " + total + " lượt " + (ok ? "✓" : "⚠");
+      var expRaw = badge.getAttribute("data-expected-punches");
+      var exp = (expRaw && /^\d+$/.test(expRaw)) ? parseInt(expRaw, 10) : null;
+      var ok;
+      var label;
+      if (exp !== null) {
+        ok = (total === exp);
+        if (total === exp) {
+          label = "Đang dùng: " + total + " / " + exp + " lượt ✓ Khớp chuẩn";
+        } else if (total > exp) {
+          label = "Đang dùng: " + total + " / " + exp + " lượt ⚠ Dư " + (total - exp) + " lượt";
+        } else {
+          label = "Đang dùng: " + total + " / " + exp + " lượt ⚠ Thiếu " + (exp - total) + " lượt";
+        }
+      } else {
+        ok = (total === 2 || total === 4);
+        label = "Đang dùng: " + total + " lượt " + (ok ? "✓" : "⚠");
+      }
+      badge.textContent = label;
       badge.classList.toggle("is-ok", ok);
       badge.classList.toggle("is-warn", !ok);
     }

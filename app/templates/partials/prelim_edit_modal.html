@@ -9,6 +9,9 @@
         {% if row_info and row_info.startLocal and row_info.endLocal %}
           ({{ row_info.startLocal | string | truncate(5, True, '') }}–{{ row_info.endLocal | string | truncate(5, True, '') }})
         {% endif %}
+        {% if expected_punches is not none %}
+          · <span class="pr-mp-master-pill">Chuẩn ca: <strong>{{ expected_punches }} lượt</strong></span>
+        {% endif %}
       </p>
     </div>
     <button type="button" class="btn pr-btn-xs pr-modal-close" data-pr-modal-close aria-label="Đóng">✕</button>
@@ -25,7 +28,7 @@
     <div class="pr-modal-section">
       <div class="pr-modal-sec-head">
         <strong>1. Lượt chấm công MITA ({{ punches | length }} lượt gốc)</strong>
-        <span class="pr-modal-count-badge" id="pr-modal-active-count">Đang dùng: —</span>
+        <span class="pr-modal-count-badge" id="pr-modal-active-count" data-expected-punches="{{ expected_punches if expected_punches is not none else '' }}">Đang dùng: —</span>
       </div>
       {% if punches %}
         <div class="table-wrap">
