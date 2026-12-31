@@ -2428,10 +2428,12 @@ def create_app() -> FastAPI:
                 total_punches = sum(int(it.get("mitaPunchCount") or 0) for it in items)
                 total_approved_dec = sum(int(it.get("approvedDecisionCount") or 0) for it in items)
                 sync_queued_msg = ""
+                # Lock button strictly locks/unlocks editing — does NOT trigger MITA / so-bo sync.
+                # Only trigger sync when user explicitly clicks retry_sync=1.
                 if (
                     lv_mode == "LOCK"
                     and all_approved
-                    and (retry_sync == "1" or total_punches == 0)
+                    and retry_sync == "1"
                     and settings.allow_local_dev_writes
                 ):
                     try:
@@ -3312,6 +3314,48 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+    @application.post("/api/lich/day-run-so-bo")
+    async def api_run_so_bo_day(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        try:
+            adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày không hợp lệ.",
+            ) from exc
+        bc = form.get("branch_code", "CN1").strip().upper() or "CN1"
+        if bc not in ("CN1", "CN2", "CN3", "CN4", "ALL"):
+            bc = "CN1"
+        grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
+        week = form.get("week", "").strip()
+        try:
+            req = request_mita_sync(
+                get_write_engine(),
+                actor_email=user.email,
+                actor_role=user.role_code,
+                reason=f"MANUAL_RUN_SO_BO:{bc}",
+                scope_start=adate,
+                scope_end=adate,
+            )
+            msg = f"▶ Đã chạy tính Sơ bộ ngày {adate.strftime('%d/%m/%Y')} ({bc}) — yêu cầu #{req['requestId']}."
+        except (DBAPIError, ValueError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể chạy tính Sơ bộ: {orig_msg}"
+        params = {"group": grp, "branch": bc if bc != "ALL" else "CN1", "msg": msg}
+        if week:
+            params["week"] = week
+        return RedirectResponse(
+            url=f"/lich?{urlencode(params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
     @application.post("/api/lich/day-lock")
     async def api_toggle_day_lock(
         request: Request,
@@ -3378,7 +3422,7 @@ def create_app() -> FastAPI:
                     actor_email=user.email,
                     actor_role=user.role_code,
                 )
-                msg = f"🔒 Đã khóa ngày {adate.strftime('%d/%m/%Y')} ({bc}). Dữ liệu đã chuyển sang Sơ duyệt."
+                msg = f"🔒 Đã khóa chỉnh sửa ngày {adate.strftime('%d/%m/%Y')} ({bc})."
                 if mita_cnt == 0:
                     msg += " (Ghi nhận xác nhận không có chấm công MITA)."
             else:

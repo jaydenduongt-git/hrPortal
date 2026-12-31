@@ -60,7 +60,12 @@
   <div class="lwc-focus-shifts" data-lwc-detail-box>
     <div class="lwc-focus-head">
       <span data-lwc-detail-head>{{ s.focusDateLabel }}</span>
-      <span class="lwc-day-hrs{% if s.focusIsLocked and s.focusHours is not none and s.focusHours > 8.0 %} is-warn{% endif %}" data-lwc-detail-hrs{% if not s.focusIsLocked or s.focusHours is none %} hidden{% endif %}>{% if s.focusIsLocked and s.focusHours is not none %}{{ '%.1f' | format(s.focusHours) }}h{% endif %}</span>
+      <span class="lwc-focus-head-right">
+        <span class="lwc-day-hrs{% if s.focusIsLocked and s.focusHours is not none and s.focusHours > 8.0 %} is-warn{% endif %}" data-lwc-detail-hrs{% if not s.focusIsLocked or s.focusHours is none %} hidden{% endif %}>{% if s.focusIsLocked and s.focusHours is not none %}{{ '%.1f' | format(s.focusHours) }}h{% endif %}</span>
+        <a href="/duyet-cong/so-bo?tab=all&amp;date_from={{ s.focusDateIso }}&amp;date_to={{ s.focusDateIso }}&amp;q={{ s.employeeCode | urlencode }}"
+           class="lwc-sobo-link"
+           title="Mở Sơ duyệt của {{ s.employeeCode }} ngày {{ s.focusDateLabel }}">Sơ duyệt →</a>
+      </span>
     </div>
     <div class="lwc-focus-sub">
       <span class="lwc-mode-tag is-sched">📅 Lịch</span>
