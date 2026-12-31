@@ -3875,6 +3875,7 @@ def create_app() -> FastAPI:
         note = form.get("note", "").strip()
         tab = form.get("tab", "attention").strip()
         grp = form.get("group", "ALL").strip().upper()
+        raw_ret = form.get("return_to", "").strip()
         try:
             res = record_attendance_decision(
                 get_write_engine(),
@@ -3893,8 +3894,15 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"
+        safe_ret = _sanitize_return_to(raw_ret) if raw_ret else ""
+        if safe_ret and safe_ret.startswith("/duyet-cong/so-bo"):
+            base_part, sep_h, frag = safe_ret.partition("#")
+            joiner = "&" if "?" in base_part else "?"
+            target_url = f"{base_part}{joiner}{urlencode({'msg': msg})}{('#' + frag) if sep_h else ''}"
+        else:
+            target_url = f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}"
         return RedirectResponse(
-            url=f"/duyet-cong/so-bo?{urlencode({'tab': tab, 'group': grp, 'msg': msg})}",
+            url=target_url,
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

@@ -7842,6 +7842,29 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
   text-align: right !important;
   font-variant-numeric: tabular-nums;
 }
+/* Session-persistent highlight for rows saved via "Lưu" on /duyet-cong/so-bo */
+table.pr-table tbody tr.pr-row-saved > td,
+table.pr-table tbody tr.pr-row-saved > td.is-frozen,
+table.pr-table tbody tr.pr-row-saved > td.pr-status-cell {
+  background: #fefce8 !important;
+  border-top: 1px solid #f59e0b !important;
+  border-bottom: 1px solid #f59e0b !important;
+}
+table.pr-table tbody tr.pr-row-saved > td:first-child {
+  box-shadow: inset 4px 0 0 #d97706 !important;
+}
+.pr-saved-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
 .my-preview-banner {
   display: flex;
   align-items: center;

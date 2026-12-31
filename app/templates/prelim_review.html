@@ -402,6 +402,7 @@
                   <input type="hidden" name="expected_rev" value="{{ r.revision }}">
                   <input type="hidden" name="tab" value="{{ review.tab }}">
                   <input type="hidden" name="group" value="{{ review.group }}">
+                  <input type="hidden" name="return_to" value="{{ current_pr_url ~ '#' ~ pr_row_id }}">
                   <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if r.allowEarly %} checked{% endif %}> Sớm</label>
                   <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if r.allowLate %} checked{% endif %}> Trễ</label>
                   <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>

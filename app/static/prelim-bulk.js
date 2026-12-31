@@ -460,6 +460,7 @@
           window.history.replaceState({}, "", url);
           applyFrozenOffsets();
           applyLichChangedHighlights();
+          applySavedRowHighlights();
           updateBulkCount();
           if (window.htmx && typeof window.htmx.process === "function") {
             window.htmx.process(oMain);
@@ -521,16 +522,69 @@
     });
   }
 
+  var SAVED_SESSION_KEY = "pmk_pr_saved_rows_v1";
+
+  function applySavedRowHighlights() {
+    var saved = {};
+    try {
+      var raw = window.sessionStorage.getItem(SAVED_SESSION_KEY);
+      if (raw) saved = JSON.parse(raw) || {};
+    } catch (_e) {
+      saved = {};
+    }
+    document.querySelectorAll("tbody tr[data-emp-code][data-att-date]").forEach(function (tr) {
+      var emp = (tr.getAttribute("data-emp-code") || "").toUpperCase();
+      var dt = (tr.getAttribute("data-att-date") || "").slice(0, 10);
+      var key = emp + "|" + dt;
+      var form = tr.querySelector("form.pr-inline-form");
+      var shiftInp = form ? form.querySelector('input[name="shift_code"]') : null;
+      var shiftKey = shiftInp ? key + "|" + (shiftInp.value || "") : key;
+      if (!saved[shiftKey] && !saved[key]) return;
+      tr.classList.add("pr-row-saved");
+      var actionCell = tr.querySelector(".pr-action-cell");
+      if (actionCell && !actionCell.querySelector(".pr-saved-badge")) {
+        var badge = document.createElement("span");
+        badge.className = "pr-saved-badge";
+        badge.textContent = "✓ Đã lưu";
+        actionCell.insertBefore(badge, actionCell.firstChild);
+      }
+    });
+  }
+
+  document.addEventListener("submit", function (evt) {
+    var form = evt.target;
+    if (!form || !form.classList || !form.classList.contains("pr-inline-form")) return;
+    var empInp = form.querySelector('input[name="employee_code"]');
+    var dtInp = form.querySelector('input[name="attendance_date"]');
+    var shiftInp = form.querySelector('input[name="shift_code"]');
+    if (!empInp || !dtInp) return;
+    var emp = (empInp.value || "").trim().toUpperCase();
+    var dt = (dtInp.value || "").trim().slice(0, 10);
+    var sh = shiftInp ? (shiftInp.value || "").trim() : "";
+    if (!emp || !dt) return;
+    var key = emp + "|" + dt + (sh ? "|" + sh : "");
+    try {
+      var raw = window.sessionStorage.getItem(SAVED_SESSION_KEY);
+      var saved = raw ? JSON.parse(raw) || {} : {};
+      saved[key] = Date.now();
+      window.sessionStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(saved));
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  });
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       applyFrozenOffsets();
       applyLichChangedHighlights();
+      applySavedRowHighlights();
       focusReturnedRow();
       initSeamlessAutoFilter();
     });
   } else {
     applyFrozenOffsets();
     applyLichChangedHighlights();
+    applySavedRowHighlights();
     focusReturnedRow();
     initSeamlessAutoFilter();
   }
