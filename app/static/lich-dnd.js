@@ -747,18 +747,125 @@
       /* ignore */
     }
 
+    function swapBranchSmooth(url, keepCalOpen) {
+      var curPop = document.querySelector("details.lich-cal-picker .lich-cal-popover");
+      var curActiveYr = "";
+      if (curPop) {
+        var actT = curPop.querySelector("[data-lich-cal-yr].is-active");
+        if (actT) curActiveYr = actT.getAttribute("data-lich-cal-yr") || "";
+      }
+      var curShell = document.querySelector("section.lich-shell");
+      if (curShell) curShell.setAttribute("aria-busy", "true");
+      fetch(url, { credentials: "same-origin" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.text();
+        })
+        .then(function (html) {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var newShell = doc.querySelector("section.lich-shell");
+          var oldShell = document.querySelector("section.lich-shell");
+          if (!newShell || !oldShell) {
+            window.location.href = url;
+            return;
+          }
+          // Swap calendar picker contents IN PLACE so popup never closes or flickers
+          var oldDet = oldShell.querySelector("details.lich-cal-picker");
+          var newDet = newShell.querySelector("details.lich-cal-picker");
+          var oldCalOpen = keepCalOpen && oldDet && oldDet.open;
+          var oldScroll = 0;
+          var oldBody = oldDet ? oldDet.querySelector(".lich-cal-body") : null;
+          if (oldBody) oldScroll = oldBody.scrollTop;
+
+          if (oldCalOpen && oldDet && newDet) {
+            // Update only the inner popover content and summary without closing <details>
+            var oldSum = oldDet.querySelector("summary");
+            var newSum = newDet.querySelector("summary");
+            if (oldSum && newSum) oldSum.innerHTML = newSum.innerHTML;
+            var oldPop = oldDet.querySelector(".lich-cal-popover");
+            var newPop = newDet.querySelector(".lich-cal-popover");
+            if (oldPop && newPop) {
+              if (curActiveYr) selectCalYear(newPop, curActiveYr);
+              oldPop.innerHTML = newPop.innerHTML;
+              var newBody = oldPop.querySelector(".lich-cal-body");
+              if (newBody) newBody.scrollTop = oldScroll;
+            }
+            // Replace everything EXCEPT the open calendar picker node
+            var oldMain = document.querySelector("main") || oldShell.parentNode;
+            var newMain = doc.querySelector("main");
+            if (oldMain && newMain) {
+              var oldShellNodes = Array.prototype.slice.call(oldMain.children);
+              // Swap non-shell siblings (matrix card, banners, etc.)
+              var oldIdx = oldShellNodes.indexOf(oldShell);
+              var newShellNodes = Array.prototype.slice.call(newMain.children);
+              var newIdx = newShellNodes.indexOf(newShell);
+              // Replace top bar left & bottom row inside shell
+              var oldTopLeft = oldShell.querySelector(".lich-cmd-top .lich-cmd-left");
+              var newTopLeft = newShell.querySelector(".lich-cmd-top .lich-cmd-left");
+              if (oldTopLeft && newTopLeft) oldTopLeft.innerHTML = newTopLeft.innerHTML;
+              var oldBottom = oldShell.querySelector(".lich-cmd-bottom");
+              var newBottom = newShell.querySelector(".lich-cmd-bottom");
+              if (oldBottom && newBottom) oldBottom.innerHTML = newBottom.innerHTML;
+              // Replace prev/next week arrows around picker
+              var arrowsOld = oldShell.querySelectorAll(".lich-wk-arrow");
+              var arrowsNew = newShell.querySelectorAll(".lich-wk-arrow");
+              if (arrowsOld.length === arrowsNew.length) {
+                for (var ai = 0; ai < arrowsOld.length; ai++) {
+                  arrowsOld[ai].setAttribute("href", arrowsNew[ai].getAttribute("href") || "");
+                  arrowsOld[ai].setAttribute("title", arrowsNew[ai].getAttribute("title") || "");
+                }
+              }
+              // Replace all siblings after shell (banners, matrix grid, generator)
+              for (var k = oldShellNodes.length - 1; k > oldIdx; k--) {
+                oldMain.removeChild(oldShellNodes[k]);
+              }
+              for (var m = newIdx + 1; m < newShellNodes.length; m++) {
+                oldMain.appendChild(document.importNode(newShellNodes[m], true));
+              }
+            }
+          } else {
+            var oMain = document.querySelector("main");
+            var nMain = doc.querySelector("main");
+            if (oMain && nMain) {
+              oMain.innerHTML = nMain.innerHTML;
+              if (curActiveYr) {
+                var np = oMain.querySelector(".lich-cal-popover");
+                if (np) selectCalYear(np, curActiveYr);
+              }
+            }
+          }
+          var sAfter = document.querySelector("section.lich-shell");
+          if (sAfter) sAfter.removeAttribute("aria-busy");
+          if (doc.title) document.title = doc.title;
+          window.history.pushState({}, "", url);
+          if (window.htmx && typeof window.htmx.process === "function") {
+            window.htmx.process(document.querySelector("main") || document.body);
+          }
+          initDragDrop();
+          syncUndoButton(loadUndoStack().length);
+        })
+        .catch(function () {
+          window.location.href = url;
+        });
+    }
+
     document.addEventListener("click", function (evt) {
-      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn") : null;
-      if (brBtn) {
-        try {
-          var p0 = brBtn.closest(".lich-cal-popover");
-          var actTab = p0 ? p0.querySelector("[data-lich-cal-yr].is-active") : null;
-          if (actTab) sessionStorage.setItem(CAL_YR_KEY, actTab.getAttribute("data-lich-cal-yr") || "");
-          sessionStorage.setItem(CAL_REOPEN_KEY, "1");
-        } catch (_e) {
-          /* ignore */
+      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn, .lich-branches .lich-branch-btn") : null;
+      if (brBtn && evt.button === 0 && !evt.metaKey && !evt.ctrlKey && !evt.shiftKey) {
+        var href = brBtn.getAttribute("href") || "";
+        if (href) {
+          evt.preventDefault();
+          var inPicker = !!brBtn.closest(".lich-cal-popover");
+          try {
+            var p0 = document.querySelector(".lich-cal-popover");
+            var actTab = p0 ? p0.querySelector("[data-lich-cal-yr].is-active") : null;
+            if (actTab) sessionStorage.setItem(CAL_YR_KEY, actTab.getAttribute("data-lich-cal-yr") || "");
+          } catch (_e) {
+            /* ignore */
+          }
+          swapBranchSmooth(href, inPicker);
+          return;
         }
-        return;
       }
       var tab = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-yr]") : null;
       if (tab) {
