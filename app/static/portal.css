@@ -7901,6 +7901,9 @@ table.pr-table tbody tr.pr-row-saved > td:first-child {
 .pr-modal-foot-end {
   justify-content: flex-end;
 }
+.pr-modal-foot-end .pr-modal-actions {
+  margin-left: auto;
+}
 .pr-modal-backdrop[hidden] {
   display: none !important;
 }
