@@ -5306,6 +5306,91 @@ def fetch_prelim_review(
     }
 
 
+def fetch_prelim_brd_context(
+    engine: Engine,
+    *,
+    date_from: datetime.date | None = None,
+    date_to: datetime.date | None = None,
+) -> dict[str, Any]:
+    """Read-only BRD context from vwPrelimReview & vwEffectivePunch for passReason details.
+
+    Returns:
+      - contiguous_days: set of (employeeCode, iso_date) with 2 back-to-back shifts (BR-01.1)
+      - dedup_counts: dict[(employeeCode, iso_date)] -> (raw_count, dedup_count) where raw > dedup (BR-00.2)
+    """
+    clauses = ["1=1"]
+    params: dict[str, Any] = {}
+    if date_from:
+        clauses.append('"attendanceDate" >= :d0')
+        params["d0"] = date_from
+    if date_to:
+        clauses.append('"attendanceDate" <= :d1')
+        params["d1"] = date_to
+    where_sql = " AND ".join(clauses)
+    contiguous_days: set[tuple[str, str]] = set()
+    dedup_counts: dict[tuple[str, str], tuple[int, int]] = {}
+    with engine.connect() as conn:
+        for r in conn.execute(
+            text(
+                f"""
+                WITH s AS (
+                    SELECT
+                        "employeeCode",
+                        "attendanceDate",
+                        "startLocal",
+                        "endLocal",
+                        COUNT(*) OVER (PARTITION BY "employeeCode", "attendanceDate") AS cnt,
+                        LEAD("startLocal") OVER (PARTITION BY "employeeCode", "attendanceDate" ORDER BY "startLocal", "shiftCode") AS next_start
+                    FROM hr."vwPrelimReview"
+                    WHERE {where_sql}
+                )
+                SELECT DISTINCT "employeeCode", "attendanceDate"
+                FROM s
+                WHERE cnt = 2 AND "endLocal" IS NOT NULL AND next_start IS NOT NULL AND "endLocal" = next_start
+                """
+            ),
+            params,
+        ).mappings():
+            contiguous_days.add((str(r["employeeCode"]), str(r["attendanceDate"])))
+        for r in conn.execute(
+            text(
+                f"""
+                WITH p AS (
+                    SELECT
+                        "employeeCode",
+                        "attendanceDate",
+                        "effectivePunchDate",
+                        LAG("effectivePunchDate") OVER (
+                            PARTITION BY "employeeCode", "attendanceDate"
+                            ORDER BY "effectivePunchDate"
+                        ) AS prev_ts
+                    FROM hr."vwEffectivePunch"
+                    WHERE NOT COALESCE("isSuppressed", FALSE)
+                      AND {where_sql}
+                )
+                SELECT
+                    "employeeCode",
+                    "attendanceDate",
+                    COUNT(*)::INTEGER AS raw_cnt,
+                    COUNT(*) FILTER (
+                        WHERE prev_ts IS NULL OR EXTRACT(EPOCH FROM ("effectivePunchDate" - prev_ts)) > 900
+                    )::INTEGER AS dedup_cnt
+                FROM p
+                GROUP BY "employeeCode", "attendanceDate"
+                HAVING COUNT(*) > COUNT(*) FILTER (
+                    WHERE prev_ts IS NULL OR EXTRACT(EPOCH FROM ("effectivePunchDate" - prev_ts)) > 900
+                )
+                """
+            ),
+            params,
+        ).mappings():
+            dedup_counts[(str(r["employeeCode"]), str(r["attendanceDate"]))] = (
+                int(r["raw_cnt"]),
+                int(r["dedup_cnt"]),
+            )
+    return {"contiguous_days": contiguous_days, "dedup_counts": dedup_counts}
+
+
 def fetch_reviewed_ledger(
     engine: Engine,
     *,

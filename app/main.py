@@ -86,6 +86,7 @@ from app.db import (
     fetch_day_so_bo_summary,
     fetch_mita_punch_days,
     fetch_prelim_review,
+    fetch_prelim_brd_context,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
     fetch_mita_unmapped_employees,
@@ -3786,18 +3787,13 @@ def create_app() -> FastAPI:
             col_filters=raw_cf,
             filter_col_keys=selected_col_keys,
         )
-        shifts_by_emp_date: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        for _row in review["rows"]:
-            _k = (str(_row.get("employeeCode") or ""), str(_row.get("attendanceDate") or ""))
-            shifts_by_emp_date.setdefault(_k, []).append(_row)
-        contiguous_keys: set[tuple[str, str]] = set()
-        for _k, _srows in shifts_by_emp_date.items():
-            if len(_srows) == 2:
-                _s_sorted = sorted(_srows, key=lambda x: str(x.get("startLocal") or ""))
-                _e0 = _s_sorted[0].get("endLocal")
-                _s1 = _s_sorted[1].get("startLocal")
-                if _e0 is not None and _s1 is not None and str(_e0)[:5] == str(_s1)[:5]:
-                    contiguous_keys.add(_k)
+        brd_ctx = (
+            fetch_prelim_brd_context(engine, date_from=d0, date_to=d1)
+            if "passReason" in selected_col_keys
+            else {"contiguous_days": set(), "dedup_counts": {}}
+        )
+        contiguous_keys = brd_ctx["contiguous_days"]
+        dedup_counts = brd_ctx["dedup_counts"]
         for _row in review["rows"]:
             _ad = _row.get("attendanceDate")
             if isinstance(_ad, datetime.date):
@@ -3808,23 +3804,26 @@ def create_app() -> FastAPI:
             _ds = str(_row.get("decisionStatus") or "").upper()
             _fl = str(_row.get("punchStatusFlag") or "")
             _sc_day = int(_row.get("shiftCountDay") or 1)
+            _reasons: list[str] = []
             if _ds == "APPROVED":
                 if _fl in ("Paired Punches", "4 Punches", "OK", "Normal", "Valid"):
-                    _row["passReason"] = f"✓ HR đã duyệt ({_fl})"
+                    _reasons.append(f"HR duyệt ({_fl})")
                 else:
-                    _row["passReason"] = f"✓ HR đã duyệt ngoại lệ ({_fl})" if _fl else "✓ HR đã duyệt"
+                    _reasons.append(f"HR duyệt ngoại lệ ({_fl})" if _fl else "HR duyệt")
             elif _emp_dt in contiguous_keys and _fl == "Paired Punches":
-                _row["passReason"] = "✓ Ca nối đuôi BR-01 (−60p)"
+                _reasons.append("BR-01.1 · Nối đuôi (−60p, 2/2 lượt)")
             elif _sc_day >= 2 and _fl == "Paired Punches" and not _row.get("punch3") and not _row.get("punch4"):
-                _row["passReason"] = "✓ Tách 2 ca (2 lượt/ca)"
+                _reasons.append("BR-02 · Tách 2 ca (2/2 lượt/ca)")
             elif _fl == "4 Punches":
-                _row["passReason"] = "✓ Đủ 4 lượt chấm"
+                _reasons.append("BR-00.1 · Đủ 4 lượt chấm")
             elif _fl == "Paired Punches":
-                _row["passReason"] = "✓ Đủ 2 lượt chấm"
+                _reasons.append("BR-00.1 · Đủ 2 lượt chấm")
             elif _fl in ("OK", "Normal", "Valid"):
-                _row["passReason"] = f"✓ {_fl}"
-            else:
-                _row["passReason"] = ""
+                _reasons.append(_fl)
+            if _emp_dt in dedup_counts and _fl in ("Paired Punches", "4 Punches"):
+                _raw_c, _ded_c = dedup_counts[_emp_dt]
+                _reasons.append(f"BR-00.2 · Gộp ≤15p ({_raw_c}→{_ded_c})")
+            _row["passReason"] = ("✓ " + " + ".join(_reasons)) if _reasons else ""
         current_pr_url = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
