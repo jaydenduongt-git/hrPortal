@@ -6346,6 +6346,10 @@ td.lich-cell.lich-drop-over {
   outline-offset: 1px;
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
 }
+.lwc-day.is-preview {
+  outline: 2px solid #0f766e;
+  outline-offset: 1px;
+}
 .lwc-focus-shifts {
   margin-top: 6px;
   font-size: 11.5px;
@@ -6353,7 +6357,24 @@ td.lich-cell.lich-drop-over {
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
   border-radius: 6px;
-  padding: 4px 8px;
+  padding: 6px 9px;
+  line-height: 1.45;
+  min-height: 44px;
+}
+.lwc-focus-head {
+  font-weight: 700;
+  color: #065f46;
+  margin-bottom: 2px;
+}
+.lwc-focus-line {
+  padding-left: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lwc-focus-line.lwc-off-line {
+  color: #64748b;
+  font-style: italic;
 }
 .lwc-month-box {
   margin-top: 8px;

@@ -21,6 +21,29 @@
     cardEl.addEventListener("pointerleave", function () {
       scheduleHide();
     });
+    cardEl.addEventListener("pointerover", function (evt) {
+      var tile = evt.target && evt.target.closest ? evt.target.closest(".lwc-day[data-lwc-day-lbl]") : null;
+      if (!tile) return;
+      var box = cardEl.querySelector("[data-lwc-detail-box]");
+      var head = cardEl.querySelector("[data-lwc-detail-head]");
+      var linesEl = cardEl.querySelector("[data-lwc-detail-lines]");
+      if (!box || !head || !linesEl) return;
+      cardEl.querySelectorAll(".lwc-day.is-preview").forEach(function (el) {
+        el.classList.remove("is-preview");
+      });
+      tile.classList.add("is-preview");
+      head.textContent = tile.getAttribute("data-lwc-day-lbl") || "";
+      var raw = tile.getAttribute("data-lwc-day-detail") || "";
+      linesEl.innerHTML = "";
+      raw.split("\n").forEach(function (ln) {
+        var trimmed = ln.trim();
+        if (!trimmed) return;
+        var row = document.createElement("div");
+        row.className = "lwc-focus-line" + (trimmed.indexOf("Nghỉ") === 0 ? " lwc-off-line" : "");
+        row.textContent = trimmed;
+        linesEl.appendChild(row);
+      });
+    });
     document.body.appendChild(cardEl);
     return cardEl;
   }
