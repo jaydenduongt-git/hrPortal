@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
+{% if is_staff and data %}
+  <div class="banner my-preview-banner">
+    <span>👁 <strong>Chế độ xem trước HR:</strong> Đang xem đúng màn hình nhân viên của <strong>{{ data.employee.employeeNickName }}</strong> (<code>{{ data.employee.employeeCode }}</code>).</span>
+    <a href="/my" class="btn lich-ctl-btn pr-btn-xs">← Đổi nhân viên</a>
+  </div>
+{% endif %}
+
 <section class="my-hero card">
   <div class="my-hero-head">
     <div class="my-hero-title-row">
@@ -223,59 +230,81 @@
             <th>Cờ duyệt</th>
             <th>Người duyệt / Ngày duyệt</th>
             <th>Ghi chú HR</th>
+            {% if writes_enabled %}<th>Báo sai sót</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for r in data.rows %}
             <tr>
-              <td>
+              <td data-label="Ngày">
                 <strong>{{ r.attendanceDate.strftime('%d/%m/%Y') }}</strong>
                 <span class="muted">({{ r.dayOfWeek }})</span>
               </td>
-              <td>
+              <td data-label="CN">
                 <strong>{{ r.branchCode }}</strong>
                 {% if r.workBranchCode and r.workBranchCode != r.branchCode and r.workBranchCode != '—' %}
                   <div class="muted pr-sub">Làm: {{ r.workBranchCode }}</div>
                 {% endif %}
               </td>
-              <td>
+              <td data-label="Ca">
                 <code class="pr-code-sm">{{ r.shiftCode or '—' }}</code>
                 {% if r.shiftLabel %}<div class="muted pr-sub">{{ r.shiftLabel }}</div>{% endif %}
                 {% if r.startLocal and r.endLocal %}
                   <div class="muted pr-sub">{{ r.startLocal | string | truncate(5, True, '') }}–{{ r.endLocal | string | truncate(5, True, '') }}</div>
                 {% endif %}
               </td>
-              <td class="pr-punches">
+              <td data-label="Chấm công" class="pr-punches">
                 {% set punches = [r.punch1, r.punch2, r.punch3, r.punch4] | select | list %}
                 {{ punches | join(' · ') if punches else '—' }}
               </td>
-              <td>{{ '%.1f' | format((r.dayMin or 0) / 60.0) }}g</td>
-              <td>{{ '%.1f' | format((r.nightMin or 0) / 60.0) }}g</td>
-              <td>{% if r.otMin and r.otMin > 0 %}<span class="pr-ot">+{{ r.otMin }}p</span>{% else %}—{% endif %}</td>
-              <td><strong>{{ '%.1f' | format((r.totalWorkingMin or 0) / 60.0) }}g</strong></td>
-              <td><strong>{{ '%.2f' | format(r.totalManDay or 0) }}</strong></td>
-              <td>
+              <td data-label="Giờ ngày">{{ '%.1f' | format((r.dayMin or 0) / 60.0) }}g</td>
+              <td data-label="Giờ đêm">{{ '%.1f' | format((r.nightMin or 0) / 60.0) }}g</td>
+              <td data-label="OT">{% if r.otMin and r.otMin > 0 %}<span class="pr-ot">+{{ r.otMin }}p</span>{% else %}—{% endif %}</td>
+              <td data-label="Tổng giờ"><strong>{{ '%.1f' | format((r.totalWorkingMin or 0) / 60.0) }}g</strong></td>
+              <td data-label="Công"><strong>{{ '%.2f' | format(r.totalManDay or 0) }}</strong></td>
+              <td data-label="Trễ / Sớm">
                 {% if (r.lateInMin or 0) > 0 %}<span class="lich-status-pill is-draft">Trễ {{ r.lateInMin }}p</span>{% endif %}
                 {% if (r.earlyOutMin or 0) > 0 %}<span class="lich-status-pill is-pending">Sớm {{ r.earlyOutMin }}p</span>{% endif %}
                 {% if (r.lateInMin or 0) <= 0 and (r.earlyOutMin or 0) <= 0 %}<span class="muted">Đúng giờ</span>{% endif %}
               </td>
-              <td>
+              <td data-label="Trạng thái">
                 <span class="lich-status-pill is-pub">Đã duyệt</span>
                 {% if r.extraShiftFlag %}<div class="muted pr-sub">Ca phát sinh</div>{% endif %}
                 {% if r.allowEarly %}<div class="muted pr-sub">CP vào sớm</div>{% endif %}
                 {% if r.allowLate %}<div class="muted pr-sub">CP về trễ</div>{% endif %}
                 {% if r.periodStatus == 'LOCKED' %}<div class="muted pr-sub">🔒 Đã chốt</div>{% endif %}
               </td>
-              <td>
+              <td data-label="Người duyệt">
                 <div>{{ r.approvedBy or r.reviewedBy or '—' }}</div>
                 {% set ts = r.approvedDate or r.reviewedDate %}
                 {% if ts %}<div class="muted pr-sub">{{ ts.strftime('%d/%m/%Y %H:%M') }}</div>{% endif %}
               </td>
-              <td>{{ r.note or '—' }}</td>
+              <td data-label="Ghi chú">{{ r.note or '—' }}</td>
+              {% if writes_enabled %}
+                <td data-label="Báo sai sót">
+                  <details class="my-report-pop">
+                    <summary class="btn lich-ctl-btn pr-btn-xs">Báo lỗi</summary>
+                    <form method="post" action="/api/my/report-issue" class="my-report-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="employee_code" value="{{ data.employee.employeeCode }}">
+                      <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
+                      <label class="my-report-lbl">
+                        <span>Giờ chấm đúng</span>
+                        <input type="time" name="suggested_time" value="{{ (r.startLocal | string | truncate(5, True, '')) if r.startLocal else '08:00' }}" required>
+                      </label>
+                      <label class="my-report-lbl">
+                        <span>Lý do</span>
+                        <input type="text" name="note" placeholder="Vd: Quên quét giờ ra" maxlength="300" required>
+                      </label>
+                      <button type="submit" class="btn btn-primary pr-btn-xs">Gửi HR</button>
+                    </form>
+                  </details>
+                </td>
+              {% endif %}
             </tr>
           {% else %}
             <tr>
-              <td colspan="13" class="muted lich-empty-row">
+              <td colspan="{{ 14 if writes_enabled else 13 }}" class="muted lich-empty-row">
                 Chưa có dữ liệu <strong>Đã duyệt</strong> cho nhân viên <code>{{ data.employee.employeeCode }}</code> trong kỳ đang chọn.
                 {% if is_staff %}
                   <a href="/duyet-cong/so-bo?q={{ data.employee.employeeCode | urlencode }}">→ Mở Sơ duyệt để duyệt</a>
@@ -286,7 +315,49 @@
         </tbody>
       </table>
     </div>
-    <p class="muted my-foot-note">Chỉ hiển thị dữ liệu chấm công chính thức đã được HR phê duyệt. Phát hiện sai sót? Vui lòng chụp màn hình dòng ngày đó và liên hệ HR.</p>
+    <p class="muted my-foot-note">Chỉ hiển thị dữ liệu chấm công chính thức đã được HR phê duyệt. Phát hiện sai sót? Bấm <strong>Báo lỗi</strong> ngay tại dòng ngày đó để gửi thẳng tới HR.</p>
   </section>
+
+  {% if upcoming_shifts %}
+    <section class="card my-upcoming-card">
+      <div class="my-table-toolbar">
+        <strong>📅 Lịch ca sắp tới ({{ upcoming_shifts | length }} ca · 14 ngày tới)</strong>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table hr-grid-table">
+          <thead>
+            <tr>
+              <th>Ngày</th>
+              <th>CN</th>
+              <th>Ca</th>
+              <th>Giờ làm dự kiến</th>
+              <th>Trạng thái lịch</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in upcoming_shifts %}
+              <tr>
+                <td><strong>{{ s.attendanceDate.strftime('%d/%m/%Y') }}</strong></td>
+                <td><span class="my-cn-pill">{{ s.branchCode }}</span></td>
+                <td><code class="pr-code-sm">{{ s.shiftCode }}</code></td>
+                <td>
+                  {% if s.shiftStartLocal and s.shiftEndLocal %}
+                    {{ s.shiftStartLocal | string | truncate(5, True, '') }}–{{ s.shiftEndLocal | string | truncate(5, True, '') }}
+                  {% else %}—{% endif %}
+                </td>
+                <td>
+                  {% if s.versionStatus == 'PUBLISHED' %}
+                    <span class="lich-status-pill is-pub">Đã duyệt lịch</span>
+                  {% else %}
+                    <span class="lich-status-pill is-draft">Nháp</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 {% endif %}
 {% endblock %}

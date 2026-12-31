@@ -147,6 +147,7 @@ from app.db import (
     fetch_tong_cong_matrix,
     fetch_my_attendance_daily,
     fetch_my_employee_options,
+    fetch_my_upcoming_shifts,
     fetch_attendance_day_locks,
     toggle_attendance_day_lock,
     fetch_payroll_period_summary,
@@ -5051,6 +5052,12 @@ def create_app() -> FastAPI:
             if target_code
             else None
         )
+        upcoming_shifts = (
+            fetch_my_upcoming_shifts(engine, employee_code=target_code, days=14)
+            if target_code
+            else []
+        )
+        settings = get_settings()
         return TEMPLATES.TemplateResponse(
             request=request,
             name="my_attendance.html",
@@ -5060,14 +5067,63 @@ def create_app() -> FastAPI:
                 "active_nav": "my_attendance",
                 "page_title": "Giờ làm của tôi (Đã duyệt)",
                 "data": data,
+                "upcoming_shifts": upcoming_shifts,
                 "target_code": target_code,
                 "is_staff": is_staff,
+                "is_employee_role": user.role_code == "EMPLOYEE",
+                "writes_enabled": settings.writes_enabled,
+                "csrf_token": issue_csrf_token(request, user, settings),
                 "emp_options": emp_options,
                 "approved_options": approved_options,
                 "date_from_val": df.isoformat() if df else "",
                 "date_to_val": dt.isoformat() if dt else "",
                 "msg": msg,
             },
+        )
+
+    @application.post("/api/my/report-issue")
+    async def api_my_report_issue(
+        request: Request,
+        user: PortalUser = Depends(require_roles("EMPLOYEE", "FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        emp_code = enforce_self_scope(user, form.get("employee_code", ""))
+        if not emp_code:
+            raise HTTPException(status_code=400, detail="Thiếu mã nhân viên.")
+        raw_date = form.get("attendance_date", "").strip()[:10]
+        raw_time = form.get("suggested_time", "").strip()[:5] or "08:00"
+        note = form.get("note", "").strip()[:400]
+        if not note:
+            raise HTTPException(status_code=400, detail="Vui lòng nhập lý do báo sai sót.")
+        try:
+            att_date = datetime.date.fromisoformat(raw_date)
+            datetime.time.fromisoformat(raw_time)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Ngày hoặc giờ không hợp lệ.") from exc
+        new_punch_iso = f"{att_date.isoformat()}T{raw_time}:00+07:00"
+        idem_key = f"my-report-{emp_code}-{att_date.isoformat()}-{secrets.token_hex(4)}"
+        write_engine = get_write_engine()
+        propose_punch_adjustment(
+            write_engine,
+            employee_code=emp_code,
+            attendance_date=att_date,
+            action_code="ADD",
+            target_punch_id=None,
+            new_punch_date_iso=new_punch_iso,
+            reason_code="EMP_SELF_REPORT",
+            evidence_ref="/my",
+            note=note,
+            actor_email=user.email,
+            actor_role=user.role_code,
+            idempotency_key=idem_key,
+        )
+        ok_msg = f"Đã gửi báo sai sót ngày {att_date.strftime('%d/%m/%Y')} tới HR xử lý."
+        return RedirectResponse(
+            url=f"/my?emp={quote(emp_code)}&msg={quote(ok_msg)}",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     @application.post("/api/portal-users/pin")

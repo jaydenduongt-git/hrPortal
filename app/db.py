@@ -5563,6 +5563,42 @@ def set_portal_user_pin(
     return dict(row)
 
 
+def fetch_my_upcoming_shifts(
+    engine: Engine,
+    *,
+    employee_code: str,
+    days: int = 14,
+) -> list[dict[str, Any]]:
+    """Fetch upcoming scheduled shifts for self-service /my from hr.\"vwScheduleMatrix\"."""
+    code = employee_code.strip().upper()
+    today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
+    end_dt = today_vn + datetime.timedelta(days=max(1, min(31, int(days))))
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT
+                    "attendanceDate",
+                    "branchCode",
+                    "shiftCode",
+                    "shiftStartLocal",
+                    "shiftEndLocal",
+                    "versionStatus",
+                    "scheduleGroup"
+                FROM hr."vwScheduleMatrix"
+                WHERE "employeeCode" = :code
+                  AND "attendanceDate" >= :start_dt
+                  AND "attendanceDate" <= :end_dt
+                  AND "versionStatus" IN ('PUBLISHED', 'DRAFT')
+                ORDER BY "attendanceDate" ASC, "shiftStartLocal" ASC NULLS LAST
+                LIMIT 28
+                """
+            ),
+            {"code": code, "start_dt": today_vn, "end_dt": end_dt},
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def fetch_my_employee_options(engine: Engine) -> list[dict[str, Any]]:
     """Return active employees + approved shift counts for smart search on /my (vw* only)."""
     with engine.connect() as conn:
