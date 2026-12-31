@@ -422,15 +422,16 @@
                       {% set is_future_or_today = (d >= today_vn) %}
                       {% set is_payroll_locked = (d.replace(day=1) in locked_payroll_months) %}
                       {% set lock_disabled = (is_future_or_today or is_payroll_locked) %}
-                      <form method="post" action="/api/lich/day-run-so-bo" class="lich-lock-form">
+                      <form method="post" action="/api/lich/day-run-so-bo" class="lich-lock-form" data-seamless="true">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="group" value="{{ grp }}">
                         <input type="hidden" name="branch_code" value="ALL">
                         <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
                         <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
                         <button type="submit"
-                                class="lich-run-icon-btn"
-                                title="Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }} (CN1–CN4)"
+                                class="lich-run-icon-btn{% if lock_disabled %} is-disabled{% endif %}"
+                                {% if lock_disabled %}disabled{% endif %}
+                                title="{% if is_payroll_locked %}Kỳ lương tháng đã chốt khóa — không thể chạy Sơ bộ{% elif is_future_or_today %}Chỉ được chạy Sơ bộ ngày trước hôm nay (< {{ today_vn.strftime('%d/%m/%Y') }}){% else %}Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }} (CN1–CN4){% endif %}"
                                 aria-label="Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }}">▶</button>
                       </form>
                     {% endif %}
@@ -481,15 +482,16 @@
                       {% set is_future_or_today = (d >= today_vn) %}
                       {% set is_payroll_locked = (d.replace(day=1) in locked_payroll_months) %}
                       {% set lock_disabled = (is_future_or_today or is_payroll_locked) %}
-                      <form method="post" action="/api/lich/day-run-so-bo" class="lich-lock-form">
+                      <form method="post" action="/api/lich/day-run-so-bo" class="lich-lock-form" data-seamless="true">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="group" value="{{ grp }}">
                         <input type="hidden" name="branch_code" value="{{ matrix.activeBranch }}">
                         <input type="hidden" name="week" value="{{ matrix.activeWeek }}">
                         <input type="hidden" name="attendance_date" value="{{ d.isoformat() }}">
                         <button type="submit"
-                                class="lich-run-icon-btn"
-                                title="Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }} ({{ matrix.activeBranch }})"
+                                class="lich-run-icon-btn{% if lock_disabled %} is-disabled{% endif %}"
+                                {% if lock_disabled %}disabled{% endif %}
+                                title="{% if is_payroll_locked %}Kỳ lương tháng đã chốt khóa — không thể chạy Sơ bộ{% elif is_future_or_today %}Chỉ được chạy Sơ bộ ngày trước hôm nay (< {{ today_vn.strftime('%d/%m/%Y') }}){% else %}Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }} ({{ matrix.activeBranch }}){% endif %}"
                                 aria-label="Chạy tính Sơ bộ ngày {{ d.strftime('%d/%m/%Y') }} ({{ matrix.activeBranch }})">▶</button>
                       </form>
                     {% endif %}

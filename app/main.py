@@ -3348,7 +3348,17 @@ def create_app() -> FastAPI:
             bc = "CN1"
         grp = "BAN_HANG" if form.get("group", "KHO_HANG").strip().upper() == "BAN_HANG" else "KHO_HANG"
         week = form.get("week", "").strip()
+        today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
+        locked_months = {
+            p["periodMonth"]
+            for p in fetch_payroll_period_summary(get_engine())
+            if p.get("periodStatus") == "LOCKED"
+        }
         try:
+            if adate >= today_vn:
+                raise ValueError(f"Chỉ được chạy Sơ bộ cho ngày trước hôm nay (< {today_vn.strftime('%d/%m/%Y')}).")
+            if adate.replace(day=1) in locked_months:
+                raise ValueError("Kỳ lương tháng đã chốt khóa (LOCKED) — không thể chạy Sơ bộ.")
             req = request_mita_sync(
                 get_write_engine(),
                 actor_email=user.email,

@@ -965,10 +965,10 @@
         if (detPin && nextPin) detPin.open = true;
         return;
       }
-      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn, .lich-branches .lich-branch-btn, .lich-cal-popover .lich-wk-pill, .lich-cal-popover .lich-cal-qbtn") : null;
+      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn, .lich-branches .lich-branch-btn, .lich-seg .lich-seg-btn, .lich-wk-arrow, .lich-cal-popover .lich-wk-pill, .lich-cal-popover .lich-cal-qbtn, [data-seamless-link]") : null;
       if (brBtn && evt.button === 0 && !evt.metaKey && !evt.ctrlKey && !evt.shiftKey) {
         var href = brBtn.getAttribute("href") || "";
-        if (href) {
+        if (href && href.indexOf("/lich") === 0) {
           evt.preventDefault();
           var inPicker = !!brBtn.closest(".lich-cal-popover");
           var isBranchSwitch = brBtn.matches(".lich-cal-br-btn, .lich-branches .lich-branch-btn");
@@ -1258,6 +1258,55 @@
           bumpChange();
         }
       });
+      // Seamless in-place POST submit for lock/run forms and any future [data-seamless="true"] form
+      document.addEventListener("submit", function (evt) {
+        var form = evt.target;
+        if (!form || !form.matches || !form.matches('form.lich-lock-form, form[data-seamless="true"]')) return;
+        if (evt.defaultPrevented) return;
+        var action = form.getAttribute("action") || window.location.pathname;
+        if (action.indexOf("/api/lich/") !== 0 && action.indexOf("/api/schedule/") !== 0) return;
+        evt.preventDefault();
+        var prevX = window.scrollX;
+        var prevY = window.scrollY;
+        var curShell = document.querySelector("section.lich-shell");
+        if (curShell) curShell.setAttribute("aria-busy", "true");
+        fetch(action, {
+          method: "POST",
+          body: new FormData(form),
+          credentials: "same-origin",
+        })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            var finalUrl = r.url || window.location.href;
+            return r.text().then(function (html) { return { html: html, url: finalUrl }; });
+          })
+          .then(function (res) {
+            var doc = new DOMParser().parseFromString(res.html, "text/html");
+            var oMain = document.querySelector("main");
+            var nMain = doc.querySelector("main");
+            if (!oMain || !nMain) {
+              window.location.href = res.url;
+              return;
+            }
+            oMain.innerHTML = nMain.innerHTML;
+            if (doc.title) document.title = doc.title;
+            window.history.replaceState({}, "", res.url);
+            if (window.htmx && typeof window.htmx.process === "function") {
+              window.htmx.process(oMain);
+            }
+            initDragDrop();
+            syncUndoButton(loadUndoStack().length);
+            syncCalPinUI(document.querySelector("details.lich-cal-picker"));
+            if (typeof window.__pmkRefreshJumpSession === "function") {
+              window.__pmkRefreshJumpSession();
+            }
+            window.scrollTo(prevX, prevY);
+          })
+          .catch(function () {
+            form.submit();
+          });
+      });
+
       // Re-render sticky bar + highlight after smooth branch/week swap
       window.__pmkRefreshJumpSession = function () {
         var cur = loadCtx();
