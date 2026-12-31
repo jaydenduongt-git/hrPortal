@@ -4245,9 +4245,6 @@ def create_app() -> FastAPI:
             ) from exc_err
 
         presets = {
-            "LEAVE_PAID": (False, False, False, "Nghỉ phép có lương (HR xác nhận)"),
-            "LEAVE_UNPAID": (False, False, False, "Vắng không phép (HR xác nhận)"),
-            "DISMISS_EXCESS": (False, False, False, "Xác nhận quẹt đúp / dư chấm công hợp lệ"),
             "CONFIRM_EXTRA": (False, False, True, "Xác nhận ca phát sinh hợp lệ"),
             "CONFIRM_UNSCHED": (False, False, True, "Xác nhận đi làm ngoài lịch hợp lệ"),
         }
@@ -4305,9 +4302,6 @@ def create_app() -> FastAPI:
         verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
         quick_code = form.get("quick_code", "").strip().upper()
         presets = {
-            "LEAVE_PAID": (False, False, False, "Nghỉ phép có lương (HR xác nhận)"),
-            "LEAVE_UNPAID": (False, False, False, "Vắng không phép (HR xác nhận)"),
-            "DISMISS_EXCESS": (False, False, False, "Xác nhận quẹt đúp / dư chấm công hợp lệ"),
             "CONFIRM_EXTRA": (False, False, True, "Xác nhận ca phát sinh hợp lệ"),
             "CONFIRM_UNSCHED": (False, False, True, "Xác nhận đi làm ngoài lịch hợp lệ"),
         }

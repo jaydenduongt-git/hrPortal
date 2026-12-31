@@ -439,47 +439,11 @@
                     <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
                   </form>
                 {% endif %}
-                {% if r.needsAttention and r.decisionStatus != 'APPROVED' %}
+                {% set _show_unsched_chip = r.punchStatusFlag == 'No Name on Calendar' %}
+                {% set _show_extra_chip = r.extraShiftFlag and r.punchStatusFlag not in ('Missing Punch', 'Missing All Punches', 'Excess Punches', 'No Name on Calendar') %}
+                {% if r.needsAttention and r.decisionStatus != 'APPROVED' and (_show_unsched_chip or _show_extra_chip) %}
                   <div class="pr-quick-row">
-                    {% if r.punchStatusFlag in ('Missing Punch', 'Missing All Punches') %}
-                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
-                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
-                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
-                        <input type="hidden" name="quick_code" value="LEAVE_PAID">
-                        <input type="hidden" name="tab" value="{{ review.tab }}">
-                        <input type="hidden" name="group" value="{{ review.group }}">
-                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
-                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                        <button type="submit" class="pr-quick-chip" title="Ghi nhận nghỉ phép có lương &amp; duyệt ngay">Nghỉ phép</button>
-                      </form>
-                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
-                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
-                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
-                        <input type="hidden" name="quick_code" value="LEAVE_UNPAID">
-                        <input type="hidden" name="tab" value="{{ review.tab }}">
-                        <input type="hidden" name="group" value="{{ review.group }}">
-                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
-                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                        <button type="submit" class="pr-quick-chip is-warn" title="Ghi nhận vắng không phép &amp; duyệt ngay">Không phép</button>
-                      </form>
-                    {% elif r.punchStatusFlag == 'Excess Punches' %}
-                      <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
-                        <input type="hidden" name="attendance_date" value="{{ r.attendanceDate.isoformat() }}">
-                        <input type="hidden" name="shift_code" value="{{ r.shiftCode }}">
-                        <input type="hidden" name="quick_code" value="DISMISS_EXCESS">
-                        <input type="hidden" name="tab" value="{{ review.tab }}">
-                        <input type="hidden" name="group" value="{{ review.group }}">
-                        <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
-                        <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                        <button type="submit" class="pr-quick-chip" title="Xác nhận quẹt đúp / dư chấm công hợp lệ &amp; duyệt ngay">⚡ Bỏ qua dư</button>
-                      </form>
-                    {% elif r.punchStatusFlag == 'No Name on Calendar' %}
+                    {% if _show_unsched_chip %}
                       <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
@@ -492,7 +456,7 @@
                         <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
                         <button type="submit" class="pr-quick-chip" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">+ Duyệt ca PS</button>
                       </form>
-                    {% elif r.extraShiftFlag %}
+                    {% elif _show_extra_chip %}
                       <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
