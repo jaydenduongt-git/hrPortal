@@ -714,6 +714,39 @@
     var CAL_YR_KEY = "pmk_lich_cal_yr";
     var CAL_REOPEN_KEY = "pmk_lich_cal_reopen";
     var CAL_PREFS_KEY = "pmk_lich_prefs_v1";
+    var CAL_PIN_KEY = "pmk_lich_cal_pinned_v1";
+
+    function isCalPinned() {
+      try {
+        return localStorage.getItem(CAL_PIN_KEY) === "1";
+      } catch (_e) {
+        return false;
+      }
+    }
+
+    function setCalPinned(on) {
+      try {
+        localStorage.setItem(CAL_PIN_KEY, on ? "1" : "0");
+      } catch (_e) {
+        /* ignore */
+      }
+      document.querySelectorAll("details.lich-cal-picker").forEach(function (d) {
+        syncCalPinUI(d);
+      });
+    }
+
+    function syncCalPinUI(det) {
+      if (!det) return;
+      var pinned = isCalPinned();
+      det.classList.toggle("is-pinned", pinned);
+      var pinBtn = det.querySelector("[data-lich-cal-pin]");
+      if (pinBtn) {
+        pinBtn.classList.toggle("is-pinned", pinned);
+        pinBtn.setAttribute("aria-pressed", pinned ? "true" : "false");
+        pinBtn.setAttribute("title", pinned ? "Bỏ ghim lịch (đang ghim)" : "Ghim lịch");
+        pinBtn.textContent = pinned ? "📌" : "📍";
+      }
+    }
 
     // Remember user's last selected group / branch / week / year across visits
     try {
@@ -771,10 +804,11 @@
       if (detInit) {
         var popInit = detInit.querySelector(".lich-cal-popover");
         if (savedYr && popInit) selectCalYear(popInit, savedYr);
-        if (shouldReopen) {
+        if (shouldReopen || isCalPinned()) {
           detInit.open = true;
-          sessionStorage.removeItem(CAL_REOPEN_KEY);
+          if (shouldReopen) sessionStorage.removeItem(CAL_REOPEN_KEY);
         }
+        syncCalPinUI(detInit);
       }
     } catch (_e) {
       /* ignore */
@@ -822,6 +856,7 @@
               oldPop.innerHTML = newPop.innerHTML;
               var newBody = oldPop.querySelector(".lich-cal-body");
               if (newBody) newBody.scrollTop = oldScroll;
+              syncCalPinUI(oldDet);
             }
             // Replace everything EXCEPT the open calendar picker node
             var oldMain = document.querySelector("main") || oldShell.parentNode;
@@ -886,6 +921,7 @@
           }
           initDragDrop();
           syncUndoButton(loadUndoStack().length);
+          syncCalPinUI(document.querySelector("details.lich-cal-picker"));
         })
         .catch(function () {
           window.location.href = url;
@@ -893,7 +929,17 @@
     }
 
     document.addEventListener("click", function (evt) {
-      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn, .lich-branches .lich-branch-btn") : null;
+      var pinBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-pin]") : null;
+      if (pinBtn) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        var nextPin = !isCalPinned();
+        setCalPinned(nextPin);
+        var detPin = pinBtn.closest("details.lich-cal-picker");
+        if (detPin && nextPin) detPin.open = true;
+        return;
+      }
+      var brBtn = evt.target && evt.target.closest ? evt.target.closest(".lich-cal-br-btn, .lich-branches .lich-branch-btn, .lich-cal-popover .lich-wk-pill, .lich-cal-popover .lich-cal-qbtn") : null;
       if (brBtn && evt.button === 0 && !evt.metaKey && !evt.ctrlKey && !evt.shiftKey) {
         var href = brBtn.getAttribute("href") || "";
         if (href) {
@@ -926,10 +972,14 @@
       }
       var closeBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-close]") : null;
       if (closeBtn) {
+        evt.preventDefault();
         var det = closeBtn.closest("details.lich-cal-picker");
         if (det) det.open = false;
+        setCalPinned(false);
         return;
       }
+      if (!evt.target || !evt.target.isConnected) return;
+      if (isCalPinned()) return;
       document.querySelectorAll("details.lich-cal-picker[open]").forEach(function (det) {
         if (!det.contains(evt.target)) det.open = false;
       });
@@ -939,6 +989,7 @@
         document.querySelectorAll("details.lich-cal-picker[open]").forEach(function (det) {
           det.open = false;
         });
+        setCalPinned(false);
       }
     });
   }

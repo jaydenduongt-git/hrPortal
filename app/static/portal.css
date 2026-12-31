@@ -6715,11 +6715,19 @@ td.lich-cell.lich-drop-over {
   background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
+.lich-cal-hdr-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.lich-cal-pin,
 .lich-close-cal {
   flex: 0 0 26px;
   width: 26px;
   height: 26px;
   min-width: 26px;
+  min-height: 26px;
   aspect-ratio: 1 / 1;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -6732,8 +6740,15 @@ td.lich-cell.lich-drop-over {
   align-items: center;
   justify-content: center;
 }
+.lich-cal-pin:hover,
 .lich-close-cal:hover {
   background: rgba(255, 255, 255, 0.28);
+}
+.lich-cal-pin.is-pinned {
+  background: #f59e0b;
+  border-color: #fde68a;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(253, 230, 138, 0.45);
 }
 .lich-cal-toolbar {
   display: flex;
