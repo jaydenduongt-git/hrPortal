@@ -340,7 +340,7 @@
           {% set pr_ns.prev_group = r.scheduleGroup %}
         {% endif %}
         {% set pr_row_id = 'pr-row-' ~ r.employeeCode ~ '-' ~ r.attendanceDate.isoformat() ~ '-' ~ (r.shiftCode | replace(' ', '_') | replace('/', '_')) %}
-        <tr id="{{ pr_row_id }}" data-emp-code="{{ r.employeeCode }}" data-att-date="{{ r.attendanceDate.isoformat() }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
+        <tr id="{{ pr_row_id }}" data-emp-code="{{ r.employeeCode }}" data-att-date="{{ r.attendanceDate.isoformat() }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.decisionStatus == 'DRAFT' %}pr-row-saved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
           <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write and r.decisionStatus != 'APPROVED' %}
               <input type="checkbox"
@@ -394,6 +394,9 @@
           <td>
             {% if can_write %}
               <div class="pr-action-cell">
+                {% if r.decisionStatus == 'DRAFT' %}
+                  <span class="pr-saved-badge">✓ Đã lưu</span>
+                {% endif %}
                 <form method="post" action="/api/duyet-cong/record" class="pr-inline-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <input type="hidden" name="employee_code" value="{{ r.employeeCode }}">
