@@ -174,6 +174,7 @@ routes = [
     "/lich?group=KHO_HANG",
     "/duyet-cong/so-bo",
     "/duyet-cong/so-bo/export.csv",
+    "/partials/duyet-cong/edit-modal?emp=PMK00050&date=2026-12-28&shift=CN2_XLDH_Ca2",
     "/duyet-cong/da-duyet",
     "/tong-cong",
     "/summary",

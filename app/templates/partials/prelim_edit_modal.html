@@ -1,0 +1,120 @@
+<div class="pr-modal-card" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
+  <div class="pr-modal-head">
+    <div>
+      <h2 id="pr-modal-title">Chỉnh sửa chấm công · {{ emp.displayName }}</h2>
+      <p class="muted pr-modal-sub">
+        <code>{{ emp.employeeCode }}</code> · <strong>{{ emp.branchCode or '—' }}</strong>
+        · Ngày <strong>{{ att_date.strftime('%d/%m/%Y') }}</strong>
+        · Ca <code>{{ shift_code }}</code>
+        {% if row_info and row_info.startLocal and row_info.endLocal %}
+          ({{ row_info.startLocal | string | truncate(5, True, '') }}–{{ row_info.endLocal | string | truncate(5, True, '') }})
+        {% endif %}
+      </p>
+    </div>
+    <button type="button" class="btn pr-btn-xs pr-modal-close" data-pr-modal-close aria-label="Đóng">✕</button>
+  </div>
+
+  <form method="post" action="/api/duyet-cong/edit-modal-save" class="pr-modal-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="employee_code" value="{{ emp.employeeCode }}">
+    <input type="hidden" name="attendance_date" value="{{ att_date.isoformat() }}">
+    <input type="hidden" name="shift_code" value="{{ shift_code }}">
+    <input type="hidden" name="expected_rev" value="{{ row_info.revision if row_info and row_info.revision else 0 }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+
+    <div class="pr-modal-section">
+      <div class="pr-modal-sec-head">
+        <strong>1. Lượt chấm công MITA ({{ punches | length }} lượt gốc)</strong>
+        <span class="pr-modal-count-badge" id="pr-modal-active-count">Đang dùng: —</span>
+      </div>
+      {% if punches %}
+        <div class="table-wrap">
+          <table class="data-table pr-modal-table">
+            <thead>
+              <tr>
+                <th>Dùng</th>
+                <th>Giờ gốc</th>
+                <th>Giờ chỉnh sửa</th>
+                <th>Máy / Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in punches %}
+                {% set eff_dt = p.effectiveLocalDate or p.rawLocalDate %}
+                {% set eff_hhmm = eff_dt.strftime('%H:%M') if eff_dt else '' %}
+                {% set raw_hhmm = p.rawLocalDate.strftime('%H:%M') if p.rawLocalDate else '—' %}
+                <tr class="{% if p.isSuppressed %}pr-mp-suppressed{% elif p.isDoubleTap %}pr-mp-dup{% endif %}">
+                  <td>
+                    {% if p.punchId %}
+                      <input type="checkbox"
+                             name="keep_punch_id"
+                             value="{{ p.punchId }}"
+                             class="pr-mp-keep"
+                             {% if not p.isSuppressed %}checked{% endif %}
+                             aria-label="Dùng lượt chấm {{ raw_hhmm }}">
+                      <input type="hidden" name="seen_punch_id" value="{{ p.punchId }}">
+                      <input type="hidden" name="orig_time_{{ p.punchId }}" value="{{ eff_hhmm }}">
+                    {% else %}
+                      <span class="muted">—</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <strong>{{ raw_hhmm }}</strong>
+                    {% if p.isDoubleTap %}
+                      <span class="lich-status-pill pr-pill-sm is-draft">Quét trùng ({{ p.gapMinFromPrev }}p)</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if p.punchId %}
+                      <input type="time"
+                             name="retime_{{ p.punchId }}"
+                             value="{{ eff_hhmm }}"
+                             class="pr-mp-time"
+                             aria-label="Sửa giờ chấm {{ raw_hhmm }}">
+                    {% else %}
+                      {{ eff_hhmm }}
+                    {% endif %}
+                  </td>
+                  <td class="muted">
+                    {{ p.deviceName or p.punchOrigin or 'MITA' }}
+                    {% if p.adjustmentStatus %}
+                      <span class="lich-status-pill pr-pill-sm is-pending">{{ p.adjustmentStatus }}</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted pr-modal-empty">Chưa có lượt chấm công MITA nào trong ngày này. Hãy thêm lượt chấm ở bên dưới.</p>
+      {% endif %}
+
+      <div class="pr-mp-add-row">
+        <label class="pr-mp-add-lbl">
+          <span>+ Thêm lượt chấm thiếu (tuỳ chọn):</span>
+          <input type="time" name="add_punch_time" class="pr-mp-time" aria-label="Thêm lượt chấm mới">
+        </label>
+        <input type="text" name="punch_reason" placeholder="Lý do chỉnh giờ (vd: Quên quét giờ ra / Bỏ lượt quét trùng)" class="pr-mp-reason">
+      </div>
+    </div>
+
+    <div class="pr-modal-section">
+      <strong>2. Quyết định ca &amp; Ghi chú HR (lưu nháp DRAFT — không gửi Duyệt)</strong>
+      <div class="pr-mp-flags">
+        <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if row_info and row_info.allowEarly %} checked{% endif %}> Cho phép vào sớm (Sớm)</label>
+        <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if row_info and row_info.allowLate %} checked{% endif %}> Cho phép về trễ (Trễ)</label>
+        <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if row_info and row_info.extraShiftFlag %} checked{% endif %}> Ca phát sinh (PS)</label>
+      </div>
+      <input type="text" name="note" value="{{ row_info.note if row_info and row_info.note else '' }}" placeholder="Ghi chú HR..." class="pr-mp-note">
+    </div>
+
+    <div class="pr-modal-foot">
+      <a href="/punches/{{ emp.employeeCode | urlencode }}/{{ att_date.isoformat() }}" class="muted pr-mp-full-link">Mở trang chi tiết ↗</a>
+      <div class="pr-modal-actions">
+        <button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Hủy</button>
+        <button type="submit" class="btn btn-primary lich-ctl-btn">Lưu nháp</button>
+      </div>
+    </div>
+  </form>
+</div>

@@ -3825,6 +3825,190 @@ def create_app() -> FastAPI:
             )
         return resp
 
+    @application.get("/partials/duyet-cong/edit-modal", response_class=HTMLResponse)
+    def prelim_edit_modal(
+        request: Request,
+        emp: str = Query(..., max_length=50),
+        date: str = Query(..., max_length=10),
+        shift: str = Query(..., max_length=50),
+        return_to: str = Query(default="/duyet-cong/so-bo"),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        try:
+            att_date = datetime.date.fromisoformat(date.strip()[:10])
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ngày không hợp lệ.") from exc
+        emp_code = emp.strip().upper()
+        shift_code = shift.strip()
+        detail = fetch_punch_day_detail(engine, emp_code, att_date)
+        if not detail["employee"]:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
+        pr_res = fetch_prelim_review(
+            engine,
+            tab="all",
+            group="ALL",
+            date_from=att_date,
+            date_to=att_date,
+            query=emp_code,
+            limit=50,
+        )
+        row_info = next(
+            (r for r in pr_res["rows"] if str(r.get("shiftCode", "")).strip() == shift_code),
+            None,
+        )
+        settings = get_settings()
+        safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/prelim_edit_modal.html",
+            context={
+                "request": request,
+                "user": user,
+                "emp": detail["employee"],
+                "att_date": att_date,
+                "shift_code": shift_code,
+                "punches": detail["punches"],
+                "row_info": row_info,
+                "return_to": safe_ret,
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/duyet-cong/edit-modal-save")
+    async def api_prelim_edit_modal_save(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        body = (await request.body()).decode("utf-8", errors="ignore")
+        parsed = parse_qs(body, keep_blank_values=True)
+        settings = get_settings()
+        csrf_tok = (parsed.get("csrf_token", [""])[0] or "").strip()
+        verify_csrf(request, user, settings, form_token=csrf_tok)
+
+        emp_code = (parsed.get("employee_code", [""])[0] or "").strip().upper()
+        shift_code = (parsed.get("shift_code", [""])[0] or "").strip()
+        raw_date = (parsed.get("attendance_date", [""])[0] or "").strip()[:10]
+        raw_ret = (parsed.get("return_to", [""])[0] or "").strip()
+        raw_rev = (parsed.get("expected_rev", [""])[0] or "").strip()
+        try:
+            att_date = datetime.date.fromisoformat(raw_date)
+            exp_rev = int(raw_rev) if raw_rev.isdigit() and int(raw_rev) > 0 else None
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Dữ liệu không hợp lệ.") from exc
+
+        write_engine = get_write_engine()
+        punch_reason = (parsed.get("punch_reason", [""])[0] or "").strip() or "HR chỉnh trong Sơ duyệt"
+        seen_ids = [s.strip() for s in parsed.get("seen_punch_id", []) if s.strip().isdigit()]
+        keep_ids = {s.strip() for s in parsed.get("keep_punch_id", []) if s.strip().isdigit()}
+        adj_count = 0
+        errors: list[str] = []
+
+        # 1. Suppress unchecked (excess/duplicate) punches & retime modified punches
+        for pid_s in seen_ids:
+            pid = int(pid_s)
+            if pid_s not in keep_ids:
+                try:
+                    propose_punch_adjustment(
+                        write_engine,
+                        employee_code=emp_code,
+                        attendance_date=att_date,
+                        action_code="SUPPRESS",
+                        target_punch_id=pid,
+                        new_punch_date_iso=None,
+                        reason_code="EXCESS_PUNCH",
+                        evidence_ref="/duyet-cong/so-bo",
+                        note=punch_reason,
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                        idempotency_key=f"modal-sup-{pid}-{uuid.uuid4().hex[:8]}",
+                    )
+                    adj_count += 1
+                except DBAPIError as exc:
+                    errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
+            else:
+                orig_t = (parsed.get(f"orig_time_{pid_s}", [""])[0] or "").strip()[:5]
+                new_t = (parsed.get(f"retime_{pid_s}", [""])[0] or "").strip()[:5]
+                if new_t and new_t != orig_t:
+                    try:
+                        datetime.time.fromisoformat(new_t)
+                        propose_punch_adjustment(
+                            write_engine,
+                            employee_code=emp_code,
+                            attendance_date=att_date,
+                            action_code="RETIME",
+                            target_punch_id=pid,
+                            new_punch_date_iso=f"{att_date.isoformat()}T{new_t}:00+07:00",
+                            reason_code="RETIME_FIX",
+                            evidence_ref="/duyet-cong/so-bo",
+                            note=punch_reason,
+                            actor_email=user.email,
+                            actor_role=user.role_code,
+                            idempotency_key=f"modal-ret-{pid}-{uuid.uuid4().hex[:8]}",
+                        )
+                        adj_count += 1
+                    except (ValueError, DBAPIError) as exc:
+                        errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
+
+        # 2. Add missing punch if provided
+        add_t = (parsed.get("add_punch_time", [""])[0] or "").strip()[:5]
+        if add_t:
+            try:
+                datetime.time.fromisoformat(add_t)
+                propose_punch_adjustment(
+                    write_engine,
+                    employee_code=emp_code,
+                    attendance_date=att_date,
+                    action_code="ADD",
+                    target_punch_id=None,
+                    new_punch_date_iso=f"{att_date.isoformat()}T{add_t}:00+07:00",
+                    reason_code="MISSING_PUNCH",
+                    evidence_ref="/duyet-cong/so-bo",
+                    note=punch_reason,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                    idempotency_key=f"modal-add-{emp_code}-{att_date.isoformat()}-{uuid.uuid4().hex[:8]}",
+                )
+                adj_count += 1
+            except (ValueError, DBAPIError) as exc:
+                errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
+
+        # 3. Save Sớm / Trễ / PS / Ghi chú as DRAFT (never auto-approve)
+        allow_early = (parsed.get("allow_early", [""])[0] or "") == "1"
+        allow_late = (parsed.get("allow_late", [""])[0] or "") == "1"
+        extra_shift = (parsed.get("extra_shift", [""])[0] or "") == "1"
+        note = (parsed.get("note", [""])[0] or "").strip()
+        try:
+            res = record_attendance_decision(
+                write_engine,
+                employee_code=emp_code,
+                attendance_date=att_date,
+                shift_code=shift_code,
+                expected_rev=exp_rev,
+                allow_early=allow_early,
+                allow_late=allow_late,
+                extra_shift=extra_shift,
+                note=note,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}" + (f" + {adj_count} điều chỉnh giờ chấm." if adj_count else ".")
+            if errors:
+                msg += f" (Lưu ý: {errors[0]})"
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể lưu: {orig_msg}"
+
+        safe_ret = sanitize_return_to(raw_ret) if raw_ret else ""
+        if safe_ret and safe_ret.startswith("/duyet-cong/so-bo"):
+            base_part, sep_h, frag = safe_ret.partition("#")
+            joiner = "&" if "?" in base_part else "?"
+            target_url = f"{base_part}{joiner}{urlencode({'msg': msg})}{('#' + frag) if sep_h else ''}"
+        else:
+            target_url = f"/duyet-cong/so-bo?{urlencode({'msg': msg})}"
+        return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
+
     @application.get("/duyet-cong/so-bo/export.csv")
     def prelim_review_export_csv(
         request: Request,

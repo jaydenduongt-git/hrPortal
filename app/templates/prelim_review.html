@@ -419,10 +419,11 @@
                   <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
                   <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú" class="pr-note">
                   <button type="submit" class="btn pr-btn-xs">Lưu</button>
-                  <a class="btn pr-btn-xs pr-cal-jump-btn"
-                     href="/punches/{{ r.employeeCode | urlencode }}/{{ r.attendanceDate.isoformat() }}"
-                     title="Sửa lượt chấm công MITA {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
-                     aria-label="Sửa lượt chấm công MITA {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">⏱</a>
+                  <button type="button"
+                     class="btn pr-btn-xs pr-cal-jump-btn pr-open-edit-modal"
+                     data-modal-url="/partials/duyet-cong/edit-modal?emp={{ r.employeeCode | urlencode }}&amp;date={{ r.attendanceDate.isoformat() }}&amp;shift={{ r.shiftCode | urlencode }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
+                     title="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
+                     aria-label="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">⏱</button>
                   <a class="btn pr-btn-xs pr-cal-jump-btn"
                      href="/lich?group={{ (r.scheduleGroup or 'KHO_HANG') | urlencode }}&amp;branch={{ (r.workBranchCode or r.branchCode or 'CN1') | urlencode }}&amp;week={{ r.weekStartIso }}&amp;focus_emp={{ r.employeeCode | urlencode }}&amp;focus_date={{ r.attendanceDate.isoformat() }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
                      title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
@@ -520,4 +521,7 @@
     </table>
   </div>
 </section>
+<div id="pr-edit-modal-backdrop" class="pr-modal-backdrop" hidden>
+  <div id="pr-edit-modal-host"></div>
+</div>
 {% endblock %}

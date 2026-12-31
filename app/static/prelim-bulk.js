@@ -573,6 +573,67 @@
     }
   });
 
+  function initEditModal() {
+    var backdrop = document.getElementById("pr-edit-modal-backdrop");
+    var host = document.getElementById("pr-edit-modal-host");
+    if (!backdrop || !host) return;
+
+    function updateModalPunchCount() {
+      var badge = document.getElementById("pr-modal-active-count");
+      if (!badge) return;
+      var kept = host.querySelectorAll(".pr-mp-keep:checked").length;
+      var addInp = host.querySelector('input[name="add_punch_time"]');
+      var total = kept + (addInp && addInp.value ? 1 : 0);
+      var ok = (total === 2 || total === 4);
+      badge.textContent = "Đang dùng: " + total + " lượt " + (ok ? "✓" : "⚠");
+      badge.classList.toggle("is-ok", ok);
+      badge.classList.toggle("is-warn", !ok);
+    }
+
+    function closeModal() {
+      backdrop.hidden = true;
+      host.innerHTML = "";
+    }
+
+    document.addEventListener("click", function (evt) {
+      var openBtn = evt.target && evt.target.closest ? evt.target.closest(".pr-open-edit-modal") : null;
+      if (openBtn) {
+        var url = openBtn.getAttribute("data-modal-url") || "";
+        if (!url) return;
+        backdrop.hidden = false;
+        host.innerHTML = '<div class="pr-modal-card"><p class="muted">Đang tải dữ liệu...</p></div>';
+        fetch(url, { credentials: "same-origin" })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.text();
+          })
+          .then(function (html) {
+            host.innerHTML = html;
+            updateModalPunchCount();
+          })
+          .catch(function (err) {
+            host.innerHTML = '<div class="pr-modal-card"><p class="muted">Không tải được popup (' + String(err) + ').</p><button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Đóng</button></div>';
+          });
+        return;
+      }
+      if (evt.target === backdrop || (evt.target && evt.target.closest && evt.target.closest("[data-pr-modal-close]"))) {
+        closeModal();
+      }
+    });
+
+    host.addEventListener("change", function (evt) {
+      if (evt.target && (evt.target.classList.contains("pr-mp-keep") || evt.target.name === "add_punch_time")) {
+        updateModalPunchCount();
+      }
+    });
+
+    document.addEventListener("keydown", function (evt) {
+      if (evt.key === "Escape" && !backdrop.hidden) {
+        closeModal();
+      }
+    });
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
       applyFrozenOffsets();
@@ -580,6 +641,7 @@
       applySavedRowHighlights();
       focusReturnedRow();
       initSeamlessAutoFilter();
+      initEditModal();
     });
   } else {
     applyFrozenOffsets();
@@ -587,6 +649,7 @@
     applySavedRowHighlights();
     focusReturnedRow();
     initSeamlessAutoFilter();
+    initEditModal();
   }
   window.addEventListener("load", applyFrozenOffsets);
   window.addEventListener("resize", function () {
