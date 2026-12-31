@@ -3874,7 +3874,19 @@ def create_app() -> FastAPI:
                     "expectedPunches": exp_p if exp_p is not None else 2,
                 }
             )
-        expected_punches = sum(int(s["expectedPunches"]) for s in day_shifts) if day_shifts else fetch_shift_expected_punches(engine, shift_code)
+        day_shifts.sort(key=lambda s: str(s.get("startLocal") or ""))
+        is_contiguous_day = (
+            len(day_shifts) == 2
+            and day_shifts[0].get("endLocal") is not None
+            and day_shifts[1].get("startLocal") is not None
+            and str(day_shifts[0]["endLocal"])[:5] == str(day_shifts[1]["startLocal"])[:5]
+        )
+        if is_contiguous_day:
+            expected_punches = 2
+        elif day_shifts:
+            expected_punches = sum(int(s["expectedPunches"]) for s in day_shifts)
+        else:
+            expected_punches = fetch_shift_expected_punches(engine, shift_code)
         settings = get_settings()
         safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
         return TEMPLATES.TemplateResponse(
@@ -3890,6 +3902,7 @@ def create_app() -> FastAPI:
                 "punches": detail["punches"],
                 "row_info": row_info,
                 "expected_punches": expected_punches,
+                "is_contiguous_day": is_contiguous_day,
                 "return_to": safe_ret,
                 "csrf_token": make_csrf_token(user, settings),
             },

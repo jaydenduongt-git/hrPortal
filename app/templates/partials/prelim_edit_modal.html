@@ -6,7 +6,7 @@
         <code>{{ emp.employeeCode }}</code> · <strong>{{ emp.branchCode or '—' }}</strong>
         · Ngày <strong>{{ att_date.strftime('%d/%m/%Y') }}</strong>
         {% if expected_punches is not none %}
-          · <span class="pr-mp-master-pill">Chuẩn ngày: <strong>{{ expected_punches }} lượt</strong></span>
+          · <span class="pr-mp-master-pill">Chuẩn ngày: <strong>{{ expected_punches }} lượt</strong>{% if is_contiguous_day %} · nối đuôi (−60p BR-01){% endif %}</span>
         {% endif %}
       </p>
       {% if day_shifts %}
