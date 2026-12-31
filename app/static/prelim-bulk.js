@@ -267,13 +267,21 @@
     var id = decodeURIComponent(h.slice(1));
     var tr = document.getElementById(id);
     if (!tr) return;
+    document.querySelectorAll("tr.pr-row-return-flash").forEach(function (el) {
+      el.classList.remove("pr-row-return-flash");
+    });
     tr.classList.add("pr-row-return-flash");
     setTimeout(function () {
       tr.scrollIntoView({ behavior: "auto", block: "center" });
-    }, 60);
-    setTimeout(function () {
-      tr.classList.remove("pr-row-return-flash");
-    }, 3200);
+    }, 80);
+    // Keep highlight visible until user interacts with another row
+    document.addEventListener("click", function clearOnOtherRow(evt) {
+      var clickedTr = evt.target && evt.target.closest ? evt.target.closest("tbody tr[id^='pr-row-']") : null;
+      if (clickedTr && clickedTr !== tr) {
+        tr.classList.remove("pr-row-return-flash");
+        document.removeEventListener("click", clearOnOtherRow);
+      }
+    });
   }
 
   if (document.readyState === "loading") {
