@@ -751,6 +751,7 @@
         pinBtn.textContent = pinned ? "📌" : "📍";
       }
     }
+    window.__pmkSyncCalPinUI = syncCalPinUI;
 
     // Remember user's last selected group / branch / week / year across visits
     try {
@@ -945,6 +946,7 @@
           initDragDrop();
           syncUndoButton(loadUndoStack().length);
           syncCalPinUI(document.querySelector("details.lich-cal-picker"));
+          initSpotlight();
           if (typeof window.__pmkRefreshJumpSession === "function") {
             window.__pmkRefreshJumpSession();
           }
@@ -1245,7 +1247,7 @@
         if (!form || !form.getAttribute) return;
         var method = String(form.getAttribute("method") || "get").toUpperCase();
         var action = String(form.getAttribute("action") || "");
-        if (method === "POST" && (action.indexOf("/api/lich/") === 0 || action.indexOf("/api/schedule/") === 0)) {
+        if (method === "POST" && (action.indexOf("/api/lich/cell/") === 0 || action.indexOf("/api/schedule/") === 0)) {
           var fParams = {};
           try {
             new FormData(form).forEach(function (v, k) {
@@ -1270,40 +1272,58 @@
         var prevY = window.scrollY;
         var curShell = document.querySelector("section.lich-shell");
         if (curShell) curShell.setAttribute("aria-busy", "true");
+        var origUrl = window.location.href;
+        var finalUrl = origUrl;
+        var encodedBody = new URLSearchParams();
+        new FormData(form).forEach(function (v, k) {
+          if (typeof v === "string") encodedBody.append(k, v);
+        });
         fetch(action, {
           method: "POST",
-          body: new FormData(form),
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+          body: encodedBody.toString(),
           credentials: "same-origin",
         })
           .then(function (r) {
+            finalUrl = r.url || finalUrl;
             if (!r.ok) throw new Error("HTTP " + r.status);
-            var finalUrl = r.url || window.location.href;
-            return r.text().then(function (html) { return { html: html, url: finalUrl }; });
+            return r.text();
           })
-          .then(function (res) {
-            var doc = new DOMParser().parseFromString(res.html, "text/html");
+          .then(function (html) {
+            var doc = new DOMParser().parseFromString(html, "text/html");
             var oMain = document.querySelector("main");
             var nMain = doc.querySelector("main");
             if (!oMain || !nMain) {
-              window.location.href = res.url;
+              if (finalUrl && finalUrl.indexOf("/api/") === -1) window.location.href = finalUrl;
               return;
             }
             oMain.innerHTML = nMain.innerHTML;
             if (doc.title) document.title = doc.title;
-            window.history.replaceState({}, "", res.url);
+            if (finalUrl && finalUrl.indexOf("/api/") === -1) {
+              window.history.replaceState({}, "", finalUrl);
+            }
             if (window.htmx && typeof window.htmx.process === "function") {
               window.htmx.process(oMain);
             }
             initDragDrop();
             syncUndoButton(loadUndoStack().length);
-            syncCalPinUI(document.querySelector("details.lich-cal-picker"));
+            if (typeof window.__pmkSyncCalPinUI === "function") {
+              window.__pmkSyncCalPinUI(document.querySelector("details.lich-cal-picker"));
+            }
+            initSpotlight();
             if (typeof window.__pmkRefreshJumpSession === "function") {
               window.__pmkRefreshJumpSession();
             }
             window.scrollTo(prevX, prevY);
           })
-          .catch(function () {
-            form.submit();
+          .catch(function (err) {
+            var s = document.querySelector("section.lich-shell");
+            if (s) s.removeAttribute("aria-busy");
+            if (finalUrl && finalUrl !== origUrl && finalUrl.indexOf("/api/") === -1) {
+              window.location.href = finalUrl;
+            } else {
+              showToast("⚠ Không thể thực hiện thao tác: " + (err && err.message ? err.message : "lỗi kết nối"), "err", false);
+            }
           });
       });
 
