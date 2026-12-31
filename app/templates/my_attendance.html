@@ -92,40 +92,59 @@
     </div>
 
     {% if approved_options %}
-      <div class="my-emp-grid" id="my-emp-grid">
-        {% for o in approved_options %}
-          {% set parts = (o.employeeNickName or o.displayName or o.employeeCode).replace('.', ' ').split() %}
-          {% set initials = ((parts[0][:1] if parts|length > 0 else '') ~ (parts[-1][:1] if parts|length > 1 else '')) | upper %}
-          {% set dmy = '' %}
-          {% if o.latestApprovedWorkDate %}
-            {% set dp = o.latestApprovedWorkDate.split('-') %}
-            {% set dmy = dp[2] ~ '/' ~ dp[1] ~ '/' ~ dp[0] %}
-          {% endif %}
-          <a
-            href="/my?emp={{ o.employeeCode }}"
-            class="my-emp-card"
-            data-branch="{{ o.branchCode }}"
-            data-search="{{ o.employeeNickName }} {{ o.displayName }} {{ o.employeeCode }} {{ o.branchCode }} {{ o.deptName }}"
-          >
-            <span class="my-emp-card-row">
-              <span class="my-emp-avatar" aria-hidden="true">{{ initials }}</span>
-              <span class="my-emp-info">
-                <span class="my-emp-card-top">
-                  <strong class="my-emp-nick">{{ o.employeeNickName }}</strong>
-                  <span class="my-emp-badge">{{ o.approvedShifts }} ca</span>
-                </span>
-                <span class="my-emp-card-name">{{ o.displayName }}</span>
-              </span>
-            </span>
-            <span class="my-emp-card-foot">
-              <span class="my-emp-code-grp">
-                <code>{{ o.employeeCode }}</code>
-                <span class="my-cn-pill">{{ o.branchCode }}</span>
-              </span>
-              {% if dmy %}<span class="my-emp-date">{{ dmy }}</span>{% endif %}
-            </span>
-          </a>
-        {% endfor %}
+      <div class="table-wrap">
+        <table class="data-table hr-grid-table my-emp-table" id="my-emp-table">
+          <thead>
+            <tr>
+              <th>Mã NV</th>
+              <th>Tên thường gọi</th>
+              <th>Họ tên</th>
+              <th>CN</th>
+              <th class="u-right">Số ca</th>
+              <th class="u-right">Tổng giờ</th>
+              <th class="u-right">OT</th>
+              <th class="u-right">Công</th>
+              <th>Trễ / Sớm</th>
+              <th>Ngày gần nhất</th>
+              <th>Chi tiết</th>
+            </tr>
+          </thead>
+          <tbody id="my-emp-tbody">
+            {% for o in approved_options %}
+              {% set dmy = '' %}
+              {% if o.latestApprovedWorkDate %}
+                {% set dp = o.latestApprovedWorkDate.split('-') %}
+                {% set dmy = dp[2] ~ '/' ~ dp[1] ~ '/' ~ dp[0] %}
+              {% endif %}
+              {% set le = (o.totalLateMin or 0) + (o.totalEarlyMin or 0) %}
+              <tr
+                class="my-emp-row"
+                data-branch="{{ o.branchCode }}"
+                data-href="/my?emp={{ o.employeeCode }}"
+                data-search="{{ o.employeeNickName }} {{ o.displayName }} {{ o.employeeCode }} {{ o.branchCode }} {{ o.deptName }}"
+              >
+                <td><code class="pr-code-sm">{{ o.employeeCode }}</code></td>
+                <td><strong>{{ o.employeeNickName }}</strong></td>
+                <td>{{ o.displayName }}</td>
+                <td><span class="my-cn-pill">{{ o.branchCode }}</span></td>
+                <td class="u-right"><strong>{{ o.approvedShifts }}</strong></td>
+                <td class="u-right">{{ '%.1f' | format((o.totalWorkingMin or 0) / 60.0) }}g</td>
+                <td class="u-right">{% if (o.totalOtMin or 0) > 0 %}<span class="pr-ot">+{{ o.totalOtMin }}p</span>{% else %}—{% endif %}</td>
+                <td class="u-right"><strong>{{ '%.2f' | format(o.totalManDay or 0) }}</strong></td>
+                <td>
+                  {% if le > 0 %}
+                    {% if (o.totalLateMin or 0) > 0 %}<span class="lich-status-pill is-draft">Trễ {{ o.totalLateMin }}p</span>{% endif %}
+                    {% if (o.totalEarlyMin or 0) > 0 %}<span class="lich-status-pill is-pending">Sớm {{ o.totalEarlyMin }}p</span>{% endif %}
+                  {% else %}
+                    <span class="muted">Đúng giờ</span>
+                  {% endif %}
+                </td>
+                <td class="my-emp-date">{{ dmy or '—' }}</td>
+                <td><a href="/my?emp={{ o.employeeCode }}" class="btn lich-ctl-btn pr-btn-xs">Xem →</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
       <p class="muted my-grid-empty" id="my-grid-empty" hidden>Không có nhân viên nào khớp bộ lọc hiện tại.</p>
     {% else %}

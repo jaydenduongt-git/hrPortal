@@ -5573,6 +5573,11 @@ def fetch_my_employee_options(engine: Engine) -> list[dict[str, Any]]:
                     SELECT
                         "employeeCode",
                         COUNT(*)::INTEGER AS "approvedShifts",
+                        COALESCE(SUM("totalWorkingMin"), 0)::INTEGER AS "totalWorkingMin",
+                        COALESCE(SUM("otMin"), 0)::INTEGER AS "totalOtMin",
+                        COALESCE(SUM("totalManDay"), 0.00)::NUMERIC(10, 2) AS "totalManDay",
+                        COALESCE(SUM(GREATEST(COALESCE("lateInMin", 0), 0)), 0)::INTEGER AS "totalLateMin",
+                        COALESCE(SUM(GREATEST(COALESCE("earlyOutMin", 0), 0)), 0)::INTEGER AS "totalEarlyMin",
                         MAX("attendanceDate") AS "latestApprovedWorkDate",
                         MAX(COALESCE("approvedDate", "reviewedDate")) AS "latestApprovedDate"
                     FROM hr."vwMyAttendanceDaily"
@@ -5585,6 +5590,11 @@ def fetch_my_employee_options(engine: Engine) -> list[dict[str, Any]]:
                     COALESCE(e."branchCode", '—') AS "branchCode",
                     COALESCE(e."deptName", '—') AS "deptName",
                     COALESCE(a."approvedShifts", 0)::INTEGER AS "approvedShifts",
+                    COALESCE(a."totalWorkingMin", 0)::INTEGER AS "totalWorkingMin",
+                    COALESCE(a."totalOtMin", 0)::INTEGER AS "totalOtMin",
+                    COALESCE(a."totalManDay", 0.00)::NUMERIC(10, 2) AS "totalManDay",
+                    COALESCE(a."totalLateMin", 0)::INTEGER AS "totalLateMin",
+                    COALESCE(a."totalEarlyMin", 0)::INTEGER AS "totalEarlyMin",
                     a."latestApprovedWorkDate",
                     a."latestApprovedDate"
                 FROM hr."vwEmployeeDirectory" e
@@ -5602,6 +5612,7 @@ def fetch_my_employee_options(engine: Engine) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for r in rows:
         d = dict(r)
+        d["totalManDay"] = float(d.get("totalManDay") or 0.0)
         if d.get("latestApprovedWorkDate"):
             d["latestApprovedWorkDate"] = d["latestApprovedWorkDate"].isoformat()
         if d.get("latestApprovedDate"):

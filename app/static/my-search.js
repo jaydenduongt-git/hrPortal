@@ -99,25 +99,35 @@
       filterGrid();
     });
 
-    var grid = document.getElementById("my-emp-grid");
+    var tbody = document.getElementById("my-emp-tbody");
     var emptyMsg = document.getElementById("my-grid-empty");
     var branchPills = document.querySelectorAll(".my-branch-pill");
     var selectedBranch = "ALL";
 
     function filterGrid() {
-      if (!grid) return;
+      if (!tbody) return;
       var q = norm(input.value);
       var visible = 0;
-      grid.querySelectorAll(".my-emp-card").forEach(function (card) {
-        var b = card.dataset.branch || "";
-        var hay = norm(card.dataset.search || "");
+      tbody.querySelectorAll(".my-emp-row").forEach(function (row) {
+        var b = row.dataset.branch || "";
+        var hay = norm(row.dataset.search || "");
         var okBranch = selectedBranch === "ALL" || b === selectedBranch;
         var okText = !q || hay.indexOf(q) !== -1;
         var show = okBranch && okText;
-        card.hidden = !show;
+        row.hidden = !show;
         if (show) visible += 1;
       });
       if (emptyMsg) emptyMsg.hidden = visible > 0;
+    }
+
+    if (tbody) {
+      tbody.querySelectorAll(".my-emp-row").forEach(function (row) {
+        row.addEventListener("click", function (ev) {
+          if (ev.target.closest("a, button")) return;
+          var href = row.dataset.href;
+          if (href) window.location.href = href;
+        });
+      });
     }
 
     branchPills.forEach(function (pill) {

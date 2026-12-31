@@ -7829,6 +7829,19 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
   font-weight: 600;
   color: #64748b;
 }
+.my-emp-table tbody tr.my-emp-row {
+  cursor: pointer;
+}
+.my-emp-table tbody tr.my-emp-row:hover td {
+  background: #fff7ed;
+}
+.my-emp-table tbody tr.my-emp-row[hidden] {
+  display: none;
+}
+.u-right {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
 .my-grid-empty {
   text-align: center;
   padding: 24px 0 8px;
