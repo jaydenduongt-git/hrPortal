@@ -3,6 +3,7 @@
 {% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
 {% set cols_qs = ('&cols=' ~ (cols_csv | urlencode)) if cols_csv else '' %}
 {% set sort_qs = ('&sort=' ~ review.sort_by ~ '&dir=' ~ review.sort_dir) if review.sort_by else '' %}
+{% set date_qs = (('&date_from=' ~ review.date_from.isoformat()) if review.date_from else '') ~ (('&date_to=' ~ review.date_to.isoformat()) if review.date_to else '') %}
 {% set is_wide_cols = (selected_columns | length) > 12 %}
 {% set frozen_keys = ('employeeCode', 'displayName', 'employeeNickName', 'attendanceDate', 'branchCode', 'deptName', 'workBranchCode') %}
 {% set visible_frozen = selected_columns | selectattr('key', 'in', frozen_keys) | map(attribute='key') | list %}
@@ -25,22 +26,22 @@
   <div class="pr-cmd-row pr-cmd-top">
     <div class="pr-cmd-left">
       <nav class="lich-seg" aria-label="Chọn bộ phận">
-        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=ALL&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.group == 'ALL' %} is-active{% endif %}">Tất cả ({{ review.counts.brd_good if review.tab == 'good' else (review.counts.attention if review.tab == 'attention' else review.counts.total) }})</a>
-        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=KHO_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.group == 'KHO_HANG' %} is-active{% endif %}">Kho Hàng ({{ review.counts.kho_good if review.tab == 'good' else (review.counts.kho_attn if review.tab == 'attention' else review.counts.kho_total) }})</a>
-        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group=BAN_HANG&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.group == 'BAN_HANG' %} is-active{% endif %}">Bán Hàng ({{ review.counts.ban_good if review.tab == 'good' else (review.counts.ban_attn if review.tab == 'attention' else review.counts.ban_total) }})</a>
       </nav>
       <span class="lich-sep" aria-hidden="true"></span>
       <nav class="lich-seg" aria-label="Lọc trạng thái sơ duyệt">
-        <a href="/duyet-cong/so-bo?tab=good&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab=good&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.tab == 'good' %} is-active{% endif %}"
            title="Paired Punches &amp; 4 Punches (không có ca phát sinh)">✅ Đạt chuẩn ({{ review.counts.brd_good }})</a>
-        <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.tab == 'attention' %} is-active{% endif %}"
            title="Thiếu chấm, dư chấm, chưa có lịch hoặc ca phát sinh">⚠ Cần xử lý ({{ review.counts.attention }})</a>
-        <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+        <a href="/duyet-cong/so-bo?tab=all&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
            class="lich-seg-btn{% if review.tab == 'all' %} is-active{% endif %}">Tất cả ({{ review.counts.total }})</a>
       </nav>
     </div>
@@ -202,15 +203,15 @@
   {% if review.tab == 'attention' %}
     {% set exc_qs = '&exc=' ~ review.exc if review.exc else '' %}
     <nav class="pr-triage-bar" aria-label="Lọc nhanh theo loại ngoại lệ">
-      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
          class="pr-triage-pill{% if not review.exc %} is-active{% endif %}">Tất cả lỗi ({{ review.counts.attention }})</a>
-      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=missing&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=missing&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
          class="pr-triage-pill{% if review.exc == 'missing' %} is-active{% endif %}">Thiếu chấm ({{ review.counts.exc_missing }})</a>
-      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=excess&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=excess&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
          class="pr-triage-pill{% if review.exc == 'excess' %} is-active{% endif %}">Dư chấm ({{ review.counts.exc_excess }})</a>
-      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=unscheduled&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=unscheduled&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
          class="pr-triage-pill{% if review.exc == 'unscheduled' %} is-active{% endif %}">Chưa có lịch ({{ review.counts.exc_unscheduled }})</a>
-      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=extra&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}"
+      <a href="/duyet-cong/so-bo?tab=attention&amp;group={{ review.group }}&amp;exc=extra&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}"
          class="pr-triage-pill{% if review.exc == 'extra' %} is-active{% endif %}">Ca phát sinh ({{ review.counts.exc_extra }})</a>
     </nav>
   {% endif %}
@@ -261,7 +262,7 @@
           <th class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write %}<input id="pr-select-all" type="checkbox" title="Chọn tất cả bản ghi đang Chờ duyệt">{% endif %}
             {% if review.col_filters %}
-              <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ sort_qs }}"
+              <a href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}{{ sort_qs }}"
                  class="pr-clear-cf" title="Xoá tất cả lọc cột">✕</a>
             {% endif %}
           </th>
@@ -273,7 +274,7 @@
             <th class="pr-dyn-col pr-col-{{ col.key }}{% if col.key in frozen_keys %} is-frozen{% endif %}{% if col.key == last_frozen_key %} is-frozen-edge{% endif %}">
               <div class="pr-th-inner">
                 <a class="pr-sort-link{% if is_sorted %} is-active{% endif %}"
-                   href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ cols_qs }}{{ cf_qs }}&amp;sort={{ col.key }}&amp;dir={{ next_dir }}"
+                   href="/duyet-cong/so-bo?tab={{ review.tab }}&amp;group={{ review.group }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}{{ cols_qs }}{{ cf_qs }}&amp;sort={{ col.key }}&amp;dir={{ next_dir }}"
                    title="Sắp xếp theo {{ col.label }}">
                   <span>{{ col.label }}</span>
                   <span class="pr-sort-arrow">{% if is_sorted %}{{ '↑' if review.sort_dir == 'asc' else '↓' }}{% else %}⇅{% endif %}</span>
