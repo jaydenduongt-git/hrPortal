@@ -4241,7 +4241,7 @@ def fetch_employee_week_snapshot(
         else:
             short_txt = f"{len(items)} ca"
         tip_lines = [
-            f"{str(x['branchCode'])} · {str(x['shiftCode'])} ({_fmt_hhmm(x.get('shiftStartLocal'))}–{_fmt_hhmm(x.get('shiftEndLocal'))})"
+            f"• {str(x['branchCode'])} · {str(x['shiftCode'])} ({_fmt_hhmm(x.get('shiftStartLocal'))}–{_fmt_hhmm(x.get('shiftEndLocal'))})"
             for x in items
         ]
         punch_summary = ""
@@ -4264,7 +4264,7 @@ def fetch_employee_week_snapshot(
             "hasPs": has_ps,
             "hasNote": has_note,
             "branchCodes": sorted({str(x.get("branchCode") or "") for x in items}),
-            "detail": " / ".join(tip_lines),
+            "detail": "\n".join(tip_lines),
             "punchSummary": punch_summary,
         })
 

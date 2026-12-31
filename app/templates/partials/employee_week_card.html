@@ -27,7 +27,7 @@
   <div class="lwc-week-grid">
     {% for d in s.days %}
       <div class="lwc-day{% if d.isFocus %} is-focus{% endif %}{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
-           title="{{ d.label }} {{ d.dateStr }}{% if d.detail %}: {{ d.detail }}{% endif %}">
+           title="{{ d.label }} {{ d.dateStr }}{% if d.detail %}{{ '\n' + d.detail }}{% else %}{{ '\nNghỉ (OFF)' }}{% endif %}">
         <span class="lwc-day-lbl">{{ d.label }}</span>
         <span class="lwc-day-val">{{ d.shortTxt }}</span>
         {% if d.hasEarly or d.hasLate or d.hasPs or d.hasNote %}
@@ -44,7 +44,10 @@
 
   {% if s.focusShifts %}
     <div class="lwc-focus-shifts">
-      <strong>{{ s.focusDateLabel }}:</strong> {{ s.focusShifts | join(' · ') }}
+      <div class="lwc-focus-head"><strong>{{ s.focusDateLabel }}</strong></div>
+      {% for fs in s.focusShifts %}
+        <div class="lwc-focus-line">• {{ fs }}</div>
+      {% endfor %}
     </div>
   {% endif %}
 

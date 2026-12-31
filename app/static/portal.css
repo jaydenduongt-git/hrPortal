@@ -3928,15 +3928,16 @@ a.role-pill {
 .hr-tip {
   position: fixed;
   z-index: 9999;
-  max-width: 340px;
-  padding: 7px 11px;
+  max-width: 380px;
+  padding: 8px 12px;
   border-radius: 8px;
   background: #ecfdf5;
   color: #065f46;
   border: 1px solid #34d399;
   font-size: 0.8rem;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
+  text-align: left;
   white-space: pre-line;
   pointer-events: none;
   box-shadow: 0 8px 20px rgba(6, 95, 70, 0.14), 0 2px 6px rgba(6, 95, 70, 0.08);
