@@ -8,9 +8,10 @@
 {% set f_late = (cell.allowLate if cell.allowLate is defined else false) %}
 {% set f_ps = (cell.extraShiftFlag if cell.extraShiftFlag is defined else false) %}
 {% set f_note = (cell.note if cell.note is defined and cell.note else '') %}
+{% set is_focus_chip = (focus_emp is defined and focus_emp and cell.employeeCode == focus_emp and (not focus_date or (d is defined and d.isoformat() == focus_date))) %}
 <button type="button"
         id="cell-{{ cell.assignmentId }}"
-        class="lich-chip{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-warn{% endif %}"
+        class="lich-chip{% if is_focus_chip %} is-focus-target ui-active{% endif %}{% if was_added %} lich-chip-added{% endif %}{% if was_reassigned %} lich-chip-override{% endif %}{% if has_suffix %} lich-chip-has-suffix{% endif %}{% if cell_locked %} is-cell-locked{% endif %}{% if ov_info %} lich-chip-warn{% endif %}"
         data-assignment-id="{{ cell.assignmentId }}"
         data-emp-code="{{ cell.employeeCode }}"
         data-emp-name="{{ cell.displayName or cell.employeeNickName }}"

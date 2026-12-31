@@ -1022,6 +1022,12 @@
     initDragDrop();
     initSpotlight();
     initCalendarPicker();
+    var focusEl = document.querySelector(".lich-chip.is-focus-target") || document.querySelector(".lich-cell.is-focus-day");
+    if (focusEl && typeof focusEl.scrollIntoView === "function") {
+      setTimeout(function () {
+        focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      }, 120);
+    }
   }
 
   if (document.readyState === "loading") {

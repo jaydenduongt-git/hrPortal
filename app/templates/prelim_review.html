@@ -321,7 +321,8 @@
           </tr>
           {% set pr_ns.prev_group = r.scheduleGroup %}
         {% endif %}
-        <tr class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
+        {% set pr_row_id = 'pr-row-' ~ r.employeeCode ~ '-' ~ r.attendanceDate.isoformat() ~ '-' ~ (r.shiftCode | replace(' ', '_') | replace('/', '_')) %}
+        <tr id="{{ pr_row_id }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
           <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
             {% if can_write and r.decisionId and r.decisionStatus == 'PENDING' %}
               <input type="checkbox" name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form" class="pr-bulk-chk" aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
@@ -380,6 +381,10 @@
                   <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
                   <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú" class="pr-note">
                   <button type="submit" class="btn pr-btn-xs">Lưu</button>
+                  <a class="btn pr-btn-xs pr-cal-jump-btn"
+                     href="/lich?group={{ (r.scheduleGroup or 'KHO_HANG') | urlencode }}&amp;branch={{ (r.workBranchCode or r.branchCode or 'CN1') | urlencode }}&amp;week={{ r.weekStartIso }}&amp;focus_emp={{ r.employeeCode | urlencode }}&amp;focus_date={{ r.attendanceDate.isoformat() }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
+                     title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
+                     aria-label="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">📅</a>
                 </form>
                 {% if r.decisionId and r.decisionStatus == 'PENDING' %}
                   <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">

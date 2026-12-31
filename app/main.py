@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import re
 import html
 import io
 import logging
@@ -273,6 +274,7 @@ ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
         "/fraud",
         "/directory",
         "/rule-trace",
+        "/duyet-cong/so-bo",
     }
 )
 
@@ -280,7 +282,7 @@ ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
 def sanitize_return_to(raw: str) -> str:
     """Allow ONLY relative internal paths on the allowlist (zero open redirect)."""
     candidate = (raw or "").strip()
-    if not candidate or len(candidate) > 600:
+    if not candidate or len(candidate) > 900:
         return ""
     if candidate.startswith("//") or "\\" in candidate or "\r" in candidate or "\n" in candidate:
         return ""
@@ -289,7 +291,11 @@ def sanitize_return_to(raw: str) -> str:
         return ""
     if parsed.path not in ALLOWED_RETURN_PATHS:
         return ""
-    return f"{parsed.path}?{parsed.query}" if parsed.query else parsed.path
+    base = f"{parsed.path}?{parsed.query}" if parsed.query else parsed.path
+    frag = parsed.fragment.strip()
+    if frag and re.fullmatch(r"pr-row-[A-Za-z0-9_-]{1,100}", frag):
+        return f"{base}#{frag}"
+    return base
 
 
 def _toggle_open_paths(open_list: list[str], target_path: str) -> list[str]:
@@ -2371,6 +2377,9 @@ def create_app() -> FastAPI:
         lock_branch: str = Query(default=""),
         lock_mode: str = Query(default="LOCK"),
         retry_sync: str = Query(default="0"),
+        focus_emp: str = Query(default="", max_length=40),
+        focus_date: str = Query(default="", max_length=20),
+        return_to: str = Query(default="", max_length=900),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
@@ -2451,6 +2460,17 @@ def create_app() -> FastAPI:
                 }
             except (ValueError, DBAPIError):
                 lock_verify = None
+        safe_focus_emp = re.sub(r"[^A-Za-z0-9_-]", "", focus_emp.strip().upper())[:40]
+        safe_focus_date = ""
+        focus_date_fmt = ""
+        if focus_date.strip():
+            try:
+                _fd = datetime.date.fromisoformat(focus_date.strip())
+                safe_focus_date = _fd.isoformat()
+                focus_date_fmt = _fd.strftime("%d/%m/%Y")
+            except ValueError:
+                safe_focus_date = ""
+        safe_return_to = sanitize_return_to(return_to)
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2462,6 +2482,10 @@ def create_app() -> FastAPI:
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "lock_verify": lock_verify,
+                "focus_emp": safe_focus_emp,
+                "focus_date": safe_focus_date,
+                "focus_date_fmt": focus_date_fmt,
+                "return_to": safe_return_to,
                 "target_map": fetch_shift_target_headcounts(engine),
                 "unresolved_items": fetch_unresolved_schedule_employees(
                     engine,
@@ -3651,6 +3675,13 @@ def create_app() -> FastAPI:
             col_filters=raw_cf,
             filter_col_keys=selected_col_keys,
         )
+        for _row in review["rows"]:
+            _ad = _row.get("attendanceDate")
+            if isinstance(_ad, datetime.date):
+                _row["weekStartIso"] = (_ad - datetime.timedelta(days=_ad.weekday())).isoformat()
+            else:
+                _row["weekStartIso"] = ""
+        current_pr_url = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
         cols_csv = "" if is_default_cols else ",".join(selected_col_keys)
         cf_pairs = [(f"cf_{k}", v) for k, vals in review["col_filters"].items() for v in vals]
@@ -3673,6 +3704,7 @@ def create_app() -> FastAPI:
                 "selected_col_keys": set(selected_col_keys),
                 "cols_csv": cols_csv,
                 "cf_qs": f"&{cf_qs}" if cf_qs else "",
+                "current_pr_url": current_pr_url,
                 "msg": msg,
                 "locked_days": locked_days_list,
                 "locked_dates": locked_dates_set,

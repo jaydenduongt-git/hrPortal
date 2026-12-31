@@ -261,10 +261,29 @@
     });
   }
 
+  function focusReturnedRow() {
+    var h = window.location.hash || "";
+    if (!h || h.indexOf("#pr-row-") !== 0) return;
+    var id = decodeURIComponent(h.slice(1));
+    var tr = document.getElementById(id);
+    if (!tr) return;
+    tr.classList.add("pr-row-return-flash");
+    setTimeout(function () {
+      tr.scrollIntoView({ behavior: "auto", block: "center" });
+    }, 60);
+    setTimeout(function () {
+      tr.classList.remove("pr-row-return-flash");
+    }, 3200);
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", applyFrozenOffsets);
+    document.addEventListener("DOMContentLoaded", function () {
+      applyFrozenOffsets();
+      focusReturnedRow();
+    });
   } else {
     applyFrozenOffsets();
+    focusReturnedRow();
   }
   window.addEventListener("load", applyFrozenOffsets);
   window.addEventListener("resize", function () {

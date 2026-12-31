@@ -10,6 +10,15 @@
 {% set can_edit_matrix = (can_edit_role and (matrix.activeVersionId is not none or is_hr_or_founder) and (is_hr_or_founder or matrix.activeApprovalStatus not in ('PENDING_APPROVAL', 'APPROVED'))) %}
 {% set branch_labels = {'CN1': 'CN1 · BVB', 'CN2': 'CN2 · TC4', 'CN3': 'CN3 · TU', 'CN4': 'CN4 · DĨ AN'} %}
 
+{% if return_to %}
+  <div class="lich-return-bar" role="region" aria-label="Quay lại Sơ duyệt">
+    <a href="{{ return_to }}" class="btn lich-return-btn">← Quay lại Sơ duyệt{% if focus_emp or focus_date_fmt %} · {{ focus_emp }}{% if focus_date_fmt %} · {{ focus_date_fmt }}{% endif %}{% endif %}</a>
+    {% if focus_emp %}
+      <span class="lich-return-hint">Đang tô nổi nhân viên <strong>{{ focus_emp }}</strong>{% if focus_date_fmt %} ngày <strong>{{ focus_date_fmt }}</strong>{% endif %}</span>
+    {% endif %}
+  </div>
+{% endif %}
+
 <section class="card lich-shell {{ 'is-ban' if is_ban else 'is-kho' }}" aria-label="Điều khiển lịch xoay ca">
   <div class="lich-cmd-row lich-cmd-top">
     <div class="lich-cmd-left">
@@ -521,7 +530,8 @@
                   {% set cell_read_only = (is_locked or not sec_can_edit) %}
                   {% set items = matrix.cells.get((sec.branchCode, s.shiftCode, d), []) %}
                   {% set act_cnt = items | length %}
-                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+                  {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
+                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                       {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ sec.versionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                     {% if sh_target is not none %}
                       <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
@@ -584,7 +594,8 @@
               {% set cell_read_only = (is_locked or not can_edit_matrix) %}
               {% set items = matrix.cells.get((s.shiftCode, d), []) %}
               {% set act_cnt = items | length %}
-              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+              {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
+              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                   {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ matrix.activeVersionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                 {% if sh_target is not none %}
                   <span class="lich-hc-badge {% if act_cnt < sh_target %}is-short{% elif act_cnt == sh_target %}is-ok{% else %}is-over{% endif %}" title="{% if act_cnt < sh_target %}Thiếu {{ sh_target - act_cnt }} người{% elif act_cnt == sh_target %}Đủ định biên{% else %}Dư {{ act_cnt - sh_target }} người{% endif %}">{{ act_cnt }}/{{ sh_target }}</span>
