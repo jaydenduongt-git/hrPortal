@@ -1022,7 +1022,25 @@
     initDragDrop();
     initSpotlight();
     initCalendarPicker();
-    var focusEl = document.querySelector(".lich-chip.is-focus-target") || document.querySelector(".lich-cell.is-focus-day");
+    var focusChip = document.querySelector(".lich-chip.is-focus-target");
+    var focusDayCell = document.querySelector(".lich-cell.is-focus-day");
+    var focusStatus = document.getElementById("lich-focus-status");
+    if (focusStatus) {
+      var fEmp = focusStatus.getAttribute("data-focus-emp") || "";
+      var fDate = focusStatus.getAttribute("data-focus-date-fmt") || "";
+      var chipCount = document.querySelectorAll(".lich-chip.is-focus-target").length;
+      if (chipCount > 0) {
+        focusStatus.textContent = "✓ Đang tô nổi " + fEmp + (fDate ? " ngày " + fDate : "") + " (" + chipCount + " ca)";
+      } else {
+        var totalChips = document.querySelectorAll(".lich-chip").length;
+        if (totalChips === 0) {
+          focusStatus.textContent = "⚠ Tuần này chưa có dữ liệu lịch" + (fDate ? " (" + fDate + ")" : "") + " — chưa có ca để tô nổi " + fEmp + ".";
+        } else {
+          focusStatus.textContent = "⚠ Không thấy ca của " + fEmp + (fDate ? " ngày " + fDate : "") + " ở chi nhánh/bộ phận này (chưa xếp ca hoặc khác CN).";
+        }
+      }
+    }
+    var focusEl = focusChip || focusDayCell;
     if (focusEl && typeof focusEl.scrollIntoView === "function") {
       setTimeout(function () {
         focusEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });

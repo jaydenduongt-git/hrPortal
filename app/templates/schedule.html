@@ -14,7 +14,7 @@
   <div class="lich-return-bar" role="region" aria-label="Quay lại Sơ duyệt">
     <a href="{{ return_to }}" class="btn lich-return-btn">← Quay lại Sơ duyệt{% if focus_emp or focus_date_fmt %} · {{ focus_emp }}{% if focus_date_fmt %} · {{ focus_date_fmt }}{% endif %}{% endif %}</a>
     {% if focus_emp %}
-      <span class="lich-return-hint">Đang tô nổi nhân viên <strong>{{ focus_emp }}</strong>{% if focus_date_fmt %} ngày <strong>{{ focus_date_fmt }}</strong>{% endif %}</span>
+      <span class="lich-return-hint" id="lich-focus-status" data-focus-emp="{{ focus_emp }}" data-focus-date-fmt="{{ focus_date_fmt }}">Đang tìm lịch <strong>{{ focus_emp }}</strong>{% if focus_date_fmt %} ngày <strong>{{ focus_date_fmt }}</strong>{% endif %}…</span>
     {% endif %}
   </div>
 {% endif %}
