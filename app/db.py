@@ -4984,11 +4984,13 @@ def fetch_prelim_review(
     sort_dir: str = "",
     col_filters: dict[str, list[str] | str] | None = None,
     filter_col_keys: list[str] | tuple[str, ...] | None = None,
-    limit: int = 300,
+    limit: int = 5000,
 ) -> dict[str, Any]:
     """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
 
-    Default order: Chi Nhánh ASC, Date DESC, Name ASC.
+    Defaults to the whole current OPEN payroll month (hr.\"vwPayrollPeriodStatus\")
+    when date_from/date_to are omitted.
+    Default order: Bộ Phận (scheduleGroup) ASC, Chi Nhánh ASC, Date DESC, Name ASC.
     Supports allowlisted column sort and Excel-style multi-select distinct column filters.
     """
     safe_tab = tab if tab in ("good", "attention", "all") else "all"
@@ -5001,10 +5003,32 @@ def fetch_prelim_review(
     branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
     bc = ",".join(branches)
     q_norm = query.strip()
-    safe_limit = max(1, min(int(limit), 600))
+    safe_limit = max(1, min(int(limit), 10000))
     safe_sort = sort_by.strip() if sort_by and sort_by.strip() in _PRELIM_COL_KEYS else ""
     safe_dir = "desc" if sort_dir.strip().lower() == "desc" else "asc"
     active_cf: dict[str, list[str]] = {}
+
+    if date_from is None and date_to is None:
+        with engine.connect() as conn_m:
+            open_row = conn_m.execute(
+                text(
+                    """
+                    SELECT "periodMonth"
+                    FROM hr."vwPayrollPeriodStatus"
+                    WHERE "periodStatus" = 'OPEN'
+                    ORDER BY "periodMonth" DESC
+                    LIMIT 1
+                    """
+                )
+            ).scalar_one_or_none()
+            if open_row is None:
+                open_row = conn_m.execute(
+                    text('SELECT DATE_TRUNC(\'month\', MAX("attendanceDate"))::DATE FROM hr."vwPrelimReview"')
+                ).scalar_one_or_none()
+        if isinstance(open_row, datetime.date):
+            date_from = open_row.replace(day=1)
+            next_m = (date_from.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+            date_to = next_m - datetime.timedelta(days=1)
 
     base_clauses = ["1=1"]
     base_params: dict[str, Any] = {}
@@ -5073,22 +5097,31 @@ def fetch_prelim_review(
         dir_sql = "DESC" if safe_dir == "desc" else "ASC"
         order_sql = (
             f'"{safe_sort}" {dir_sql} NULLS LAST, '
-            '"branchCode" ASC, "attendanceDate" DESC, '
+            '"scheduleGroup" ASC NULLS LAST, "branchCode" ASC NULLS LAST, "attendanceDate" DESC, '
             'LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC, "shiftCode" ASC'
         )
     else:
         order_sql = (
-            '"branchCode" ASC, "attendanceDate" DESC, '
+            '"scheduleGroup" ASC NULLS LAST, "branchCode" ASC NULLS LAST, "attendanceDate" DESC, '
             'LOWER(COALESCE("employeeNickName", "displayName", "employeeCode")) ASC, "shiftCode" ASC'
         )
 
     base_where_sql = " AND ".join(base_clauses)
     where_sql = " AND ".join(clauses)
+    counts_clauses = ["1=1"]
+    counts_params: dict[str, Any] = {"sg_c": safe_group}
+    if date_from:
+        counts_clauses.append('"attendanceDate" >= :cd0')
+        counts_params["cd0"] = date_from
+    if date_to:
+        counts_clauses.append('"attendanceDate" <= :cd1')
+        counts_params["cd1"] = date_to
+    counts_where_sql = " AND ".join(counts_clauses)
     filter_options: dict[str, list[str]] = {}
     with engine.connect() as conn:
         counts = conn.execute(
             text(
-                """
+                f"""
                 SELECT
                     COUNT(*)::INTEGER AS total,
                     SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention,
@@ -5107,9 +5140,10 @@ def fetch_prelim_review(
                     SUM(CASE WHEN "decisionStatus" = 'PENDING' THEN 1 ELSE 0 END)::INTEGER AS pending,
                     SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
                 FROM hr."vwPrelimReview"
+                WHERE {counts_where_sql}
                 """
             ),
-            {"sg_c": safe_group},
+            counts_params,
         ).mappings().one()
         opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS]
         if opt_keys:
