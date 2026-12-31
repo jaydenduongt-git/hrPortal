@@ -387,58 +387,52 @@ def sync_employees_and_payroll(
         pay_skipped_protected = 0
 
         # Protect today/future, LOCKED/VERIFIED months, LOCKED attendance days & APPROVED decisions.
+        # Fail-closed: never swallow DB errors into empty protection sets.
         today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
-        locked_dates: set[datetime.date] = set()
-        locked_months: set[datetime.date] = set()
-        approved_keys: set[tuple[int, datetime.date, str]] = set()
-        try:
-            locked_months = {
-                r[0]
-                for r in conn.execute(
-                    text(
-                        """
-                        SELECT "periodMonth"
-                        FROM hr."corePayrollPeriod"
-                        WHERE "periodStatus" IN ('LOCKED', 'VERIFIED')
-                        """
-                    )
-                ).fetchall()
-            }
-            locked_dates = {
-                r[0]
-                for r in conn.execute(
-                    text(
-                        """
-                        SELECT DISTINCT "attendanceDate"
-                        FROM hr."coreAttendanceDayLock"
-                        WHERE "isLocked" = TRUE
-                          AND "scheduleGroup" = 'ALL'
-                          AND "attendanceDate" >= :start_date
-                          AND "attendanceDate" < :end_date
-                        """
-                    ),
-                    {"start_date": start_date, "end_date": end_date},
-                ).fetchall()
-            }
-            approved_keys = {
-                (int(r[0]), r[1], str(r[2]))
-                for r in conn.execute(
-                    text(
-                        """
-                        SELECT "employeeId", "attendanceDate", "shiftCode"
-                        FROM hr."coreAttendanceReviewDecision"
-                        WHERE "validToDate" IS NULL
-                          AND "status" = 'APPROVED'
-                          AND "attendanceDate" >= :start_date
-                          AND "attendanceDate" < :end_date
-                        """
-                    ),
-                    {"start_date": start_date, "end_date": end_date},
-                ).fetchall()
-            }
-        except Exception:
-            locked_dates = set()
-            approved_keys = set()
+        locked_months = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT "periodMonth"
+                    FROM hr."corePayrollPeriod"
+                    WHERE "periodStatus" IN ('LOCKED', 'VERIFIED')
+                    """
+                )
+            ).fetchall()
+        }
+        locked_dates = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT "attendanceDate"
+                    FROM hr."coreAttendanceDayLock"
+                    WHERE "isLocked" = TRUE
+                      AND "scheduleGroup" = 'ALL'
+                      AND "attendanceDate" >= :start_date
+                      AND "attendanceDate" < :end_date
+                    """
+                ),
+                {"start_date": start_date, "end_date": end_date},
+            ).fetchall()
+        }
+        approved_keys = {
+            (int(r[0]), r[1], str(r[2]))
+            for r in conn.execute(
+                text(
+                    """
+                    SELECT "employeeId", "attendanceDate", "shiftCode"
+                    FROM hr."coreAttendanceReviewDecision"
+                    WHERE "validToDate" IS NULL
+                      AND "status" = 'APPROVED'
+                      AND "attendanceDate" >= :start_date
+                      AND "attendanceDate" < :end_date
+                    """
+                ),
+                {"start_date": start_date, "end_date": end_date},
+            ).fetchall()
+        }
 
         # Load current SCD2 payroll rows in [start_date, end_date) for diff-based versioning
         existing_pay_rows = conn.execute(
