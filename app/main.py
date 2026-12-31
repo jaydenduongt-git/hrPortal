@@ -3800,18 +3800,21 @@ def create_app() -> FastAPI:
                 _row["weekStartIso"] = (_ad - datetime.timedelta(days=_ad.weekday())).isoformat()
             else:
                 _row["weekStartIso"] = ""
-            _emp_dt = (str(_row.get("employeeCode") or ""), str(_ad or ""))
+            _emp_code = str(_row.get("employeeCode") or "")
+            _emp_dt = (_emp_code, str(_ad or ""))
+            _sc_txt = str(_row.get("shiftCode") or "")
             _ds = str(_row.get("decisionStatus") or "").upper()
             _fl = str(_row.get("punchStatusFlag") or "")
             _sc_day = int(_row.get("shiftCountDay") or 1)
+            _is_tx = "_TX_" in _sc_txt.upper()
             _reasons: list[str] = []
-            if _ds == "APPROVED":
-                if _fl in ("Paired Punches", "4 Punches", "OK", "Normal", "Valid"):
-                    _reasons.append(f"HR duyệt ({_fl})")
-                else:
-                    _reasons.append(f"HR duyệt ngoại lệ ({_fl})" if _fl else "HR duyệt")
+            if _emp_code in ("PMK00018", "PMK00062"):
+                _reasons.append("AUTO_10H (600p)")
             elif _emp_dt in contiguous_keys and _fl == "Paired Punches":
-                _reasons.append("BR-01.1 · Nối đuôi (−60p, 2/2 lượt)")
+                if _is_tx:
+                    _reasons.append("BR-01.1 · Nối đuôi (TX miễn trừ −60p)")
+                else:
+                    _reasons.append("BR-01.1/01.2 · Nối đuôi (−60p, 2/2 lượt)")
             elif _sc_day >= 2 and _fl == "Paired Punches" and not _row.get("punch3") and not _row.get("punch4"):
                 _reasons.append("BR-02 · Tách 2 ca (2/2 lượt/ca)")
             elif _fl == "4 Punches":
@@ -3820,9 +3823,20 @@ def create_app() -> FastAPI:
                 _reasons.append("BR-00.1 · Đủ 2 lượt chấm")
             elif _fl in ("OK", "Normal", "Valid"):
                 _reasons.append(_fl)
+            if _is_tx and _fl in ("Paired Punches", "4 Punches"):
+                _pc_num = int(_row.get("punchCount") or 0)
+                if _pc_num >= 4:
+                    _reasons.append("TX-10H (sàn 600p)")
+                else:
+                    _reasons.append("TX-10H (thực tế)")
             if _emp_dt in dedup_counts and _fl in ("Paired Punches", "4 Punches"):
                 _raw_c, _ded_c = dedup_counts[_emp_dt]
                 _reasons.append(f"BR-00.2 · Gộp ≤15p ({_raw_c}→{_ded_c})")
+            if _ds == "APPROVED":
+                if _fl in ("Paired Punches", "4 Punches", "OK", "Normal", "Valid"):
+                    _reasons.append("HR duyệt")
+                else:
+                    _reasons.append(f"HR duyệt ngoại lệ ({_fl})" if _fl else "HR duyệt")
             _row["passReason"] = ("✓ " + " + ".join(_reasons)) if _reasons else ""
         current_pr_url = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
         is_default_cols = tuple(selected_col_keys) == DEFAULT_PRELIM_COL_KEYS
