@@ -83,37 +83,50 @@
 
     <details class="nav-group">
       <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'chot_cong', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
-      <div class="nav-menu nav-menu-flat">
-        <div class="nav-section-label">1. Duyệt công</div>
-        <a href="/duyet-cong/so-bo" class="{{ 'active' if active_nav == 'prelim_review' else '' }}"{% if active_nav == 'prelim_review' %} aria-current="page"{% endif %}>Sơ duyệt (Prelim)</a>
-        <a href="/duyet-cong/da-duyet" class="{{ 'active' if active_nav == 'reviewed_ledger' else '' }}"{% if active_nav == 'reviewed_ledger' %} aria-current="page"{% endif %}>Đã duyệt (Reviewed)</a>
-        <a href="/chot-cong" class="{{ 'active' if active_nav == 'chot_cong' else '' }}"{% if active_nav == 'chot_cong' %} aria-current="page"{% endif %}>Chốt tháng (Final)</a>
+      <div class="nav-menu nav-menu-cascade">
+        <details class="nav-subgroup">
+          <summary class="{{ 'active' if active_nav in ('prelim_review', 'reviewed_ledger', 'chot_cong') else '' }}">1. Duyệt công <span class="nav-arrow">▸</span></summary>
+          <div class="nav-submenu">
+            <a href="/duyet-cong/so-bo" class="{{ 'active' if active_nav == 'prelim_review' else '' }}"{% if active_nav == 'prelim_review' %} aria-current="page"{% endif %}>Sơ duyệt (Prelim)</a>
+            <a href="/duyet-cong/da-duyet" class="{{ 'active' if active_nav == 'reviewed_ledger' else '' }}"{% if active_nav == 'reviewed_ledger' %} aria-current="page"{% endif %}>Đã duyệt (Reviewed)</a>
+            <a href="/chot-cong" class="{{ 'active' if active_nav == 'chot_cong' else '' }}"{% if active_nav == 'chot_cong' %} aria-current="page"{% endif %}>Chốt tháng (Final)</a>
+          </div>
+        </details>
 
-        <div class="nav-divider" role="separator"></div>
-        <div class="nav-section-label">2. Điều khiển &amp; Cảnh báo</div>
-        <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}"{% if active_nav == 'cockpit' %} aria-current="page"{% endif %}>Tổng quan</a>
-        <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}"{% if active_nav == 'risk' %} aria-current="page"{% endif %}>Cảnh báo cần xử lý</a>
-        {% if user.role_code in ('FOUNDER', 'HR') %}
-          <a href="/fraud" class="{{ 'active' if active_nav == 'fraud' else '' }}"{% if active_nav == 'fraud' %} aria-current="page"{% endif %}>Cần kiểm tra (30 ngày)</a>
-        {% endif %}
+        <details class="nav-subgroup">
+          <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">2. Điều khiển &amp; Cảnh báo <span class="nav-arrow">▸</span></summary>
+          <div class="nav-submenu">
+            <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}"{% if active_nav == 'cockpit' %} aria-current="page"{% endif %}>Tổng quan</a>
+            <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}"{% if active_nav == 'risk' %} aria-current="page"{% endif %}>Cảnh báo cần xử lý</a>
+            {% if user.role_code in ('FOUNDER', 'HR') %}
+              <a href="/fraud" class="{{ 'active' if active_nav == 'fraud' else '' }}"{% if active_nav == 'fraud' %} aria-current="page"{% endif %}>Cần kiểm tra (30 ngày)</a>
+            {% endif %}
+          </div>
+        </details>
 
-        <div class="nav-divider" role="separator"></div>
-        <div class="nav-section-label">3. Báo cáo (từ Đã duyệt)</div>
-        <a href="/tong-cong" class="{{ 'active' if active_nav == 'tong_cong' else '' }}"{% if active_nav == 'tong_cong' %} aria-current="page"{% endif %}>Tổng Công (Giờ)</a>
-        <a href="/detail-by-employee" class="{{ 'active' if active_nav == 'detail_emp' else '' }}"{% if active_nav == 'detail_emp' %} aria-current="page"{% endif %}>Chi tiết theo NV</a>
-        <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}"{% if active_nav == 'summary' %} aria-current="page"{% endif %}>Tổng hợp theo NV</a>
-        {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-          <a href="/export/phase1.xlsx">Xuất Excel (.xlsx)</a>
-        {% endif %}
+        <details class="nav-subgroup">
+          <summary class="{{ 'active' if active_nav in ('explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours') else '' }}">3. Báo cáo <span class="nav-arrow">▸</span></summary>
+          <div class="nav-submenu">
+            <a href="/tong-cong" class="{{ 'active' if active_nav == 'tong_cong' else '' }}"{% if active_nav == 'tong_cong' %} aria-current="page"{% endif %}>Tổng Công (Giờ)</a>
+            <a href="/detail-by-employee" class="{{ 'active' if active_nav == 'detail_emp' else '' }}"{% if active_nav == 'detail_emp' %} aria-current="page"{% endif %}>Chi tiết theo NV</a>
+            <a href="/summary" class="{{ 'active' if active_nav == 'summary' else '' }}"{% if active_nav == 'summary' %} aria-current="page"{% endif %}>Tổng hợp theo NV</a>
+            {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+              <a href="/export/phase1.xlsx">Xuất Excel (.xlsx)</a>
+            {% endif %}
+          </div>
+        </details>
 
-        <div class="nav-divider" role="separator"></div>
-        <div class="nav-section-label">Quản trị</div>
-        <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}"{% if active_nav == 'adjustments' %} aria-current="page"{% endif %}>Yêu cầu điều chỉnh</a>
-        <a href="/rules" class="{{ 'active' if active_nav == 'rules' else '' }}"{% if active_nav == 'rules' %} aria-current="page"{% endif %}>Quy tắc &amp; Giải trình</a>
-        {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
-          <a href="/sync" class="{{ 'active' if active_nav == 'sync' else '' }}"{% if active_nav == 'sync' %} aria-current="page"{% endif %}>Đồng bộ MITA</a>
-          <a href="/dq" class="{{ 'active' if active_nav == 'dq' else '' }}"{% if active_nav == 'dq' %} aria-current="page"{% endif %}>DQ Scorecard</a>
-        {% endif %}
+        <details class="nav-subgroup">
+          <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Quản trị <span class="nav-arrow">▸</span></summary>
+          <div class="nav-submenu">
+            <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}"{% if active_nav == 'adjustments' %} aria-current="page"{% endif %}>Yêu cầu điều chỉnh</a>
+            <a href="/rules" class="{{ 'active' if active_nav == 'rules' else '' }}"{% if active_nav == 'rules' %} aria-current="page"{% endif %}>Quy tắc &amp; Giải trình</a>
+            {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
+              <a href="/sync" class="{{ 'active' if active_nav == 'sync' else '' }}"{% if active_nav == 'sync' %} aria-current="page"{% endif %}>Đồng bộ MITA</a>
+              <a href="/dq" class="{{ 'active' if active_nav == 'dq' else '' }}"{% if active_nav == 'dq' %} aria-current="page"{% endif %}>DQ Scorecard</a>
+            {% endif %}
+          </div>
+        </details>
       </div>
     </details>
     <a href="/my" class="nav-direct{{ ' active' if active_nav == 'my_attendance' else '' }}"{% if active_nav == 'my_attendance' %} aria-current="page"{% endif %}>Giờ Làm Của Tôi</a>
