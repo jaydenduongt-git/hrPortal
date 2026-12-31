@@ -146,6 +146,7 @@ from app.db import (
     fetch_risk_tier_counts,
     fetch_tong_cong_matrix,
     fetch_my_attendance_daily,
+    fetch_my_employee_options,
     fetch_attendance_day_locks,
     toggle_attendance_day_lock,
     fetch_payroll_period_summary,
@@ -5006,22 +5007,47 @@ def create_app() -> FastAPI:
         request: Request,
         month: str = Query(default=""),
         emp: str = Query(default=""),
+        date_from: str = Query(default=""),
+        date_to: str = Query(default=""),
         msg: str = Query(default=""),
         user: PortalUser = Depends(require_roles("EMPLOYEE", "FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         target_code = enforce_self_scope(user, emp)
-        if not target_code:
-            # Staff previewing /my without ?emp= picks the first employee or shows selector prompt.
+        is_staff = user.role_code != "EMPLOYEE"
+        if not target_code and not is_staff:
             target_code = user.employee_code.strip().upper()
+        emp_options = fetch_my_employee_options(engine) if is_staff else []
+        approved_options = [o for o in emp_options if o["approvedShifts"] > 0]
+
+        all_months = month.strip().upper() == "ALL"
         pm: datetime.date | None = None
-        if month.strip():
+        if month.strip() and not all_months:
             try:
                 pm = datetime.date.fromisoformat(f"{month.strip()[:7]}-01")
             except ValueError:
                 pm = None
+        df: datetime.date | None = None
+        dt: datetime.date | None = None
+        if date_from.strip():
+            try:
+                df = datetime.date.fromisoformat(date_from.strip()[:10])
+            except ValueError:
+                df = None
+        if date_to.strip():
+            try:
+                dt = datetime.date.fromisoformat(date_to.strip()[:10])
+            except ValueError:
+                dt = None
         data = (
-            fetch_my_attendance_daily(engine, employee_code=target_code, period_month=pm)
+            fetch_my_attendance_daily(
+                engine,
+                employee_code=target_code,
+                period_month=pm,
+                all_months=all_months,
+                date_from=df,
+                date_to=dt,
+            )
             if target_code
             else None
         )
@@ -5032,10 +5058,14 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "active_nav": "my_attendance",
-                "page_title": "Giờ làm của tôi",
+                "page_title": "Giờ làm của tôi (Đã duyệt)",
                 "data": data,
                 "target_code": target_code,
-                "is_staff": user.role_code != "EMPLOYEE",
+                "is_staff": is_staff,
+                "emp_options": emp_options,
+                "approved_options": approved_options,
+                "date_from_val": df.isoformat() if df else "",
+                "date_to_val": dt.isoformat() if dt else "",
                 "msg": msg,
             },
         )

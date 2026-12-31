@@ -7560,3 +7560,176 @@ table.lich-matrix.has-hover-emp .lich-chip.is-hover-same {
     display: none;
   }
 }
+
+/* /my — Approved-only self-service + smart search + 6 KPI row */
+.my-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.my-search-wrap {
+  position: relative;
+  min-width: 240px;
+}
+.my-search-input {
+  width: 100%;
+  min-width: 240px;
+  padding: 7px 12px;
+  border: 1.5px solid #d9c3a3;
+  border-radius: 10px;
+  font-size: 13px;
+  background: #ffffff;
+}
+.my-search-input:focus {
+  outline: none;
+  border-color: var(--ui-active-border);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.14);
+}
+.my-suggest {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 320px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #d9c3a3;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  z-index: 90;
+  padding: 5px;
+}
+.my-suggest-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.my-suggest-item.is-active,
+.my-suggest-item:hover {
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+}
+.my-suggest-item.is-active .my-suggest-meta,
+.my-suggest-item:hover .my-suggest-meta {
+  color: rgba(255, 255, 255, 0.92);
+}
+.my-suggest-main {
+  font-size: 13px;
+  font-weight: 700;
+}
+.my-suggest-meta {
+  font-size: 11.5px;
+  color: #64748b;
+}
+.my-suggest-empty {
+  padding: 10px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.my-quick-card {
+  padding: 16px 18px;
+  margin-top: 14px;
+}
+.my-quick-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.my-quick-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.my-emp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.my-emp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid #e7d8bf;
+  border-radius: 10px;
+  background: #fffdf9;
+  color: #1e293b;
+  text-decoration: none;
+  transition: border-color 0.12s ease, transform 0.12s ease;
+}
+.my-emp-card:hover {
+  border-color: var(--ui-active-border);
+  background: #fff7ed;
+  transform: translateY(-1px);
+}
+.my-emp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.my-emp-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 11px;
+  font-weight: 800;
+}
+.my-emp-card-name {
+  font-size: 12px;
+  color: #334155;
+}
+.my-emp-card-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+.my-kpis-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1100px) {
+  .my-kpis-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .my-kpis-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.my-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.my-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+@media print {
+  .app-header,
+  .my-controls,
+  .my-toolbar-actions,
+  .footer {
+    display: none !important;
+  }
+}

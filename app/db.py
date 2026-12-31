@@ -5563,13 +5563,63 @@ def set_portal_user_pin(
     return dict(row)
 
 
+def fetch_my_employee_options(engine: Engine) -> list[dict[str, Any]]:
+    """Return active employees + approved shift counts for smart search on /my (vw* only)."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                WITH appr AS (
+                    SELECT
+                        "employeeCode",
+                        COUNT(*)::INTEGER AS "approvedShifts",
+                        MAX("attendanceDate") AS "latestApprovedWorkDate",
+                        MAX(COALESCE("approvedDate", "reviewedDate")) AS "latestApprovedDate"
+                    FROM hr."vwMyAttendanceDaily"
+                    GROUP BY "employeeCode"
+                )
+                SELECT
+                    e."employeeCode",
+                    e."displayName",
+                    COALESCE(e."nickName", e."displayName") AS "employeeNickName",
+                    COALESCE(e."branchCode", '—') AS "branchCode",
+                    COALESCE(e."deptName", '—') AS "deptName",
+                    COALESCE(a."approvedShifts", 0)::INTEGER AS "approvedShifts",
+                    a."latestApprovedWorkDate",
+                    a."latestApprovedDate"
+                FROM hr."vwEmployeeDirectory" e
+                LEFT JOIN appr a ON a."employeeCode" = e."employeeCode"
+                WHERE e."isActive" = TRUE
+                  AND e."employeeCode" NOT LIKE 'DEMO%'
+                ORDER BY
+                    CASE WHEN COALESCE(a."approvedShifts", 0) > 0 THEN 0 ELSE 1 END,
+                    COALESCE(a."approvedShifts", 0) DESC,
+                    COALESCE(e."branchCode", 'ZZZ') ASC,
+                    e."displayName" ASC
+                """
+            )
+        ).mappings().all()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        if d.get("latestApprovedWorkDate"):
+            d["latestApprovedWorkDate"] = d["latestApprovedWorkDate"].isoformat()
+        if d.get("latestApprovedDate"):
+            d["latestApprovedDate"] = d["latestApprovedDate"].strftime("%d/%m/%Y %H:%M")
+        out.append(d)
+    return out
+
+
 def fetch_my_attendance_daily(
     engine: Engine,
     *,
     employee_code: str,
     period_month: datetime.date | None = None,
+    all_months: bool = False,
+    date_from: datetime.date | None = None,
+    date_to: datetime.date | None = None,
 ) -> dict[str, Any]:
-    """Fetch self-service daily attendance rows & month KPIs from hr.\"vwMyAttendanceDaily\"."""
+    """Fetch final APPROVED daily attendance rows & KPIs from hr.\"vwMyAttendanceDaily\"."""
     code = employee_code.strip().upper()
     with engine.connect() as conn:
         months = [
@@ -5581,55 +5631,117 @@ def fetch_my_attendance_daily(
                     FROM hr."vwMyAttendanceDaily"
                     WHERE "employeeCode" = :code
                     ORDER BY "periodMonth" DESC
-                    LIMIT 12
+                    LIMIT 36
                     """
                 ),
                 {"code": code},
             ).fetchall()
         ]
-        chosen_month = period_month if (period_month and (not months or period_month in months)) else (
-            months[0] if months else datetime.date.today().replace(day=1)
-        )
+        if all_months or date_from or date_to:
+            chosen_month: datetime.date | None = None
+        else:
+            chosen_month = period_month if (period_month and (not months or period_month in months)) else (
+                months[0] if months else None
+            )
+
+        clauses = ['"employeeCode" = :code']
+        params: dict[str, Any] = {"code": code}
+        if chosen_month is not None:
+            clauses.append('"periodMonth" = :pm')
+            params["pm"] = chosen_month
+        if date_from is not None:
+            clauses.append('"attendanceDate" >= :df')
+            params["df"] = date_from
+        if date_to is not None:
+            clauses.append('"attendanceDate" <= :dt')
+            params["dt"] = date_to
+
+        where_sql = " AND ".join(clauses)
         rows = [
             dict(r)
             for r in conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT *
                     FROM hr."vwMyAttendanceDaily"
-                    WHERE "employeeCode" = :code
-                      AND "periodMonth" = :pm
+                    WHERE {where_sql}
                     ORDER BY "attendanceDate" DESC, "startLocal" ASC NULLS LAST
                     """
                 ),
-                {"code": code, "pm": chosen_month},
+                params,
             ).mappings().all()
         ]
+
+        dir_row = conn.execute(
+            text(
+                """
+                SELECT "employeeCode", "displayName",
+                       COALESCE("nickName", "displayName") AS "employeeNickName",
+                       COALESCE("branchCode", '—') AS "branchCode",
+                       COALESCE("deptName", '—') AS "deptName"
+                FROM hr."vwEmployeeDirectory"
+                WHERE "employeeCode" = :code
+                LIMIT 1
+                """
+            ),
+            {"code": code},
+        ).mappings().first()
+
     total_min = sum(int(r.get("totalWorkingMin") or 0) for r in rows)
+    day_min = sum(int(r.get("dayMin") or 0) for r in rows)
+    night_min = sum(int(r.get("nightMin") or 0) for r in rows)
     ot_min = sum(int(r.get("otMin") or 0) for r in rows)
     late_min = sum(int(r.get("lateInMin") or 0) for r in rows)
     early_min = sum(int(r.get("earlyOutMin") or 0) for r in rows)
+    late_cnt = sum(1 for r in rows if int(r.get("lateInMin") or 0) > 0)
+    early_cnt = sum(1 for r in rows if int(r.get("earlyOutMin") or 0) > 0)
+    on_time_cnt = sum(
+        1 for r in rows if int(r.get("lateInMin") or 0) <= 0 and int(r.get("earlyOutMin") or 0) <= 0
+    )
     total_md = sum(float(r.get("totalManDay") or 0.0) for r in rows)
-    attn_cnt = sum(1 for r in rows if r.get("needsAttention"))
-    emp_info = {
-        "employeeCode": code,
-        "displayName": rows[0]["displayName"] if rows else code,
-        "employeeNickName": rows[0]["employeeNickName"] if rows else code,
-        "branchCode": rows[0]["branchCode"] if rows else "—",
-        "deptName": rows[0]["deptName"] if rows else "—",
-    }
+    approved_dates = [r.get("approvedDate") or r.get("reviewedDate") for r in rows if r.get("approvedDate") or r.get("reviewedDate")]
+    latest_approved = max(approved_dates) if approved_dates else None
+
+    if rows:
+        emp_info = {
+            "employeeCode": code,
+            "displayName": rows[0]["displayName"],
+            "employeeNickName": rows[0]["employeeNickName"],
+            "branchCode": rows[0]["branchCode"],
+            "deptName": rows[0]["deptName"],
+        }
+    elif dir_row:
+        emp_info = dict(dir_row)
+    else:
+        emp_info = {
+            "employeeCode": code,
+            "displayName": code,
+            "employeeNickName": code,
+            "branchCode": "—",
+            "deptName": "—",
+        }
     return {
         "employee": emp_info,
         "period_month": chosen_month,
+        "all_months": chosen_month is None,
+        "date_from": date_from,
+        "date_to": date_to,
         "months": months,
         "rows": rows,
         "kpis": {
             "total_manday": round(total_md, 2),
+            "shifts_count": len(rows),
             "total_hours": round(total_min / 60.0, 1),
+            "day_hours": round(day_min / 60.0, 1),
+            "night_hours": round(night_min / 60.0, 1),
             "ot_hours": round(ot_min / 60.0, 1),
+            "ot_min": ot_min,
             "late_early_min": late_min + early_min,
-            "attention_count": attn_cnt,
+            "late_count": late_cnt,
+            "early_count": early_cnt,
+            "on_time_pct": round((on_time_cnt * 100.0) / len(rows), 1) if rows else 0.0,
             "days_count": len({r["attendanceDate"] for r in rows}),
+            "latest_approved": latest_approved,
         },
     }
 

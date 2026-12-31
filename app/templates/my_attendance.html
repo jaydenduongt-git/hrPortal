@@ -1,30 +1,53 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="my-hero card">
-  <div>
-    <h1>Giờ làm của tôi</h1>
+  <div class="my-hero-head">
+    <div class="my-hero-title-row">
+      <h1>Giờ làm của tôi</h1>
+      <span class="lich-status-pill is-pub">Nguồn: Đã duyệt (Approved)</span>
+    </div>
     {% if data %}
       <p class="muted">
-        <strong>{{ data.employee.displayName }}</strong>
+        <strong>{{ data.employee.employeeNickName }}</strong>
+        {% if data.employee.displayName and data.employee.displayName != data.employee.employeeNickName %}
+          ({{ data.employee.displayName }})
+        {% endif %}
         · <code>{{ data.employee.employeeCode }}</code>
-        · {{ data.employee.branchCode }}
+        · <strong>{{ data.employee.branchCode }}</strong>
         {% if data.employee.deptName and data.employee.deptName != '—' %} · {{ data.employee.deptName }}{% endif %}
       </p>
     {% else %}
-      <p class="muted">Nhập mã nhân viên (vd: <code>PMK000xxx</code>) để xem trước màn hình nhân viên.</p>
+      <p class="muted">Tìm nhanh theo <strong>Tên thường gọi</strong>, <strong>Họ tên</strong>, <strong>Mã NV</strong> hoặc <strong>Chi nhánh</strong> để xem lịch sử giờ công đã duyệt.</p>
     {% endif %}
   </div>
+
   <div class="my-controls">
-    <form method="get" action="/my" class="my-filter-form">
+    <form method="get" action="/my" id="my-filter-form" class="my-filter-form" autocomplete="off">
       {% if is_staff %}
-        <input type="text" name="emp" value="{{ target_code }}" placeholder="PMK000xxx" class="my-input" aria-label="Mã nhân viên">
+        <div class="my-search-wrap">
+          <input type="hidden" name="emp" id="my-emp-code" value="{{ target_code }}">
+          <input
+            type="search"
+            id="my-emp-search"
+            value="{% if data %}{{ data.employee.employeeNickName }} ({{ data.employee.employeeCode }}){% endif %}"
+            placeholder="Tìm tên, mã NV, CN..."
+            class="my-search-input"
+            aria-label="Tìm nhân viên"
+          >
+          <div id="my-emp-suggest" class="my-suggest" role="listbox" hidden></div>
+        </div>
+        <script type="application/json" id="my-emp-options-data">{{ emp_options | tojson }}</script>
       {% endif %}
-      {% if data and data.months %}
-        <select name="month" class="lich-inline-select" aria-label="Chọn tháng">
+
+      {% if data %}
+        <select name="month" id="my-month-select" class="lich-inline-select" aria-label="Chọn tháng">
+          <option value="ALL"{% if data.all_months %} selected{% endif %}>Tất cả tháng đã duyệt</option>
           {% for m in data.months %}
-            <option value="{{ m.strftime('%Y-%m') }}"{% if m == data.period_month %} selected{% endif %}>Tháng {{ m.strftime('%m/%Y') }}</option>
+            <option value="{{ m.strftime('%Y-%m') }}"{% if data.period_month and m == data.period_month %} selected{% endif %}>Tháng {{ m.strftime('%m/%Y') }}</option>
           {% endfor %}
         </select>
+        <input type="date" name="date_from" value="{{ date_from_val }}" class="lich-inline-select" aria-label="Từ ngày" title="Từ ngày">
+        <input type="date" name="date_to" value="{{ date_to_val }}" class="lich-inline-select" aria-label="Đến ngày" title="Đến ngày">
       {% endif %}
       <button type="submit" class="btn btn-primary lich-ctl-btn">Xem</button>
     </form>
@@ -35,41 +58,104 @@
   <div class="banner banner-info">{{ msg }}</div>
 {% endif %}
 
+{% if not data and is_staff %}
+  <section class="card my-quick-card">
+    <div class="my-quick-head">
+      <h2>Nhân viên có dữ liệu đã duyệt ({{ approved_options | length }})</h2>
+      <span class="muted">Chọn 1 nhân viên để mở lịch sử giờ công chốt chính thức.</span>
+    </div>
+    {% if approved_options %}
+      <div class="my-emp-grid">
+        {% for o in approved_options %}
+          <a href="/my?emp={{ o.employeeCode }}" class="my-emp-card">
+            <span class="my-emp-card-top">
+              <strong>{{ o.employeeNickName }}</strong>
+              <span class="my-emp-badge">{{ o.approvedShifts }} ca</span>
+            </span>
+            <span class="my-emp-card-name">{{ o.displayName }}</span>
+            <span class="my-emp-card-meta">
+              <code>{{ o.employeeCode }}</code> · {{ o.branchCode }}
+              {% if o.latestApprovedWorkDate %} · Gần nhất {{ o.latestApprovedWorkDate }}{% endif %}
+            </span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">Chưa có dòng chấm công nào ở trạng thái Đã duyệt. Hãy mở <a href="/duyet-cong/so-bo">Sơ duyệt (Prelim)</a> để duyệt dữ liệu.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
 {% if data %}
-  <section class="my-kpis">
+  <section class="my-kpis my-kpis-6">
     <div class="card my-kpi is-emerald">
       <span class="my-kpi-label">Tổng công</span>
       <strong class="my-kpi-val">{{ '%.2f' | format(data.kpis.total_manday) }}</strong>
-      <span class="my-kpi-sub">{{ data.kpis.days_count }} ngày có ca</span>
+      <span class="my-kpi-sub">{{ data.kpis.shifts_count }} ca đã duyệt</span>
     </div>
     <div class="card my-kpi is-teal">
       <span class="my-kpi-label">Tổng giờ làm</span>
       <strong class="my-kpi-val">{{ '%.1f' | format(data.kpis.total_hours) }}g</strong>
-      <span class="my-kpi-sub">Tháng {{ data.period_month.strftime('%m/%Y') }}</span>
+      <span class="my-kpi-sub">Ngày {{ '%.1f' | format(data.kpis.day_hours) }}g · Đêm {{ '%.1f' | format(data.kpis.night_hours) }}g</span>
     </div>
     <div class="card my-kpi is-blue">
       <span class="my-kpi-label">Tăng ca (OT)</span>
       <strong class="my-kpi-val">{{ '%.1f' | format(data.kpis.ot_hours) }}g</strong>
-      <span class="my-kpi-sub">Giờ làm thêm</span>
+      <span class="my-kpi-sub">{{ data.kpis.ot_min }} phút làm thêm</span>
     </div>
     <div class="card my-kpi is-amber">
       <span class="my-kpi-label">Trễ / Sớm</span>
       <strong class="my-kpi-val">{{ data.kpis.late_early_min }}p</strong>
-      <span class="my-kpi-sub">Cần chú ý: {{ data.kpis.attention_count }}</span>
+      <span class="my-kpi-sub">Trễ {{ data.kpis.late_count }} · Sớm {{ data.kpis.early_count }}</span>
+    </div>
+    <div class="card my-kpi is-teal">
+      <span class="my-kpi-label">Ngày đi làm</span>
+      <strong class="my-kpi-val">{{ data.kpis.days_count }}</strong>
+      <span class="my-kpi-sub">
+        {% if data.period_month %}Tháng {{ data.period_month.strftime('%m/%Y') }}{% else %}Tất cả kỳ lọc{% endif %}
+      </span>
+    </div>
+    <div class="card my-kpi is-emerald">
+      <span class="my-kpi-label">Đúng giờ</span>
+      <strong class="my-kpi-val">{{ '%.0f' | format(data.kpis.on_time_pct) }}%</strong>
+      <span class="my-kpi-sub">
+        {% if data.kpis.latest_approved %}Duyệt {{ data.kpis.latest_approved.strftime('%d/%m/%Y') }}{% else %}Chưa có duyệt{% endif %}
+      </span>
     </div>
   </section>
 
   <section class="card my-table-card">
+    <div class="my-table-toolbar">
+      <strong>Chi tiết chấm công đã duyệt ({{ data.rows | length }} dòng)</strong>
+      <div class="my-toolbar-actions">
+        {% if is_staff %}
+          <a href="/my" class="btn lich-ctl-btn">← Chọn NV khác</a>
+          <a href="/duyet-cong/so-bo?q={{ data.employee.employeeCode | urlencode }}" class="btn lich-ctl-btn">Mở Sơ duyệt</a>
+        {% endif %}
+        {% if data.rows %}
+          <button type="button" id="my-csv-btn" data-emp="{{ data.employee.employeeCode }}" class="btn lich-ctl-btn">↓ Xuất CSV</button>
+          <button type="button" id="my-print-btn" class="btn lich-ctl-btn">🖨 In phiếu</button>
+        {% endif %}
+      </div>
+    </div>
+
     <div class="table-wrap">
-      <table class="data-table hr-grid-table my-table">
+      <table class="data-table hr-grid-table my-table" id="my-detail-table">
         <thead>
           <tr>
             <th>Ngày</th>
-            <th>Ca</th>
-            <th>Giờ chấm công</th>
-            <th>Giờ làm</th>
+            <th>CN</th>
+            <th>Ca làm việc</th>
+            <th>Giờ chấm công MITA</th>
+            <th>Ngày</th>
+            <th>Đêm</th>
             <th>OT</th>
-            <th>Trạng thái</th>
+            <th>Tổng</th>
+            <th>Công</th>
+            <th>Trễ / Sớm</th>
+            <th>Cờ duyệt</th>
+            <th>Người duyệt / Ngày duyệt</th>
+            <th>Ghi chú HR</th>
           </tr>
         </thead>
         <tbody>
@@ -80,7 +166,14 @@
                 <span class="muted">({{ r.dayOfWeek }})</span>
               </td>
               <td>
+                <strong>{{ r.branchCode }}</strong>
+                {% if r.workBranchCode and r.workBranchCode != r.branchCode and r.workBranchCode != '—' %}
+                  <div class="muted pr-sub">Làm: {{ r.workBranchCode }}</div>
+                {% endif %}
+              </td>
+              <td>
                 <code class="pr-code-sm">{{ r.shiftCode or '—' }}</code>
+                {% if r.shiftLabel %}<div class="muted pr-sub">{{ r.shiftLabel }}</div>{% endif %}
                 {% if r.startLocal and r.endLocal %}
                   <div class="muted pr-sub">{{ r.startLocal | string | truncate(5, True, '') }}–{{ r.endLocal | string | truncate(5, True, '') }}</div>
                 {% endif %}
@@ -89,30 +182,44 @@
                 {% set punches = [r.punch1, r.punch2, r.punch3, r.punch4] | select | list %}
                 {{ punches | join(' · ') if punches else '—' }}
               </td>
-              <td>{{ '%.1f' | format((r.totalWorkingMin or 0) / 60.0) }}g</td>
+              <td>{{ '%.1f' | format((r.dayMin or 0) / 60.0) }}g</td>
+              <td>{{ '%.1f' | format((r.nightMin or 0) / 60.0) }}g</td>
               <td>{% if r.otMin and r.otMin > 0 %}<span class="pr-ot">+{{ r.otMin }}p</span>{% else %}—{% endif %}</td>
+              <td><strong>{{ '%.1f' | format((r.totalWorkingMin or 0) / 60.0) }}g</strong></td>
+              <td><strong>{{ '%.2f' | format(r.totalManDay or 0) }}</strong></td>
               <td>
-                {% if r.decisionStatus == 'APPROVED' %}
-                  <span class="lich-status-pill is-pub">Đã duyệt</span>
-                {% elif r.needsAttention %}
-                  <span class="lich-status-pill is-draft">{{ r.punchStatusFlag or 'Cần kiểm tra' }}</span>
-                {% elif r.decisionStatus == 'PENDING' %}
-                  <span class="lich-status-pill is-pending">Chờ HR duyệt</span>
-                {% else %}
-                  <span class="lich-status-pill is-pub">Đạt</span>
-                {% endif %}
-                {% if r.note %}<div class="muted pr-sub">{{ r.note }}</div>{% endif %}
+                {% if (r.lateInMin or 0) > 0 %}<span class="lich-status-pill is-draft">Trễ {{ r.lateInMin }}p</span>{% endif %}
+                {% if (r.earlyOutMin or 0) > 0 %}<span class="lich-status-pill is-pending">Sớm {{ r.earlyOutMin }}p</span>{% endif %}
+                {% if (r.lateInMin or 0) <= 0 and (r.earlyOutMin or 0) <= 0 %}<span class="muted">Đúng giờ</span>{% endif %}
               </td>
+              <td>
+                <span class="lich-status-pill is-pub">Đã duyệt</span>
+                {% if r.extraShiftFlag %}<div class="muted pr-sub">Ca phát sinh</div>{% endif %}
+                {% if r.allowEarly %}<div class="muted pr-sub">CP vào sớm</div>{% endif %}
+                {% if r.allowLate %}<div class="muted pr-sub">CP về trễ</div>{% endif %}
+                {% if r.periodStatus == 'LOCKED' %}<div class="muted pr-sub">🔒 Đã chốt</div>{% endif %}
+              </td>
+              <td>
+                <div>{{ r.approvedBy or r.reviewedBy or '—' }}</div>
+                {% set ts = r.approvedDate or r.reviewedDate %}
+                {% if ts %}<div class="muted pr-sub">{{ ts.strftime('%d/%m/%Y %H:%M') }}</div>{% endif %}
+              </td>
+              <td>{{ r.note or '—' }}</td>
             </tr>
           {% else %}
             <tr>
-              <td colspan="6" class="muted lich-empty-row">Chưa có dữ liệu chấm công trong tháng này.</td>
+              <td colspan="13" class="muted lich-empty-row">
+                Chưa có dữ liệu <strong>Đã duyệt</strong> cho nhân viên <code>{{ data.employee.employeeCode }}</code> trong kỳ đang chọn.
+                {% if is_staff %}
+                  <a href="/duyet-cong/so-bo?q={{ data.employee.employeeCode | urlencode }}">→ Mở Sơ duyệt để duyệt</a>
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    <p class="muted my-foot-note">Phát hiện sai sót giờ chấm công? Vui lòng chụp màn hình dòng ngày đó và liên hệ bộ phận HR để được điều chỉnh.</p>
+    <p class="muted my-foot-note">Chỉ hiển thị dữ liệu chấm công chính thức đã được HR phê duyệt. Phát hiện sai sót? Vui lòng chụp màn hình dòng ngày đó và liên hệ HR.</p>
   </section>
 {% endif %}
 {% endblock %}
