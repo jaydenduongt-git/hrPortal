@@ -1534,7 +1534,7 @@
       addAction("✎ Sửa / Đổi NV / Xóa", function () { chip.click(); }, isLocked);
       addAction("⧉ Copy sang ngày mai (+1)", function () { copyChipToNextDay(chip); }, isLocked || !hasNext);
       addAction("◎ Soi NV này cả tuần", function () {
-        var inp = document.getElementById("lich-spotlight");
+        var inp = document.getElementById("lich-emp-spotlight");
         if (inp) {
           inp.value = name + " (" + code + ")";
           inp.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1575,7 +1575,7 @@
       }
       if (typing || evt.metaKey || evt.ctrlKey || evt.altKey) return;
       if (evt.key === "/") {
-        var spot = document.getElementById("lich-spotlight");
+        var spot = document.getElementById("lich-emp-spotlight");
         if (spot) {
           evt.preventDefault();
           spot.focus();

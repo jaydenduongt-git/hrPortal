@@ -4908,12 +4908,25 @@ td.lich-cell.lich-drop-over {
   background: #ffffff;
   color: #0f172a;
 }
+body.page-lich .lich-chip.is-spot-dim,
+body.page-lich .lich-chip.is-cell-locked.is-spot-dim,
 .lich-chip.is-spot-dim {
-  opacity: 0.18;
+  opacity: 0.18 !important;
+  box-shadow: none !important;
 }
+body.page-lich .lich-chip.is-spot-match,
+body.page-lich .lich-chip.is-cell-locked.is-spot-match,
 .lich-chip.is-spot-match {
-  box-shadow: 0 0 0 2px #0284c7 !important;
+  background: var(--ui-active-bg) !important;
+  border-color: var(--ui-active-border) !important;
+  color: var(--ui-active-text) !important;
+  box-shadow: var(--ui-active-shadow) !important;
+  opacity: 1 !important;
   transform: scale(1.03);
+}
+body.page-lich .lich-chip.is-spot-match .lich-chip-name,
+body.page-lich .lich-chip.is-spot-match .lich-chip-suffix {
+  color: #ffffff !important;
 }
 .lich-total-row th,
 .lich-total-row td.lich-total-cell {
