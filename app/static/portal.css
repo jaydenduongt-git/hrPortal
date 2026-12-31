@@ -7990,6 +7990,13 @@ table.pr-table tbody tr.pr-row-saved > td:first-child {
   border-radius: 7px;
   font-size: 12.5px;
 }
+.pr-mp-4eyes {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+}
 .pr-mp-master-pill {
   display: inline-flex;
   align-items: center;

@@ -46,17 +46,21 @@
                 {% set eff_dt = p.effectiveLocalDate or p.rawLocalDate %}
                 {% set eff_hhmm = eff_dt.strftime('%H:%M') if eff_dt else '' %}
                 {% set raw_hhmm = p.rawLocalDate.strftime('%H:%M') if p.rawLocalDate else '—' %}
-                <tr class="{% if p.isSuppressed %}pr-mp-suppressed{% elif p.isDoubleTap %}pr-mp-dup{% endif %}">
+                {% set is_pending_suppress = (p.adjustmentStatus == 'PROPOSED' and p.pendingOrAppliedAction == 'SUPPRESS') %}
+                <tr class="{% if p.isSuppressed or is_pending_suppress %}pr-mp-suppressed{% elif p.isDoubleTap %}pr-mp-dup{% endif %}">
                   <td>
                     {% if p.punchId %}
                       <input type="checkbox"
                              name="keep_punch_id"
                              value="{{ p.punchId }}"
                              class="pr-mp-keep"
-                             {% if not p.isSuppressed %}checked{% endif %}
+                             {% if not p.isSuppressed and not is_pending_suppress %}checked{% endif %}
+                             {% if is_pending_suppress %}disabled{% endif %}
                              aria-label="Dùng lượt chấm {{ raw_hhmm }}">
-                      <input type="hidden" name="seen_punch_id" value="{{ p.punchId }}">
-                      <input type="hidden" name="orig_time_{{ p.punchId }}" value="{{ eff_hhmm }}">
+                      {% if not is_pending_suppress %}
+                        <input type="hidden" name="seen_punch_id" value="{{ p.punchId }}">
+                        <input type="hidden" name="orig_time_{{ p.punchId }}" value="{{ eff_hhmm }}">
+                      {% endif %}
                     {% else %}
                       <span class="muted">—</span>
                     {% endif %}
@@ -73,6 +77,7 @@
                              name="retime_{{ p.punchId }}"
                              value="{{ eff_hhmm }}"
                              class="pr-mp-time"
+                             {% if is_pending_suppress %}disabled{% endif %}
                              aria-label="Sửa giờ chấm {{ raw_hhmm }}">
                     {% else %}
                       {{ eff_hhmm }}
@@ -80,7 +85,18 @@
                   </td>
                   <td class="muted">
                     {{ p.deviceName or p.punchOrigin or 'MITA' }}
-                    {% if p.adjustmentStatus %}
+                    {% if is_pending_suppress %}
+                      <span class="lich-status-pill pr-pill-sm is-draft">Chờ duyệt ẩn</span>
+                      {% if user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
+                        <button type="submit"
+                                formaction="/api/punches/decide"
+                                name="decision"
+                                value="APPROVE"
+                                class="btn btn-primary pr-btn-xs">✓ Áp dụng</button>
+                      {% else %}
+                        <span class="pr-mp-4eyes">Chờ người thứ 2 duyệt (4-mắt)</span>
+                      {% endif %}
+                    {% elif p.adjustmentStatus %}
                       <span class="lich-status-pill pr-pill-sm is-pending">{{ p.adjustmentStatus }}</span>
                     {% endif %}
                   </td>
@@ -116,7 +132,8 @@
       <a href="/punches/{{ emp.employeeCode | urlencode }}/{{ att_date.isoformat() }}" class="muted pr-mp-full-link">Mở trang chi tiết ↗</a>
       <div class="pr-modal-actions">
         <button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Hủy</button>
-        <button type="submit" class="btn btn-primary lich-ctl-btn">Lưu nháp</button>
+        <button type="submit" name="submit_action" value="save_draft" class="btn lich-ctl-btn">Lưu nháp</button>
+        <button type="submit" name="submit_action" value="save_and_approve" class="btn btn-primary lich-ctl-btn">✓ Lưu &amp; Duyệt ca</button>
       </div>
     </div>
   </form>

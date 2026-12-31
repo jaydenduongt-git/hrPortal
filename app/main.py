@@ -3977,7 +3977,8 @@ def create_app() -> FastAPI:
             except (ValueError, DBAPIError) as exc:
                 errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
-        # 3. Save Sớm / Trễ / PS / Ghi chú as DRAFT (never auto-approve)
+        # 3. Save Sớm / Trễ / PS / Ghi chú as DRAFT; optionally approve shift immediately if requested
+        submit_action = (parsed.get("submit_action", ["save_draft"])[0] or "save_draft").strip()
         allow_early = (parsed.get("allow_early", [""])[0] or "") == "1"
         allow_late = (parsed.get("allow_late", [""])[0] or "") == "1"
         extra_shift = (parsed.get("extra_shift", [""])[0] or "") == "1"
@@ -3996,7 +3997,19 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}" + (f" + {adj_count} điều chỉnh giờ chấm." if adj_count else ".")
+            if submit_action == "save_and_approve":
+                app_res = bulk_approve_attendance_decisions(
+                    write_engine,
+                    decision_ids=[int(res["decisionId"])],
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                if app_res.get("approvedCount", 0) > 0:
+                    msg = f"✓ Đã lưu & duyệt ca cho {emp_code}" + (f" (+{adj_count} đề xuất giờ chấm chờ người thứ 2 duyệt)." if adj_count else ".")
+                else:
+                    msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code} (cần người duyệt thứ 2 cho ca phát sinh)."
+            else:
+                msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}" + (f" + {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)." if adj_count else ".")
             if errors:
                 msg += f" (Lưu ý: {errors[0]})"
         except DBAPIError as exc:
