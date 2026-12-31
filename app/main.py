@@ -82,6 +82,7 @@ from app.db import (
     DEFAULT_PRELIM_COL_KEYS,
     prelim_columns_by_group,
     parse_prelim_columns,
+    fetch_day_so_bo_summary,
     fetch_mita_punch_days,
     fetch_prelim_review,
     fetch_reviewed_ledger,
@@ -3367,7 +3368,22 @@ def create_app() -> FastAPI:
                 scope_start=adate,
                 scope_end=adate,
             )
-            msg = f"▶ Đã chạy tính Sơ bộ ngày {adate.strftime('%d/%m/%Y')} ({bc}) — yêu cầu #{req['requestId']}."
+            stat = fetch_day_so_bo_summary(
+                get_engine(),
+                attendance_date=adate,
+                branch_code="" if bc == "ALL" else bc,
+            )
+            if stat["mitaRows"] == 0:
+                msg = (
+                    f"⚠ Cảnh báo: Ngày {adate.strftime('%d/%m/%Y')} ({bc}) chưa có dữ liệu chấm công MITA! "
+                    f"(Đã gửi yêu cầu đồng bộ #{req['requestId']} · Sơ duyệt hiện có: {stat['totalRows']} dòng)."
+                )
+            else:
+                msg = (
+                    f"▶ Sơ bộ ngày {adate.strftime('%d/%m/%Y')} ({bc}) — yêu cầu #{req['requestId']} · "
+                    f"Có MITA: {stat['mitaRows']} dòng · Tổng Sơ duyệt: {stat['totalRows']} dòng "
+                    f"(Đạt: {stat['goodRows']} · Cần xử lý: {stat['attentionRows']})."
+                )
         except (DBAPIError, ValueError) as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể chạy tính Sơ bộ: {orig_msg}"

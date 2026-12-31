@@ -331,7 +331,7 @@
 </section>
 
 {% if msg and 'Đã mở khóa' not in msg %}
-  <div class="banner banner-info lich-banner">
+  <div class="banner {% if msg.startswith('⚠') or msg.startswith('Không thể') %}banner-warn{% else %}banner-info{% endif %} lich-banner">
     {{ msg }}
     {% if 'Sơ duyệt' in msg %}
       <a href="/duyet-cong/so-bo?tab=all" class="btn btn-primary lich-ctl-btn">→ Mở Sơ duyệt</a>

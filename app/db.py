@@ -4974,6 +4974,51 @@ PRELIM_DROPDOWN_FILTER_COLS: frozenset[str] = frozenset(
 )
 
 
+def fetch_day_so_bo_summary(
+    engine: Engine,
+    *,
+    attendance_date: datetime.date,
+    branch_code: str = "",
+) -> dict[str, int]:
+    """Return live MITA punch & sơ duyệt row counts for a single day (and optional branch)."""
+    bc = branch_code.strip().upper()
+    if bc in ("CN1", "CN2", "CN3", "CN4"):
+        sql = text(
+            """
+            SELECT
+                COUNT(*)::INTEGER AS total_rows,
+                SUM(CASE WHEN "punch1" IS NOT NULL THEN 1 ELSE 0 END)::INTEGER AS mita_rows,
+                SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention_rows,
+                SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good_rows
+            FROM hr."vwPrelimReview"
+            WHERE "attendanceDate" = :adate
+              AND ("branchCode" = :bc OR "workBranchCode" = :bc)
+            """
+        )
+        params: dict[str, Any] = {"adate": attendance_date, "bc": bc}
+    else:
+        sql = text(
+            """
+            SELECT
+                COUNT(*)::INTEGER AS total_rows,
+                SUM(CASE WHEN "punch1" IS NOT NULL THEN 1 ELSE 0 END)::INTEGER AS mita_rows,
+                SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention_rows,
+                SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good_rows
+            FROM hr."vwPrelimReview"
+            WHERE "attendanceDate" = :adate
+            """
+        )
+        params = {"adate": attendance_date}
+    with engine.connect() as conn:
+        row = conn.execute(sql, params).mappings().one()
+    return {
+        "totalRows": int(row.get("total_rows") or 0),
+        "mitaRows": int(row.get("mita_rows") or 0),
+        "attentionRows": int(row.get("attention_rows") or 0),
+        "goodRows": int(row.get("good_rows") or 0),
+    }
+
+
 def fetch_mita_punch_days(
     engine: Engine,
     *,
