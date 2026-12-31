@@ -8044,6 +8044,30 @@ table.pr-table tbody tr.pr-row-saved > td:first-child {
   border-radius: 7px;
   font-size: 12.5px;
 }
+.pr-mp-shift-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+}
+.pr-mp-shift-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #334155;
+}
+.pr-mp-shift-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #0f172a;
+}
+.pr-mp-meta-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .pr-mp-4eyes {
   display: inline-block;
   margin-left: 4px;

@@ -5,18 +5,23 @@
       <p class="muted pr-modal-sub">
         <code>{{ emp.employeeCode }}</code> · <strong>{{ emp.branchCode or '—' }}</strong>
         · Ngày <strong>{{ att_date.strftime('%d/%m/%Y') }}</strong>
-        {% if day_shifts %}
-          · <strong>{{ day_shifts | length }} ca:</strong>
-          {% for ds in day_shifts %}
-            <code>{{ ds.shiftCode }}</code>{% if ds.startLocal and ds.endLocal %} ({{ ds.startLocal | string | truncate(5, True, '') }}–{{ ds.endLocal | string | truncate(5, True, '') }} · {{ ds.expectedPunches }} lượt){% endif %}{% if not loop.last %} + {% endif %}
-          {% endfor %}
-        {% else %}
-          · Ca <code>{{ shift_code }}</code>
-        {% endif %}
         {% if expected_punches is not none %}
           · <span class="pr-mp-master-pill">Chuẩn ngày: <strong>{{ expected_punches }} lượt</strong></span>
         {% endif %}
       </p>
+      {% if day_shifts %}
+        <div class="pr-mp-shift-list" aria-label="Các ca trong ngày">
+          {% for ds in day_shifts %}
+            <div class="pr-mp-shift-line">
+              <code class="pr-code-sm">{{ ds.shiftCode }}</code>
+              {% if ds.startLocal and ds.endLocal %}
+                <span class="pr-mp-shift-time">{{ ds.startLocal | string | truncate(5, True, '') }}–{{ ds.endLocal | string | truncate(5, True, '') }}</span>
+              {% endif %}
+              <span class="muted">· {{ ds.expectedPunches }} lượt</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
     </div>
     <div class="pr-modal-head-btns">
       <button type="button" class="btn pr-icon-sq pr-modal-pin" data-pr-modal-pin aria-pressed="false" title="Ghim cửa sổ" aria-label="Ghim cửa sổ">📍</button>
@@ -90,8 +95,8 @@
                       {{ eff_hhmm }}
                     {% endif %}
                   </td>
-                  <td class="muted">
-                    {{ p.deviceName or p.punchOrigin or 'MITA' }}
+                  <td class="muted pr-mp-meta-cell">
+                    <span>{{ p.deviceName or p.punchOrigin or 'MITA' }}</span>
                     {% if is_pending_suppress %}
                       <span class="lich-status-pill pr-pill-sm is-draft">Chờ duyệt ẩn</span>
                       {% if p.adjustmentKey %}
