@@ -713,6 +713,39 @@
   function initCalendarPicker() {
     var CAL_YR_KEY = "pmk_lich_cal_yr";
     var CAL_REOPEN_KEY = "pmk_lich_cal_reopen";
+    var CAL_PREFS_KEY = "pmk_lich_prefs_v1";
+
+    // Remember user's last selected group / branch / week / year across visits
+    try {
+      var curParams = new URLSearchParams(window.location.search);
+      var hasExplicit = curParams.has("group") || curParams.has("branch") || curParams.has("week");
+      if (hasExplicit) {
+        var prefs = {
+          group: curParams.get("group") || "",
+          branch: curParams.get("branch") || "",
+          week: curParams.get("week") || "",
+        };
+        localStorage.setItem(CAL_PREFS_KEY, JSON.stringify(prefs));
+      } else if (window.location.pathname === "/lich") {
+        var savedRaw = localStorage.getItem(CAL_PREFS_KEY);
+        if (savedRaw) {
+          var saved = JSON.parse(savedRaw);
+          if (saved && (saved.group || saved.branch || saved.week)) {
+            var q = new URLSearchParams();
+            if (saved.group) q.set("group", saved.group);
+            if (saved.branch && saved.group !== "BAN_HANG") q.set("branch", saved.branch);
+            if (saved.week) q.set("week", saved.week);
+            var targetUrl = "/lich?" + q.toString();
+            if (targetUrl !== window.location.pathname + window.location.search) {
+              window.location.replace(targetUrl);
+              return;
+            }
+          }
+        }
+      }
+    } catch (_e) {
+      /* ignore */
+    }
 
     function selectCalYear(pop, yr) {
       if (!pop || !yr) return;
@@ -838,6 +871,16 @@
           if (sAfter) sAfter.removeAttribute("aria-busy");
           if (doc.title) document.title = doc.title;
           window.history.pushState({}, "", url);
+          try {
+            var up = new URL(url, window.location.origin).searchParams;
+            localStorage.setItem(CAL_PREFS_KEY, JSON.stringify({
+              group: up.get("group") || "",
+              branch: up.get("branch") || "",
+              week: up.get("week") || "",
+            }));
+          } catch (_e) {
+            /* ignore */
+          }
           if (window.htmx && typeof window.htmx.process === "function") {
             window.htmx.process(document.querySelector("main") || document.body);
           }

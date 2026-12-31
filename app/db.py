@@ -2373,8 +2373,8 @@ def _resolve_default_week(
     """Resolve active calendar week: explicit valid week -> current VN ISO week -> latest <= current."""
     ref = today or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
     current_monday = ref - datetime.timedelta(days=ref.weekday())
-    if week_start is not None and week_start in weeks:
-        return week_start
+    if week_start is not None:
+        return week_start - datetime.timedelta(days=week_start.weekday())
     if current_monday in weeks:
         return current_monday
     past_or_current = [w for w in weeks if w <= current_monday]
@@ -2982,6 +2982,20 @@ def fetch_schedule_matrix(
     for s in shift_order:
         if s["shiftCode"].upper() in valid_added_upper:
             s["isAddedRow"] = True
+
+    # When viewing an empty future/uncreated week, populate default branch shift rows so the blank grid + '+' renders cleanly.
+    if not shift_order and shift_options:
+        for opt in shift_options:
+            if opt["shiftCode"] not in shift_seen:
+                shift_seen.add(opt["shiftCode"])
+                shift_order.append(
+                    {
+                        "shiftCode": opt["shiftCode"],
+                        "startLocal": opt["startLocal"],
+                        "endLocal": opt["endLocal"],
+                        "isAddedRow": False,
+                    }
+                )
 
     shift_order.sort(key=_shift_sort_key)
     shown_keys = {"".join(fold_vi(s["shiftCode"]).split()) for s in shift_order}
