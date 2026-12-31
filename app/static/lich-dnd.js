@@ -110,6 +110,14 @@
 
   function restoreLastChipHighlight() {
     try {
+      if (isScheduleApprovedOrLocked()) {
+        sessionStorage.removeItem("pmk_lich_last_chip");
+        var stale = document.querySelectorAll(".lich-chip-last-move, .lich-chip-last-undo");
+        for (var j = 0; j < stale.length; j++) {
+          stale[j].classList.remove("lich-chip-last-move", "lich-chip-last-undo");
+        }
+        return;
+      }
       var raw = sessionStorage.getItem("pmk_lich_last_chip");
       if (!raw) return;
       var info = JSON.parse(raw);
