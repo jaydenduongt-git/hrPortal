@@ -96,6 +96,7 @@ from app.db import (
     fetch_existing_schedule_slots,
     fetch_existing_schedule_emp_keys,
     fetch_schedule_version_id_for_date,
+    ensure_schedule_version,
     record_excel_import_batch,
     upsert_unresolved_schedule_employee,
     clear_schedule_version_for_scratch,
@@ -2524,7 +2525,7 @@ def create_app() -> FastAPI:
     @application.get("/partials/lich/cell/add", response_class=HTMLResponse)
     def partial_schedule_cell_add(
         request: Request,
-        version_id: int = Query(...),
+        version_id: str = Query(default="0"),
         shift_code: str = Query(...),
         attendance_date: str = Query(...),
         branch_code: str = Query(default=""),
@@ -2537,6 +2538,22 @@ def create_app() -> FastAPI:
             as_of = datetime.date.fromisoformat(attendance_date.strip())
         except ValueError:
             as_of = None
+        raw_vid = (version_id or "").strip()
+        resolved_vid = int(raw_vid) if raw_vid.isdigit() else 0
+        if resolved_vid <= 0:
+            if not settings.allow_local_dev_writes or as_of is None or not branch_code.strip():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Không thể khởi tạo phiên bản lịch cho tuần trống này.",
+                )
+            resolved_vid = ensure_schedule_version(
+                get_write_engine(),
+                branch_code=branch_code.strip().upper(),
+                attendance_date=as_of,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+        version_id = resolved_vid
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/schedule_cell_add.html",

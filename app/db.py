@@ -4576,6 +4576,39 @@ def fetch_existing_schedule_emp_keys(
         }
 
 
+def ensure_schedule_version(
+    write_engine: Engine,
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+    actor_email: str,
+    actor_role: str,
+) -> int:
+    """Return existing or create new 7-day DRAFT coreSchedVersion via hr.\"fnEnsureScheduleVersion\"."""
+    sql = text(
+        """
+        SELECT hr."fnEnsureScheduleVersion"(
+            CAST(:bc AS VARCHAR),
+            CAST(:adate AS DATE),
+            CAST(:email AS VARCHAR),
+            CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        return int(
+            conn.execute(
+                sql,
+                {
+                    "bc": branch_code.strip().upper(),
+                    "adate": attendance_date,
+                    "email": actor_email.strip(),
+                    "role": actor_role.strip().upper(),
+                },
+            ).scalar_one()
+        )
+
+
 def fetch_schedule_version_id_for_date(
     engine: Engine,
     *,
