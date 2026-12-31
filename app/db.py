@@ -4127,10 +4127,19 @@ def fetch_employee_week_snapshot(
     )
     sql_punch = text(
         """
-        SELECT "attendanceDate", "shiftCode", "punch1", "punch2", "punchStatusFlag"
+        SELECT "attendanceDate", "shiftCode", "punch1", "punch2", "totalWorkingMin", "lateInMin", "punchStatusFlag"
         FROM hr."vwPrelimReview"
         WHERE UPPER("employeeCode") = :code
           AND "attendanceDate" BETWEEN CAST(:d_from AS DATE) AND CAST(:d_to AS DATE)
+        ORDER BY "attendanceDate" ASC, "shiftCode" ASC
+        """
+    )
+    sql_month_punch = text(
+        """
+        SELECT "attendanceDate", "shiftCode", "punch1", "punch2", "totalWorkingMin", "lateInMin", "punchStatusFlag"
+        FROM hr."vwPrelimReview"
+        WHERE UPPER("employeeCode") = :code
+          AND "attendanceDate" BETWEEN CAST(:m_from AS DATE) AND CAST(:m_to AS DATE)
         ORDER BY "attendanceDate" ASC, "shiftCode" ASC
         """
     )
@@ -4173,6 +4182,7 @@ def fetch_employee_week_snapshot(
         next_m = (m_start.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
         m_end = next_m - datetime.timedelta(days=1)
         month_rows = [dict(r) for r in conn.execute(sql_month, {"code": code, "m_from": m_start, "m_to": m_end}).mappings().all()]
+        month_punch_rows = [dict(r) for r in conn.execute(sql_month_punch, {"code": code, "m_from": m_start, "m_to": m_end}).mappings().all()]
     if not sched_rows and not punch_rows:
         return None
 
@@ -4229,6 +4239,59 @@ def fetch_employee_week_snapshot(
     for p in punch_rows:
         punch_by_day.setdefault(p["attendanceDate"], []).append(p)
 
+    def _punch_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        tot_min = 0
+        days_seen: set[datetime.date] = set()
+        t5 = t15 = t30 = t45 = 0
+        for pr in rows:
+            days_seen.add(pr["attendanceDate"])
+            wmin = int(pr.get("totalWorkingMin") or 0)
+            if wmin <= 0:
+                pm1 = _to_min(pr.get("punch1"))
+                pm2 = _to_min(pr.get("punch2"))
+                if pm1 is not None and pm2 is not None:
+                    span = pm2 - pm1
+                    if span < 0:
+                        span += 1440
+                    wmin = span
+            if wmin > 0:
+                tot_min += wmin
+            late = int(pr.get("lateInMin") or 0)
+            if late >= 45:
+                t45 += 1
+            elif late > 30:
+                t30 += 1
+            elif late > 15:
+                t15 += 1
+            elif late >= 5:
+                t5 += 1
+        return {
+            "count": len(rows),
+            "days": len(days_seen),
+            "hours": round(tot_min / 60.0, 1),
+            "late": {
+                "t5": t5,
+                "t15": t15,
+                "t30": t30,
+                "t45": t45,
+                "total": t5 + t15 + t30 + t45,
+            },
+        }
+
+    def _late_tag(late_val: int) -> str:
+        if late_val >= 45:
+            return f"Trễ {late_val}p (≥45p)"
+        if late_val > 30:
+            return f"Trễ {late_val}p (>30p)"
+        if late_val > 15:
+            return f"Trễ {late_val}p (>15p)"
+        if late_val >= 5:
+            return f"Trễ {late_val}p (5–15p)"
+        return ""
+
+    week_actual = _punch_metrics(punch_rows)
+    month_actual = _punch_metrics(month_punch_rows)
+
     lock_map: dict[tuple[str, datetime.date], bool] = {
         (str(lr.get("branchCode") or "").upper(), lr["attendanceDate"]): bool(lr.get("isLocked"))
         for lr in lock_rows
@@ -4263,6 +4326,10 @@ def fetch_employee_week_snapshot(
             p1 = str(p0.get("punch1") or "")[:5]
             p2 = str(p0.get("punch2") or "")[:5]
             punch_summary = f"{p1}–{p2} ({p_flag})" if (p1 or p2) else p_flag
+            max_late = max(int(px.get("lateInMin") or 0) for px in punches)
+            punch_late_tag = _late_tag(max_late)
+            if punch_late_tag:
+                punch_summary = f"{punch_summary} · {punch_late_tag}"
         day_min = 0
         for x in items:
             ds_m = _to_min(x.get("shiftStartLocal"))
@@ -4280,6 +4347,7 @@ def fetch_employee_week_snapshot(
             "shortTxt": short_txt,
             "dayHours": round(day_min / 60.0, 1) if day_is_locked else None,
             "isLocked": day_is_locked,
+            "hasActual": len(punches) > 0,
             "isOff": len(items) == 0,
             "isFocus": d == fd,
             "isMulti": len(items) > 1,
@@ -4324,6 +4392,8 @@ def fetch_employee_week_snapshot(
 
     focus_branches = sorted({str(x.get("branchCode") or "") for x in focus_items if x.get("branchCode")})
     focus_is_locked = bool(focus_branches) and all(lock_map.get((bc.upper(), fd), False) for bc in focus_branches)
+    focus_day_entry = next((x for x in days_out if x.get("isFocus")), None)
+    focus_actual_txt = str(focus_day_entry.get("punchSummary") or "") if focus_day_entry else ""
     first = sched_rows[0] if sched_rows else punch_rows[0]
     total_hours = round(total_min / 60.0, 1)
     return {
@@ -4333,6 +4403,7 @@ def fetch_employee_week_snapshot(
         "focusDateLabel": f"{day_labels[fd.weekday()]} {fd.strftime('%d/%m/%Y')}",
         "focusIsLocked": focus_is_locked,
         "focusHours": round(focus_min / 60.0, 1) if focus_is_locked else None,
+        "focusActual": focus_actual_txt,
         "focusShifts": focus_shifts,
         "weekStartStr": week_start.strftime("%d/%m"),
         "weekEndStr": week_end.strftime("%d/%m/%Y"),
@@ -4344,6 +4415,7 @@ def fetch_employee_week_snapshot(
         "branches": sorted(branches),
         "isMultiBranch": len(branches) > 1,
         "groups": sorted(groups),
+        "weekActual": week_actual,
         "month": {
             "label": f"Tháng {m_start.month:02d}/{m_start.year}",
             "status": m_status,
@@ -4351,6 +4423,7 @@ def fetch_employee_week_snapshot(
             "workDays": len(month_days),
             "totalHours": round(month_min / 60.0, 1),
             "branches": sorted(month_branches),
+            "actual": month_actual,
         },
         "days": days_out,
         "warnings": warnings[:4],

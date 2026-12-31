@@ -12,16 +12,41 @@
     </div>
   </div>
 
+  {% macro late_tiers(late) -%}
+    {%- if late.total > 0 -%}
+      <div class="lwc-late-row">
+        {% if late.t5 %}<span class="lwc-late-pill is-l5">Trễ 5–15p: <strong>{{ late.t5 }}</strong></span>{% endif %}
+        {% if late.t15 %}<span class="lwc-late-pill is-l15">Trễ &gt;15p: <strong>{{ late.t15 }}</strong></span>{% endif %}
+        {% if late.t30 %}<span class="lwc-late-pill is-l30">Trễ &gt;30p: <strong>{{ late.t30 }}</strong></span>{% endif %}
+        {% if late.t45 %}<span class="lwc-late-pill is-l45">Trễ ≥45p: <strong>{{ late.t45 }}</strong></span>{% endif %}
+      </div>
+    {%- else -%}
+      <span class="lwc-kpi is-actual">✓ Đúng giờ</span>
+    {%- endif -%}
+  {%- endmacro %}
+
   <div class="lwc-sec-head">Tuần {{ s.weekStartStr }}–{{ s.weekEndStr }}</div>
-  <div class="lwc-kpis">
-    <span class="lwc-kpi"><strong>{{ s.totalShifts }}</strong> ca</span>
-    <span class="lwc-kpi{% if s.isOverHours %} is-warn{% endif %}"><strong>{{ s.totalHours }}h</strong></span>
-    <span class="lwc-kpi{% if not s.offDays %} is-err{% endif %}">
-      {% if s.offDays %}Nghỉ: <strong>{{ s.offDays | join(',') }}</strong>{% else %}<strong>0 ngày nghỉ</strong>{% endif %}
+  <div class="lwc-compare-row">
+    <span class="lwc-mode-tag is-sched">📅 Lịch</span>
+    <span class="lwc-kpi is-sched"><strong>{{ s.totalShifts }}</strong> ca</span>
+    <span class="lwc-kpi{% if s.isOverHours %} is-warn{% else %} is-sched{% endif %}"><strong>{{ s.totalHours }}h</strong></span>
+    <span class="lwc-kpi{% if not s.offDays %} is-err{% else %} is-sched{% endif %}">
+      {% if s.offDays %}Nghỉ: <strong>{{ s.offDays | join(',') }}</strong>{% else %}<strong>0 nghỉ</strong>{% endif %}
     </span>
-    <span class="lwc-kpi{% if s.isMultiBranch %} is-warn{% endif %}">
+    <span class="lwc-kpi{% if s.isMultiBranch %} is-warn{% else %} is-sched{% endif %}">
       <strong>{{ s.branches | join('+') if s.branches else '—' }}</strong>
     </span>
+  </div>
+  <div class="lwc-compare-row">
+    <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
+    {% if s.weekActual and s.weekActual.count > 0 %}
+      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.count }}</strong> ca</span>
+      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.days }}</strong> ngày</span>
+      <span class="lwc-kpi is-actual"><strong>{{ s.weekActual.hours }}h</strong></span>
+      {{ late_tiers(s.weekActual.late) }}
+    {% else %}
+      <span class="lwc-muted-inline">Chưa có dữ liệu MITA</span>
+    {% endif %}
   </div>
 
   <div class="lwc-week-grid">
@@ -30,9 +55,10 @@
            data-lwc-day-lbl="{{ d.label }} {{ d.dateStr }}"
            data-lwc-day-locked="{{ '1' if d.isLocked else '0' }}"
            data-lwc-day-hours="{% if d.isLocked and d.dayHours is not none %}{{ '%.1f' | format(d.dayHours) }}{% endif %}"
+           data-lwc-day-actual="{{ d.punchSummary or '' }}"
            data-lwc-day-detail="{% if d.detail %}{{ d.detail }}{% else %}Nghỉ (OFF){% endif %}"
            data-lwc-day-focus="{{ '1' if d.isFocus else '0' }}">
-        <span class="lwc-day-lbl">{{ d.label }}</span>
+        <span class="lwc-day-lbl">{{ d.label }}{% if d.hasActual %}<i class="lwc-dot-ok" title="Có chấm công thực tế"></i>{% endif %}</span>
         <span class="lwc-day-val">{{ d.shortTxt }}</span>
         {% if d.hasEarly or d.hasLate or d.hasPs or d.hasNote %}
           <span class="lwc-day-dots">
@@ -51,26 +77,45 @@
       <span data-lwc-detail-head>{{ s.focusDateLabel }}</span>
       <span class="lwc-day-hrs{% if s.focusIsLocked and s.focusHours is not none and s.focusHours > 8.0 %} is-warn{% endif %}" data-lwc-detail-hrs{% if not s.focusIsLocked or s.focusHours is none %} hidden{% endif %}>{% if s.focusIsLocked and s.focusHours is not none %}{{ '%.1f' | format(s.focusHours) }}h{% endif %}</span>
     </div>
-    <div class="lwc-focus-lines" data-lwc-detail-lines>
-      {% if s.focusShifts %}
-        {% for fs in s.focusShifts %}
-          <div class="lwc-focus-line">• {{ fs }}</div>
-        {% endfor %}
-      {% else %}
-        <div class="lwc-focus-line lwc-off-line">Nghỉ (OFF)</div>
-      {% endif %}
+    <div class="lwc-focus-sub">
+      <span class="lwc-mode-tag is-sched">📅 Lịch</span>
+      <div class="lwc-focus-lines" data-lwc-detail-lines>
+        {% if s.focusShifts %}
+          {% for fs in s.focusShifts %}
+            <div class="lwc-focus-line">• {{ fs }}</div>
+          {% endfor %}
+        {% else %}
+          <div class="lwc-focus-line lwc-off-line">Nghỉ (OFF)</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="lwc-focus-sub lwc-focus-actual-row" data-lwc-detail-actual-wrap{% if not s.focusActual %} hidden{% endif %}>
+      <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
+      <div class="lwc-focus-line" data-lwc-detail-actual>{{ s.focusActual }}</div>
     </div>
   </div>
 
   {% if s.month %}
     <div class="lwc-month-box">
       <div class="lwc-sec-head">{{ s.month.label }} <span class="lwc-open-tag">chưa khóa</span></div>
-      <div class="lwc-kpis">
-        <span class="lwc-kpi"><strong>{{ s.month.totalShifts }}</strong> ca</span>
-        <span class="lwc-kpi"><strong>{{ s.month.workDays }}</strong> ngày</span>
-        <span class="lwc-kpi"><strong>{{ s.month.totalHours }}h</strong></span>
+      <div class="lwc-compare-row">
+        <span class="lwc-mode-tag is-sched">📅 Lịch</span>
+        <span class="lwc-kpi is-sched"><strong>{{ s.month.totalShifts }}</strong> ca</span>
+        <span class="lwc-kpi is-sched"><strong>{{ s.month.workDays }}</strong> ngày</span>
+        <span class="lwc-kpi is-sched"><strong>{{ s.month.totalHours }}h</strong></span>
         {% if s.month.branches %}
-          <span class="lwc-kpi"><strong>{{ s.month.branches | join('+') }}</strong></span>
+          <span class="lwc-kpi is-sched"><strong>{{ s.month.branches | join('+') }}</strong></span>
+        {% endif %}
+      </div>
+      <div class="lwc-compare-row">
+        <span class="lwc-mode-tag is-actual">✅ Thực tế</span>
+        {% if s.month.actual and s.month.actual.count > 0 %}
+          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.count }}</strong> ca</span>
+          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.days }}</strong> ngày</span>
+          <span class="lwc-kpi is-actual"><strong>{{ s.month.actual.hours }}h</strong></span>
+          {{ late_tiers(s.month.actual.late) }}
+        {% else %}
+          <span class="lwc-muted-inline">Chưa có dữ liệu MITA</span>
         {% endif %}
       </div>
     </div>

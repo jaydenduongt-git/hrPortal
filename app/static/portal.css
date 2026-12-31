@@ -6409,3 +6409,101 @@ td.lich-cell.lich-drop-over {
   border-radius: 999px;
   padding: 1px 6px;
 }
+
+/* Actual vs Scheduled + 4-tier late-arrival pills in /lich hover card */
+.lwc-compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.lwc-mode-tag {
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 2px 6px;
+  min-width: 64px;
+  text-align: center;
+  white-space: nowrap;
+}
+.lwc-mode-tag.is-sched {
+  color: #334155;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
+}
+.lwc-mode-tag.is-actual {
+  color: #065f46;
+  background: #d1fae5;
+  border: 1px solid #6ee7b7;
+}
+.lwc-kpi.is-sched {
+  color: #334155;
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+.lwc-kpi.is-actual {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+.lwc-muted-inline {
+  font-size: 11px;
+  color: #64748b;
+  font-style: italic;
+}
+.lwc-late-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.lwc-late-pill {
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+}
+.lwc-late-pill.is-l5 {
+  color: #854d0e;
+  background: #fef9c3;
+  border-color: #facc15;
+}
+.lwc-late-pill.is-l15 {
+  color: #9a3412;
+  background: #ffedd5;
+  border-color: #fb923c;
+}
+.lwc-late-pill.is-l30 {
+  color: #9a3412;
+  background: #fed7aa;
+  border-color: #f97316;
+}
+.lwc-late-pill.is-l45 {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #f87171;
+}
+.lwc-dot-ok {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+  margin-left: 3px;
+  vertical-align: middle;
+}
+.lwc-focus-sub {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 3px;
+}
+.lwc-focus-actual-row {
+  border-top: 1px dashed #a7f3d0;
+  padding-top: 4px;
+  margin-top: 4px;
+}
+.lwc-focus-actual-row[hidden] {
+  display: none;
+}

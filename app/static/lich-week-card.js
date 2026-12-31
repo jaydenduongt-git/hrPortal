@@ -57,6 +57,18 @@
         row.textContent = trimmed;
         linesEl.appendChild(row);
       });
+      var actWrap = cardEl.querySelector("[data-lwc-detail-actual-wrap]");
+      var actEl = cardEl.querySelector("[data-lwc-detail-actual]");
+      if (actWrap && actEl) {
+        var actTxt = (tile.getAttribute("data-lwc-day-actual") || "").trim();
+        if (actTxt) {
+          actEl.textContent = actTxt;
+          actWrap.hidden = false;
+        } else {
+          actEl.textContent = "";
+          actWrap.hidden = true;
+        }
+      }
     });
     document.body.appendChild(cardEl);
     return cardEl;
