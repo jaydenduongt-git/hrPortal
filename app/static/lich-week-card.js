@@ -26,9 +26,7 @@
     });
     cardEl.addEventListener("pointerdown", function (evt) {
       if (evt.button !== 0) return;
-      var head = evt.target && evt.target.closest ? evt.target.closest(".lwc-head") : null;
-      if (!head) return;
-      if (evt.target.closest("[data-lwc-pin], [data-lwc-close]")) return;
+      if (evt.target && evt.target.closest && evt.target.closest("[data-lwc-pin], [data-lwc-close], button, a, input, select")) return;
       var rect = cardEl.getBoundingClientRect();
       dragState = {
         pointerId: evt.pointerId,
@@ -40,11 +38,10 @@
       hasCustomPos = true;
       cardEl.classList.add("is-dragging");
       if (hideTimer) window.clearTimeout(hideTimer);
-      try { cardEl.setPointerCapture(evt.pointerId); } catch (_) { /* ignore */ }
       evt.preventDefault();
     });
-    cardEl.addEventListener("pointermove", function (evt) {
-      if (!dragState || evt.pointerId !== dragState.pointerId) return;
+    window.addEventListener("pointermove", function (evt) {
+      if (!dragState || !cardEl) return;
       var cw = cardEl.offsetWidth || 380;
       var ch = cardEl.offsetHeight || 260;
       var margin = 8;
@@ -57,14 +54,13 @@
       cardEl.style.left = Math.round(nx) + "px";
       cardEl.style.top = Math.round(ny) + "px";
     });
-    function endCardDrag(evt) {
-      if (!dragState || (evt && evt.pointerId !== dragState.pointerId)) return;
-      try { cardEl.releasePointerCapture(dragState.pointerId); } catch (_) { /* ignore */ }
+    function endCardDrag() {
+      if (!dragState) return;
       dragState = null;
-      cardEl.classList.remove("is-dragging");
+      if (cardEl) cardEl.classList.remove("is-dragging");
     }
-    cardEl.addEventListener("pointerup", endCardDrag);
-    cardEl.addEventListener("pointercancel", endCardDrag);
+    window.addEventListener("pointerup", endCardDrag);
+    window.addEventListener("pointercancel", endCardDrag);
     cardEl.addEventListener("click", function (evt) {
       var pinBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lwc-pin]") : null;
       if (pinBtn) {
