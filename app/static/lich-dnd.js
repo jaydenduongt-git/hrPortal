@@ -58,18 +58,9 @@
     return txt.indexOf("ĐÃ DUYỆT") >= 0 || txt.indexOf("ĐÃ KHÓA") >= 0 || pill.classList.contains("is-pub");
   }
 
-  function syncUndoButton(count) {
-    var btn = ensureUndoButton();
-    if (!btn) return;
-    if (count <= 0 || isScheduleApprovedOrLocked()) {
-      btn.hidden = true;
-      btn.disabled = true;
-      return;
-    }
-    btn.hidden = false;
-    btn.disabled = false;
-    btn.textContent = "↺ Hoàn tác (" + count + "/" + MAX_UNDO + ")";
-    btn.title = "Hoàn tác thao tác kéo thả gần nhất (Cmd+Z / Ctrl+Z)";
+  function syncUndoButton() {
+    var btn = document.getElementById("lich-undo-stack-btn");
+    if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
   }
 
   function showToast(msg, kind, showUndoBtn) {
