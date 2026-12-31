@@ -683,6 +683,21 @@ def create_app() -> FastAPI:
     @application.get("/risk", response_class=HTMLResponse)
     def risk_queue(
         request: Request,
+        q: str = Query(default="", max_length=50),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+    ) -> Response:
+        # /risk is retired — merged into /duyet-cong/so-bo?tab=attention
+        qs_params: dict[str, str] = {"tab": "attention"}
+        if q.strip():
+            qs_params["q"] = q.strip()
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode(qs_params)}",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    @application.get("/_legacy_risk_disabled", response_class=HTMLResponse)
+    def _legacy_risk_disabled(
+        request: Request,
         tier: str = Query(default="ATTENTION", max_length=20),
         branch: list[str] = Query(default=[]),
         flag: list[str] = Query(default=[]),
@@ -3809,6 +3824,65 @@ def create_app() -> FastAPI:
                 secure=bool(request.url.scheme == "https"),
             )
         return resp
+
+    @application.get("/duyet-cong/so-bo/export.csv")
+    def prelim_review_export_csv(
+        request: Request,
+        tab: str = Query(default="attention"),
+        group: str = Query(default="ALL"),
+        exc: str = Query(default=""),
+        date_from: str = Query(default=""),
+        date_to: str = Query(default=""),
+        q: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> StreamingResponse:
+        branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
+        d0: datetime.date | None = None
+        d1: datetime.date | None = None
+        try:
+            if date_from.strip():
+                d0 = datetime.date.fromisoformat(date_from.strip())
+            if date_to.strip():
+                d1 = datetime.date.fromisoformat(date_to.strip())
+        except ValueError:
+            d0 = None
+            d1 = None
+        review = fetch_prelim_review(
+            engine,
+            tab=tab,
+            group=group,
+            exc=exc,
+            branch_code=branches,
+            date_from=d0,
+            date_to=d1,
+            query=q,
+            limit=2000,
+        )
+        headers = [
+            "attendanceDate", "employeeCode", "employeeNickName", "displayName",
+            "branchCode", "scheduleGroup", "shiftCode", "punch1", "punch2", "punch3", "punch4",
+            "totalWorkingMin", "dayMin", "nightMin", "otMin", "totalManDay",
+            "punchStatusFlag", "decisionStatus", "note",
+        ]
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(headers)
+        for r in review["rows"]:
+            row_vals = []
+            for h in headers:
+                v = r.get(h)
+                s = "" if v is None else str(v)
+                if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+                    s = "'" + s
+                row_vals.append(s)
+            writer.writerow(row_vals)
+        content = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        return StreamingResponse(
+            io.BytesIO(content),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="so-bo-cham-cong.csv"'},
+        )
 
     @application.get("/duyet-cong/da-duyet", response_class=HTMLResponse)
     def reviewed_ledger_page(

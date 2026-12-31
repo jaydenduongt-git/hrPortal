@@ -97,10 +97,9 @@
         </details>
 
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud') else '' }}">2. Điều khiển &amp; Cảnh báo <span class="nav-arrow">▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('cockpit', 'fraud') else '' }}">2. Điều khiển &amp; Kiểm tra <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}"{% if active_nav == 'cockpit' %} aria-current="page"{% endif %}>Tổng quan</a>
-            <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}"{% if active_nav == 'risk' %} aria-current="page"{% endif %}>Cảnh báo cần xử lý</a>
             {% if user.role_code in ('FOUNDER', 'HR') %}
               <a href="/fraud" class="{{ 'active' if active_nav == 'fraud' else '' }}"{% if active_nav == 'fraud' %} aria-current="page"{% endif %}>Cần kiểm tra (30 ngày)</a>
             {% endif %}

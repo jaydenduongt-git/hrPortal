@@ -173,11 +173,11 @@ routes = [
     "/",
     "/lich?group=KHO_HANG",
     "/duyet-cong/so-bo",
+    "/duyet-cong/so-bo/export.csv",
     "/duyet-cong/da-duyet",
     "/tong-cong",
     "/summary",
     "/detail-by-employee",
-    "/risk",
     "/fraud",
     "/my",
     "/my?emp=PMK00010",
@@ -188,7 +188,11 @@ with TestClient(create_app(), raise_server_exceptions=True) as client:
         if resp.status_code != 200:
             print(f"SMOKE FAIL: GET {path} -> HTTP {resp.status_code}", file=sys.stderr)
             sys.exit(2)
-print(f"[portal-gate] OK: FastAPI GET smoke clean (lifespan + no-redirect, {len(routes)} routes)")
+    r_risk = client.get("/risk", follow_redirects=False)
+    if r_risk.status_code != 302 or "/duyet-cong/so-bo?tab=attention" not in r_risk.headers.get("location", ""):
+        print(f"SMOKE FAIL: GET /risk expected 302 -> /duyet-cong/so-bo?tab=attention, got {r_risk.status_code} {r_risk.headers.get('location')}", file=sys.stderr)
+        sys.exit(2)
+print(f"[portal-gate] OK: FastAPI GET smoke clean (lifespan + no-redirect, {len(routes)} routes + retired /risk redirect)")
 """
     res = subprocess.run([str(PY_CANDIDATE), "-c", smoke_code], cwd=ROOT, check=False)
     if res.returncode != 0:

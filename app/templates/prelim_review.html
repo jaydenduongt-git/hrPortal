@@ -152,6 +152,7 @@
         </details>
       {% endif %}
 
+      <a href="/duyet-cong/so-bo/export.csv?tab={{ review.tab }}&amp;group={{ review.group }}{% if review.branch_code %}&amp;branch={{ review.branch_code | urlencode }}{% endif %}{% if review.date_from %}&amp;date_from={{ review.date_from.isoformat() }}{% endif %}{% if review.date_to %}&amp;date_to={{ review.date_to.isoformat() }}{% endif %}{% if review.query %}&amp;q={{ review.query | urlencode }}{% endif %}" class="btn lich-ctl-btn">↓ Xuất CSV</a>
       {% if can_write and review.tab == 'good' and review.counts.brd_good > 0 %}
         <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -175,6 +176,10 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="tab" value="{{ review.tab }}">
           <input type="hidden" name="group" value="{{ review.group }}">
+          {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+          {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
+          {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+          {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
           <input type="hidden" name="approve_all_pending" value="1">
           <button type="submit" class="btn lich-ctl-btn">✓ Duyệt hết ({{ review.counts.pending }})</button>
         </form>
@@ -414,6 +419,10 @@
                   <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
                   <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú" class="pr-note">
                   <button type="submit" class="btn pr-btn-xs">Lưu</button>
+                  <a class="btn pr-btn-xs pr-cal-jump-btn"
+                     href="/punches/{{ r.employeeCode | urlencode }}/{{ r.attendanceDate.isoformat() }}"
+                     title="Sửa lượt chấm công MITA {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
+                     aria-label="Sửa lượt chấm công MITA {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">⏱</a>
                   <a class="btn pr-btn-xs pr-cal-jump-btn"
                      href="/lich?group={{ (r.scheduleGroup or 'KHO_HANG') | urlencode }}&amp;branch={{ (r.workBranchCode or r.branchCode or 'CN1') | urlencode }}&amp;week={{ r.weekStartIso }}&amp;focus_emp={{ r.employeeCode | urlencode }}&amp;focus_date={{ r.attendanceDate.isoformat() }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
                      title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
