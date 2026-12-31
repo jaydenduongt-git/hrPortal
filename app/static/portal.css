@@ -6953,3 +6953,94 @@ td.lich-cell.lich-drop-over {
   background: #ffffff;
   color: #065f46;
 }
+
+/* =====================================================================
+ * Canonical Active / Selected Highlight Standard (Single Source of Truth)
+ * Method 1: PMK Orange (#ea580c) with crisp white text.
+ * Every existing AND future selected item across the app automatically
+ * inherits these tokens via semantic roles/attributes or `.ui-active`.
+ * Do NOT style status badges (APPROVED / DRAFT / Hôm nay / Đã có lịch) here.
+ * ===================================================================== */
+:root {
+  --ui-active-bg: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  --ui-active-solid: #ea580c;
+  --ui-active-border: #c2410c;
+  --ui-active-text: #ffffff;
+  --ui-active-shadow: 0 2px 6px rgba(234, 88, 12, 0.28);
+  --ui-active-ring: rgba(234, 88, 12, 0.35);
+}
+
+.nav-direct.active,
+.nav-group > summary.active,
+.nav-menu a.active,
+.nav-subgroup > summary.active,
+.crumb-link.active,
+.lich-seg-btn.is-active,
+.lich-branch-btn.is-active,
+.lich-branch-pill.active,
+.lich-branch-pill.is-active,
+.lich-branch-tab.active,
+.lich-branch-tab.is-active,
+.lich-group-tab.active.active-ban,
+.lich-group-tab.active.active-kho,
+.lich-tab.active,
+.lich-shell .lich-cal-trigger,
+.lich-cal-picker[open] > .lich-cal-trigger,
+.lich-cal-br-btn.is-active,
+.lich-cal-yr-tab.is-active,
+.lich-cal-grid-pro .lich-wk-pill.is-active,
+.lich-wk-pill.is-active,
+.lich-cal-legend .dot.is-active,
+.lich-cal-pin.is-pinned,
+.lwc-pin-btn.is-active,
+.lich-picker-option.is-selected,
+.lich-spot-item.is-active,
+.pr-triage-pill.is-active,
+.chip.active,
+.chip.is-active,
+[role="tab"][aria-selected="true"],
+[role="option"][aria-selected="true"],
+button[aria-selected="true"],
+a[aria-selected="true"],
+a[aria-current="page"],
+[data-ui-active="true"],
+.ui-active {
+  background: var(--ui-active-bg) !important;
+  border-color: var(--ui-active-border) !important;
+  color: var(--ui-active-text) !important;
+  box-shadow: var(--ui-active-shadow) !important;
+}
+
+/* Keep nested counters / subtitles crisp on orange active background */
+.lich-cal-yr-tab.is-active .lich-cal-yr-badge,
+.lich-cal-yr-tab.is-active .lich-cal-yr-badge.has-data,
+.lich-cal-grid-pro .lich-wk-pill.is-active .lich-wk-cnt,
+[role="tab"][aria-selected="true"] .badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+.lich-wk-pill.is-active .lich-wk-dt {
+  color: #ffffff;
+  opacity: 0.94;
+}
+.lich-wk-pill.is-today.is-active {
+  box-shadow: 0 0 0 2px #fde68a, var(--ui-active-shadow);
+}
+.lich-cal-pin.is-pinned {
+  box-shadow: 0 0 0 2px rgba(253, 230, 138, 0.55), var(--ui-active-shadow);
+}
+.lich-cal-legend .dot.is-active {
+  border: 1px solid var(--ui-active-border);
+  box-shadow: none;
+}
+
+/* Sort indicators use orange text rather than solid pill background */
+.hr-grid-sort-arrow.is-active,
+.sort-link.active .sort-arrow,
+.pr-sort-link.is-active .pr-sort-arrow {
+  color: var(--ui-active-solid);
+}
+.sort-link.active,
+.pr-sort-link.is-active {
+  color: var(--ui-active-border);
+}

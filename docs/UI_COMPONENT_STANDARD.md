@@ -38,3 +38,8 @@ Single source of truth for **every** navigation menu, filter bar, dropdown, and 
 - **Drag Anywhere:** Bind `pointermove` / `pointerup` on **`window`** (not just the card element), allow dragging from anywhere on the card except `button, a, input, select`, and clamp inside `[8px, viewport - size - 8px]`.
 - **Square Icon Buttons:** Always enforce `flex: 0 0 26px; width: 26px; height: 26px; min-width: 26px; min-height: 26px; aspect-ratio: 1 / 1;` so icons never stretch into tall ovals.
 - **`[hidden]` with `display: flex`:** Any flex element toggled with the HTML `hidden` attribute MUST declare `.class[hidden] { display: none !important; }` in CSS.
+
+## 7. Canonical Selected / Active Highlight Standard (`:root --ui-active-*`)
+- **Single Source of Truth (Phương án 1 — PMK Orange):** Every selected/active item across the entire app uses `--ui-active-bg` (`linear-gradient(135deg, #f97316 0%, #ea580c 100%)`), `--ui-active-solid` (`#ea580c`), `--ui-active-border` (`#c2410c`), `--ui-active-text` (`#ffffff`), and `--ui-active-shadow` defined in `:root` in `app/static/portal.css`.
+- **Automatic Inheritance for Future Components:** Any new tab, pill, button, link, or option automatically picks up the unified highlight by using standard HTML/ARIA semantics (`role="tab" aria-selected="true"`, `role="option" aria-selected="true"`, `aria-current="page"`, `data-ui-active="true"`, or class `.ui-active`). Never hardcode ad-hoc active colors (`#0f172a`, `#065f46`, `#f59e0b`).
+- **Status Colors Stay Distinct:** Informational badges (`Đã duyệt`, `Nháp`, `Hôm nay`, `Đã có lịch`) MUST NOT use `--ui-active-*` so users never confuse status with selection.
