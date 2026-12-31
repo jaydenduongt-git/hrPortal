@@ -68,6 +68,7 @@
         isPinned = !isPinned;
         cardEl.classList.toggle("is-pinned", isPinned);
         pinBtn.classList.toggle("is-active", isPinned);
+        pinBtn.textContent = isPinned ? "📌" : "📍";
         pinBtn.setAttribute("aria-pressed", isPinned ? "true" : "false");
         pinBtn.setAttribute("title", isPinned ? "Bỏ ghim thẻ" : "Ghim thẻ để không tự tắt");
         if (hideTimer) window.clearTimeout(hideTimer);
