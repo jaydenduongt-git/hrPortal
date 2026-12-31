@@ -455,7 +455,7 @@
                         <input type="hidden" name="group" value="{{ review.group }}">
                         <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
                         <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                        <button type="submit" class="pr-quick-chip" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">Duyệt</button>
+                        <button type="submit" class="btn btn-primary pr-btn-xs" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">✓ Duyệt</button>
                       </form>
                     {% elif _show_extra_chip %}
                       <form method="post" action="/api/duyet-cong/quick-resolve" class="lich-inline-form">
@@ -468,7 +468,7 @@
                         <input type="hidden" name="group" value="{{ review.group }}">
                         <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
                         <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                        <button type="submit" class="pr-quick-chip" title="Xác nhận ca phát sinh hợp lệ &amp; duyệt ngay">Duyệt</button>
+                        <button type="submit" class="btn btn-primary pr-btn-xs" title="Xác nhận ca phát sinh hợp lệ &amp; duyệt ngay">✓ Duyệt</button>
                       </form>
                     {% endif %}
                   </div>

@@ -4007,6 +4007,25 @@ def create_app() -> FastAPI:
                     except (ValueError, DBAPIError) as exc:
                         errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
+        # 1b. Revoke unchecked PROPOSED ADD virtual punches (immediate self-undo)
+        revoked_count = 0
+        keep_add_keys = {k.strip() for k in parsed.get("keep_add_adj_key", []) if k.strip()}
+        for spec in parsed.get("seen_add_adj", []):
+            adj_key_s, _, rev_s = spec.strip().partition("|")
+            if adj_key_s and adj_key_s not in keep_add_keys and rev_s.isdigit():
+                try:
+                    revoke_punch_adjustment(
+                        write_engine,
+                        adjustment_key=adj_key_s,
+                        expected_revision=int(rev_s),
+                        decision_note="HR bỏ chọn đề xuất thêm giờ từ Popup Sơ duyệt",
+                        actor_email=user.email,
+                        actor_role=user.role_code,
+                    )
+                    revoked_count += 1
+                except DBAPIError as exc:
+                    errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
+
         # 2. Add missing punch if provided
         add_t = (parsed.get("add_punch_time", [""])[0] or "").strip()[:5]
         if add_t:
@@ -4049,7 +4068,12 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}" + (f" + {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)." if adj_count else ".")
+            parts: list[str] = [f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}"]
+            if adj_count:
+                parts.append(f"+ {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)")
+            if revoked_count:
+                parts.append(f"+ hoàn tác {revoked_count} đề xuất thêm giờ")
+            msg = " ".join(parts) + "."
             if errors:
                 msg += f" (Lưu ý: {errors[0]})"
         except DBAPIError as exc:
