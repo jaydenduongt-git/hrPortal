@@ -4974,6 +4974,43 @@ PRELIM_DROPDOWN_FILTER_COLS: frozenset[str] = frozenset(
 )
 
 
+def fetch_mita_punch_days(
+    engine: Engine,
+    *,
+    date_from: datetime.date,
+    date_to: datetime.date,
+    branch_code: str = "",
+) -> set[datetime.date]:
+    """Return distinct attendance dates in [date_from, date_to] that have MITA punch data."""
+    bc = branch_code.strip().upper()
+    if bc in ("CN1", "CN2", "CN3", "CN4"):
+        sql = text(
+            """
+            SELECT DISTINCT "attendanceDate"
+            FROM hr."vwPrelimReview"
+            WHERE "attendanceDate" >= :d0
+              AND "attendanceDate" <= :d1
+              AND "punch1" IS NOT NULL
+              AND ("branchCode" = :bc OR "workBranchCode" = :bc)
+            """
+        )
+        params: dict[str, Any] = {"d0": date_from, "d1": date_to, "bc": bc}
+    else:
+        sql = text(
+            """
+            SELECT DISTINCT "attendanceDate"
+            FROM hr."vwPrelimReview"
+            WHERE "attendanceDate" >= :d0
+              AND "attendanceDate" <= :d1
+              AND "punch1" IS NOT NULL
+            """
+        )
+        params = {"d0": date_from, "d1": date_to}
+    with engine.connect() as conn:
+        rows = conn.execute(sql, params).scalars().all()
+    return {x for x in rows if isinstance(x, datetime.date)}
+
+
 def fetch_prelim_review(
     engine: Engine,
     *,

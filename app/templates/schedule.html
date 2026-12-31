@@ -457,10 +457,12 @@
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                       </span>
                     {% endif %}
+                    {% if mita_days is defined and d in mita_days %}
                     <a href="/duyet-cong/so-bo?tab=all&amp;group={{ grp }}&amp;date_from={{ d.isoformat() }}&amp;date_to={{ d.isoformat() }}"
                        class="lich-sobo-icon-btn"
                        title="Mở Sơ duyệt ngày {{ d.strftime('%d/%m/%Y') }}"
                        aria-label="Mở Sơ duyệt ngày {{ d.strftime('%d/%m/%Y') }}">↗</a>
+                    {% endif %}
                   </div>
                 </div>
               </th>
@@ -512,10 +514,12 @@
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                       </span>
                     {% endif %}
+                    {% if mita_days is defined and d in mita_days %}
                     <a href="/duyet-cong/so-bo?tab=all&amp;group={{ grp }}&amp;branch={{ matrix.activeBranch | urlencode }}&amp;date_from={{ d.isoformat() }}&amp;date_to={{ d.isoformat() }}"
                        class="lich-sobo-icon-btn"
                        title="Mở Sơ duyệt {{ matrix.activeBranch }} ngày {{ d.strftime('%d/%m/%Y') }}"
                        aria-label="Mở Sơ duyệt {{ matrix.activeBranch }} ngày {{ d.strftime('%d/%m/%Y') }}">↗</a>
+                    {% endif %}
                   </div>
                 </div>
               </th>

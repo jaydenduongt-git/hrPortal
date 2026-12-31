@@ -7296,6 +7296,7 @@ table.pr-table tbody tr.pr-row-lich-changed > td:first-child {
   border-color: var(--ui-active-border);
   color: #ffffff;
 }
-.lwc-focus-actual-row[hidden] {
+.lwc-focus-actual-row[hidden],
+.lwc-sobo-link[hidden] {
   display: none !important;
 }

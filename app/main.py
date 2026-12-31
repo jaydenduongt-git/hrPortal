@@ -82,6 +82,7 @@ from app.db import (
     DEFAULT_PRELIM_COL_KEYS,
     prelim_columns_by_group,
     parse_prelim_columns,
+    fetch_mita_punch_days,
     fetch_prelim_review,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
@@ -2473,6 +2474,17 @@ def create_app() -> FastAPI:
             except ValueError:
                 safe_focus_date = ""
         safe_return_to = sanitize_return_to(return_to)
+        _wk_days = list(matrix_data.get("days") or [])
+        mita_days = (
+            fetch_mita_punch_days(
+                engine,
+                date_from=_wk_days[0],
+                date_to=_wk_days[-1],
+                branch_code="" if safe_group == "BAN_HANG" else str(matrix_data.get("activeBranch") or safe_branch),
+            )
+            if _wk_days
+            else set()
+        )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="schedule.html",
@@ -2484,6 +2496,7 @@ def create_app() -> FastAPI:
                 "page_title": f"Lịch xoay ca · {grp_title}",
                 "msg": msg,
                 "lock_verify": lock_verify,
+                "mita_days": mita_days,
                 "focus_emp": safe_focus_emp,
                 "focus_date": safe_focus_date,
                 "focus_date_fmt": focus_date_fmt,

@@ -67,7 +67,7 @@
            class="lwc-sobo-link"
            data-lwc-sobo-link
            data-emp-code="{{ s.employeeCode }}"
-           title="Mở Sơ duyệt ngày {{ s.focusDateLabel }} (tô nổi {{ s.employeeCode }})">Sơ duyệt →</a>
+           title="Mở Sơ duyệt ngày {{ s.focusDateLabel }} (tô nổi {{ s.employeeCode }})"{% if not s.focusActual %} hidden{% endif %}>↗ Sơ duyệt</a>
       </span>
     </div>
     <div class="lwc-focus-sub">
