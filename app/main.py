@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -3894,7 +3894,7 @@ def create_app() -> FastAPI:
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"
-        safe_ret = _sanitize_return_to(raw_ret) if raw_ret else ""
+        safe_ret = sanitize_return_to(raw_ret) if raw_ret else ""
         if safe_ret and safe_ret.startswith("/duyet-cong/so-bo"):
             base_part, sep_h, frag = safe_ret.partition("#")
             joiner = "&" if "?" in base_part else "?"
@@ -5116,7 +5116,8 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Ngày hoặc giờ không hợp lệ.") from exc
         new_punch_iso = f"{att_date.isoformat()}T{raw_time}:00+07:00"
-        idem_key = f"my-report-{emp_code}-{att_date.isoformat()}-{secrets.token_hex(4)}"
+        import secrets as _secrets
+        idem_key = f"my-report-{emp_code}-{att_date.isoformat()}-{_secrets.token_hex(4)}"
         write_engine = get_write_engine()
         propose_punch_adjustment(
             write_engine,
