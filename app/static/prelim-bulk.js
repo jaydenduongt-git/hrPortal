@@ -648,6 +648,41 @@
         closeModal();
       }
     });
+
+    // Drag anywhere per UI_COMPONENT_STANDARD Section 6
+    var dragState = null;
+    host.addEventListener("pointerdown", function (evt) {
+      if (evt.button !== 0) return;
+      if (evt.target.closest("button, a, input, select, textarea, label")) return;
+      var card = host.querySelector(".pr-modal-card");
+      if (!card) return;
+      var rect = card.getBoundingClientRect();
+      card.classList.add("is-dragging");
+      card.style.position = "fixed";
+      card.style.margin = "0";
+      card.style.left = rect.left + "px";
+      card.style.top = rect.top + "px";
+      dragState = {
+        card: card,
+        dx: evt.clientX - rect.left,
+        dy: evt.clientY - rect.top,
+      };
+    });
+    window.addEventListener("pointermove", function (evt) {
+      if (!dragState) return;
+      var c = dragState.card;
+      var maxL = Math.max(8, window.innerWidth - c.offsetWidth - 8);
+      var maxT = Math.max(8, window.innerHeight - c.offsetHeight - 8);
+      var nextL = Math.min(maxL, Math.max(8, evt.clientX - dragState.dx));
+      var nextT = Math.min(maxT, Math.max(8, evt.clientY - dragState.dy));
+      c.style.left = nextL + "px";
+      c.style.top = nextT + "px";
+    });
+    window.addEventListener("pointerup", function () {
+      if (!dragState) return;
+      dragState.card.classList.remove("is-dragging");
+      dragState = null;
+    });
   }
 
   if (document.readyState === "loading") {
