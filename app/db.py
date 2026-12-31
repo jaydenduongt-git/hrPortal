@@ -4134,6 +4134,13 @@ def fetch_employee_week_snapshot(
         ORDER BY "attendanceDate" ASC, "shiftCode" ASC
         """
     )
+    sql_locks = text(
+        """
+        SELECT "branchCode", "attendanceDate", "isLocked"
+        FROM hr."vwScheduleDayLocks"
+        WHERE "attendanceDate" BETWEEN CAST(:d_from AS DATE) AND CAST(:d_to AS DATE)
+        """
+    )
     sql_open_month = text(
         """
         SELECT "periodMonth", "periodStatus"
@@ -4155,6 +4162,7 @@ def fetch_employee_week_snapshot(
     with engine.connect() as conn:
         sched_rows = [dict(r) for r in conn.execute(sql_sched, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
         punch_rows = [dict(r) for r in conn.execute(sql_punch, {"code": code, "d_from": week_start, "d_to": week_end}).mappings().all()]
+        lock_rows = [dict(r) for r in conn.execute(sql_locks, {"d_from": week_start, "d_to": week_end}).mappings().all()]
         open_p = conn.execute(sql_open_month).mappings().first()
         if open_p and open_p.get("periodMonth"):
             m_start = open_p["periodMonth"]
@@ -4221,6 +4229,10 @@ def fetch_employee_week_snapshot(
     for p in punch_rows:
         punch_by_day.setdefault(p["attendanceDate"], []).append(p)
 
+    lock_map: dict[tuple[str, datetime.date], bool] = {
+        (str(lr.get("branchCode") or "").upper(), lr["attendanceDate"]): bool(lr.get("isLocked"))
+        for lr in lock_rows
+    }
     days_out: list[dict[str, Any]] = []
     off_labels: list[str] = []
     for i in range(7):
@@ -4260,11 +4272,14 @@ def fetch_employee_week_snapshot(
                 if ddur <= 0:
                     ddur += 1440
                 day_min += ddur
+        day_branches = sorted({str(x.get("branchCode") or "") for x in items if x.get("branchCode")})
+        day_is_locked = bool(day_branches) and all(lock_map.get((bc.upper(), d), False) for bc in day_branches)
         days_out.append({
             "label": day_labels[i],
             "dateStr": d.strftime("%d/%m"),
             "shortTxt": short_txt,
-            "dayHours": round(day_min / 60.0, 1),
+            "dayHours": round(day_min / 60.0, 1) if day_is_locked else None,
+            "isLocked": day_is_locked,
             "isOff": len(items) == 0,
             "isFocus": d == fd,
             "isMulti": len(items) > 1,
@@ -4307,6 +4322,8 @@ def fetch_employee_week_snapshot(
                 mdur += 1440
             month_min += mdur
 
+    focus_branches = sorted({str(x.get("branchCode") or "") for x in focus_items if x.get("branchCode")})
+    focus_is_locked = bool(focus_branches) and all(lock_map.get((bc.upper(), fd), False) for bc in focus_branches)
     first = sched_rows[0] if sched_rows else punch_rows[0]
     total_hours = round(total_min / 60.0, 1)
     return {
@@ -4314,7 +4331,8 @@ def fetch_employee_week_snapshot(
         "displayName": str(first.get("displayName") or code),
         "nickName": str(first.get("employeeNickName") or first.get("displayName") or code),
         "focusDateLabel": f"{day_labels[fd.weekday()]} {fd.strftime('%d/%m/%Y')}",
-        "focusHours": round(focus_min / 60.0, 1),
+        "focusIsLocked": focus_is_locked,
+        "focusHours": round(focus_min / 60.0, 1) if focus_is_locked else None,
         "focusShifts": focus_shifts,
         "weekStartStr": week_start.strftime("%d/%m"),
         "weekEndStr": week_end.strftime("%d/%m/%Y"),

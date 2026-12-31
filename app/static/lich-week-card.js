@@ -35,10 +35,17 @@
       head.textContent = tile.getAttribute("data-lwc-day-lbl") || "";
       var hrsEl = cardEl.querySelector("[data-lwc-detail-hrs]");
       if (hrsEl) {
-        var hrsRaw = tile.getAttribute("data-lwc-day-hours") || "0.0";
-        var hrsNum = parseFloat(hrsRaw);
-        hrsEl.textContent = hrsRaw + "h";
-        hrsEl.classList.toggle("is-warn", !isNaN(hrsNum) && hrsNum > 8.0);
+        var isLocked = tile.getAttribute("data-lwc-day-locked") === "1";
+        var hrsRaw = tile.getAttribute("data-lwc-day-hours") || "";
+        if (isLocked && hrsRaw) {
+          var hrsNum = parseFloat(hrsRaw);
+          hrsEl.textContent = hrsRaw + "h";
+          hrsEl.classList.toggle("is-warn", !isNaN(hrsNum) && hrsNum > 8.0);
+          hrsEl.hidden = false;
+        } else {
+          hrsEl.textContent = "";
+          hrsEl.hidden = true;
+        }
       }
       var raw = tile.getAttribute("data-lwc-day-detail") || "";
       linesEl.innerHTML = "";
