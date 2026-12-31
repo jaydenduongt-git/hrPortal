@@ -3889,7 +3889,7 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã lưu quyết định SCD2 v{res['revision']} cho {emp_code} ({adate.strftime('%d/%m')} · {shift_code})."
+            msg = f"✓ Đã lưu nháp (chưa gửi duyệt) v{res['revision']} cho {emp_code} ({adate.strftime('%d/%m')} · {shift_code})."
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"

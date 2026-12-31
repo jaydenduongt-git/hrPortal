@@ -377,7 +377,7 @@
                 <span class="lich-status-pill pr-pill-sm{% if val in ('Paired Punches', '4 Punches', 'OK', 'Valid') %} is-pub{% elif val == 'No Name on Calendar' %} is-lock{% else %} is-draft{% endif %}">{{ val or 'OK' }}</span>
                 {% if r.decisionStatus != 'UNREVIEWED' %}
                   <div class="pr-sub">
-                    <span class="lich-status-pill pr-pill-sm{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% else %} is-lock{% endif %}">{{ r.decisionStatus }}</span>
+                    <span class="lich-status-pill pr-pill-sm{% if r.decisionStatus == 'APPROVED' %} is-pub{% elif r.decisionStatus == 'PENDING' %} is-pending{% elif r.decisionStatus == 'DRAFT' %} is-draft{% else %} is-lock{% endif %}">{% if r.decisionStatus == 'DRAFT' %}Đã lưu{% else %}{{ r.decisionStatus }}{% endif %}</span>
                   </div>
                 {% endif %}
               {% elif col.key == 'scheduleStatus' %}
