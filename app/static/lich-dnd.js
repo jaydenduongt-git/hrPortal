@@ -710,11 +710,51 @@
     });
   }
 
+  function initCalendarPicker() {
+    document.addEventListener("click", function (evt) {
+      var tab = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-yr]") : null;
+      if (tab) {
+        evt.preventDefault();
+        var yr = tab.getAttribute("data-lich-cal-yr");
+        var pop = tab.closest(".lich-cal-popover");
+        if (!pop || !yr) return;
+        pop.querySelectorAll("[data-lich-cal-yr]").forEach(function (b) {
+          var on = b === tab;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        pop.querySelectorAll("[data-lich-cal-pane]").forEach(function (p) {
+          var show = p.getAttribute("data-lich-cal-pane") === yr;
+          p.hidden = !show;
+          p.classList.toggle("is-active", show);
+        });
+        return;
+      }
+      var closeBtn = evt.target && evt.target.closest ? evt.target.closest("[data-lich-cal-close]") : null;
+      if (closeBtn) {
+        var det = closeBtn.closest("details.lich-cal-picker");
+        if (det) det.open = false;
+        return;
+      }
+      document.querySelectorAll("details.lich-cal-picker[open]").forEach(function (det) {
+        if (!det.contains(evt.target)) det.open = false;
+      });
+    });
+    document.addEventListener("keydown", function (evt) {
+      if (evt.key === "Escape") {
+        document.querySelectorAll("details.lich-cal-picker[open]").forEach(function (det) {
+          det.open = false;
+        });
+      }
+    });
+  }
+
   function boot() {
     syncUndoButton(loadUndoStack().length);
     restoreLastChipHighlight();
     initDragDrop();
     initSpotlight();
+    initCalendarPicker();
   }
 
   if (document.readyState === "loading") {

@@ -41,29 +41,69 @@
         <summary class="lich-cal-trigger" title="Mở lịch các năm — ô xanh lá là tuần đã tạo lịch">
           📅 Tuần {{ matrix.activeWeekNum }} · {{ matrix.activeWeek.strftime('%d/%m') }}–{{ matrix.days[-1].strftime('%d/%m/%Y') }} ▾
         </summary>
-        <div class="lich-cal-popover">
+        {% set today_monday = today_vn - timedelta(days=today_vn.weekday()) if timedelta is defined else none %}
+        <div class="lich-cal-popover lich-cal-pro">
           <div class="lich-cal-hdr">
-            <strong>Lịch {{ matrix.activeGroupLabel }} ({{ 'CN1–CN4' if is_unified else matrix.activeBranch }})</strong>
-            <span class="muted">Xanh lá = Đã tạo lịch ({{ matrix.createdWeekCount }} tuần)</span>
+            <div class="lich-cal-hdr-left">
+              <strong>Lịch {{ matrix.activeGroupLabel }}</strong>
+              <span class="lich-cal-scope-pill">{{ 'CN1–CN4' if is_unified else matrix.activeBranch }}</span>
+              <span class="lich-cal-count-pill">{{ matrix.createdWeekCount }} tuần có lịch</span>
+            </div>
+            <button type="button" class="lich-close-cal" data-lich-cal-close title="Đóng (Esc)">✕</button>
           </div>
-          {% for cy in matrix.calendarYears | reverse %}
-            <details class="lich-cal-year"{% if cy.year == matrix.activeIsoYear %} open{% endif %}>
-              <summary>
-                Năm {{ cy.year }}
-                <span class="lich-cal-yr-cnt">{{ cy.weeks | selectattr('hasSchedule') | list | length }} tuần có lịch</span>
-              </summary>
-              <div class="lich-cal-grid">
-                {% for w in cy.weeks %}
-                  <a href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ w.monday.isoformat() }}"
-                     class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}"
-                     title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca{% else %} · Chưa tạo lịch{% endif %}">
-                    <span>T{{ w.weekNum }}</span>
-                    <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}–{{ w.sunday.strftime('%d/%m') }}</span>
-                  </a>
-                {% endfor %}
+
+          <div class="lich-cal-toolbar">
+            <div class="lich-cal-years" role="tablist" aria-label="Chọn năm">
+              {% for cy in matrix.calendarYears | sort(attribute='year') %}
+                {% set yr_cnt = cy.weeks | selectattr('hasSchedule') | list | length %}
+                <button type="button"
+                        class="lich-cal-yr-tab{% if cy.year == matrix.activeIsoYear %} is-active{% endif %}"
+                        data-lich-cal-yr="{{ cy.year }}"
+                        role="tab"
+                        aria-selected="{{ 'true' if cy.year == matrix.activeIsoYear else 'false' }}">
+                  {{ cy.year }}
+                  <span class="lich-cal-yr-badge{% if yr_cnt > 0 %} has-data{% endif %}">{{ yr_cnt }}</span>
+                </button>
+              {% endfor %}
+            </div>
+            <div class="lich-cal-quick">
+              <a class="lich-cal-qbtn" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.prevWeek }}">← Tuần trước</a>
+              <a class="lich-cal-qbtn is-today" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}">● Tuần này</a>
+              <a class="lich-cal-qbtn" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}">Tuần sau →</a>
+            </div>
+          </div>
+
+          <div class="lich-cal-legend">
+            <span><i class="dot is-sched"></i> Đã tạo lịch</span>
+            <span><i class="dot is-active"></i> Đang xem</span>
+            <span><i class="dot is-today"></i> Hôm nay</span>
+            <span><i class="dot is-empty"></i> Chưa có lịch</span>
+          </div>
+
+          <div class="lich-cal-body">
+            {% for cy in matrix.calendarYears | sort(attribute='year') %}
+              <div class="lich-cal-year-pane{% if cy.year == matrix.activeIsoYear %} is-active{% endif %}"
+                   data-lich-cal-pane="{{ cy.year }}"
+                   {% if cy.year != matrix.activeIsoYear %}hidden{% endif %}>
+                <div class="lich-cal-grid lich-cal-grid-pro">
+                  {% for w in cy.weeks %}
+                    {% set is_this_week = (w.monday <= today_vn <= w.sunday) %}
+                    <a href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ w.monday.isoformat() }}"
+                       class="lich-wk-pill{% if w.hasSchedule %} has-sched{% endif %}{% if w.isActive %} is-active{% endif %}{% if is_this_week %} is-today{% endif %}"
+                       title="Tuần {{ w.weekNum }} ({{ w.monday.strftime('%d/%m/%Y') }} – {{ w.sunday.strftime('%d/%m/%Y') }}){% if w.hasSchedule %} · {{ w.shiftCount }} ca{% else %} · Chưa tạo lịch{% endif %}">
+                      <span class="lich-wk-top">
+                        <span class="lich-wk-num">T{{ w.weekNum }}</span>
+                        {% if w.hasSchedule and w.shiftCount %}
+                          <span class="lich-wk-cnt">{{ w.shiftCount }}</span>
+                        {% endif %}
+                      </span>
+                      <span class="lich-wk-dt">{{ w.monday.strftime('%d/%m') }}–{{ w.sunday.strftime('%d/%m') }}</span>
+                    </a>
+                  {% endfor %}
+                </div>
               </div>
-            </details>
-          {% endfor %}
+            {% endfor %}
+          </div>
         </div>
       </details>
       <a class="lich-wk-arrow" href="/lich?group={{ grp }}&amp;branch={{ matrix.activeBranch }}&amp;week={{ matrix.nextWeek }}" title="Tuần {{ matrix.nextWeekNum }} ({{ matrix.nextWeek.strftime('%d/%m') }})">▶</a>
