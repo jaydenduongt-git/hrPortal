@@ -26,15 +26,54 @@
   function updateBulkCount() {
     var boxes = document.querySelectorAll(".pr-bulk-chk");
     var checked = 0;
-    boxes.forEach(function (b) { if (b.checked) checked += 1; });
+    var pendingChecked = 0;
+    boxes.forEach(function (b) {
+      if (b.checked) {
+        checked += 1;
+        if (b.getAttribute("data-is-pending") === "1") pendingChecked += 1;
+      }
+    });
     var btn = document.getElementById("pr-bulk-submit");
     if (btn) {
-      btn.textContent = "✓ Duyệt đã chọn (" + checked + ")";
-      btn.disabled = checked === 0;
+      btn.textContent = "✓ Duyệt đã chọn (" + pendingChecked + ")";
+      btn.disabled = pendingChecked === 0;
     }
+    var qbar = document.getElementById("pr-bulk-quick-form");
+    var qcnt = document.getElementById("pr-bulk-quick-count");
+    if (qbar) qbar.hidden = checked === 0;
+    if (qcnt) qcnt.textContent = "Đã chọn " + checked + " dòng";
     var master = document.getElementById("pr-select-all");
     if (master && boxes.length > 0) master.checked = checked === boxes.length;
   }
+
+  document.addEventListener("submit", function (evt) {
+    var form = evt.target;
+    if (!form || form.id !== "pr-bulk-quick-form") return;
+    var items = [];
+    document.querySelectorAll(".pr-bulk-chk:checked").forEach(function (b) {
+      items.push({
+        employee_code: b.getAttribute("data-emp-code") || "",
+        attendance_date: b.getAttribute("data-att-date") || "",
+        shift_code: b.getAttribute("data-shift-code") || "",
+        expected_rev: b.getAttribute("data-rev") || ""
+      });
+    });
+    if (!items.length) {
+      evt.preventDefault();
+      return;
+    }
+    var out = document.getElementById("pr-bulk-quick-items");
+    if (out) out.value = JSON.stringify(items);
+  });
+
+  document.addEventListener("click", function (evt) {
+    var clr = evt.target && evt.target.closest ? evt.target.closest("#pr-bulk-quick-clear") : null;
+    if (!clr) return;
+    document.querySelectorAll(".pr-bulk-chk:checked").forEach(function (b) { b.checked = false; });
+    var master = document.getElementById("pr-select-all");
+    if (master) master.checked = false;
+    updateBulkCount();
+  });
 
   function updateColCount() {
     var boxes = document.querySelectorAll(".pr-col-chk-input");

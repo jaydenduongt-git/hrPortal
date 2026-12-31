@@ -230,6 +230,25 @@
       <input type="hidden" name="dir" value="{{ review.sort_dir }}">
     {% endif %}
   </form>
+  {% if can_write %}
+    <form id="pr-bulk-quick-form" method="post" action="/api/duyet-cong/quick-resolve-bulk" class="pr-bulk-quick-bar" hidden>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="tab" value="{{ review.tab }}">
+      <input type="hidden" name="group" value="{{ review.group }}">
+      <input type="hidden" name="branch" value="{{ review.branch_code }}">
+      <input type="hidden" name="date_from" value="{{ review.date_from.isoformat() if review.date_from else '' }}">
+      <input type="hidden" name="date_to" value="{{ review.date_to.isoformat() if review.date_to else '' }}">
+      <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+      <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+      <input type="hidden" id="pr-bulk-quick-items" name="items_json" value="[]">
+      <strong id="pr-bulk-quick-count">Đã chọn 0 dòng</strong>
+      <button type="submit" name="quick_code" value="CONFIRM_EXTRA" class="btn btn-primary pr-btn-xs">+ Duyệt ca PS</button>
+      <button type="submit" name="quick_code" value="LEAVE_PAID" class="btn pr-btn-xs">Nghỉ phép</button>
+      <button type="submit" name="quick_code" value="LEAVE_UNPAID" class="btn pr-btn-xs">Không phép</button>
+      <button type="submit" name="quick_code" value="DISMISS_EXCESS" class="btn pr-btn-xs">⚡ Bỏ qua dư</button>
+      <button type="button" id="pr-bulk-quick-clear" class="btn pr-btn-xs">Bỏ chọn</button>
+    </form>
+  {% endif %}
   <div id="pr-lich-changed-banner" class="pr-lich-changed-banner" role="status" hidden>
     <span id="pr-lich-changed-text"></span>
     <button type="button" id="pr-lich-changed-jump" class="btn pr-btn-xs">↓ Tới dòng đầu</button>
@@ -329,8 +348,16 @@
         {% set pr_row_id = 'pr-row-' ~ r.employeeCode ~ '-' ~ r.attendanceDate.isoformat() ~ '-' ~ (r.shiftCode | replace(' ', '_') | replace('/', '_')) %}
         <tr id="{{ pr_row_id }}" data-emp-code="{{ r.employeeCode }}" data-att-date="{{ r.attendanceDate.isoformat() }}" class="{% if r.decisionStatus == 'APPROVED' %}pr-row-approved{% elif r.punchStatusFlag == 'No Name on Calendar' %}pr-row-unsched{% elif r.needsAttention %}pr-row-attn{% endif %}">
           <td class="pr-col-chk is-frozen{% if last_frozen_key == '__chk__' %} is-frozen-edge{% endif %}">
-            {% if can_write and r.decisionId and r.decisionStatus == 'PENDING' %}
-              <input type="checkbox" name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form" class="pr-bulk-chk" aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
+            {% if can_write and r.decisionStatus != 'APPROVED' %}
+              <input type="checkbox"
+                     {% if r.decisionId and r.decisionStatus == 'PENDING' %}name="decision_ids" value="{{ r.decisionId }}" form="pr-bulk-form"{% endif %}
+                     data-emp-code="{{ r.employeeCode }}"
+                     data-att-date="{{ r.attendanceDate.isoformat() }}"
+                     data-shift-code="{{ r.shiftCode }}"
+                     data-rev="{{ r.revision if r.revision is not none else '' }}"
+                     data-is-pending="{{ '1' if (r.decisionId and r.decisionStatus == 'PENDING') else '0' }}"
+                     class="pr-bulk-chk"
+                     aria-label="Chọn duyệt {{ r.employeeCode }} {{ r.attendanceDate }}">
             {% endif %}
           </td>
           {% for col in selected_columns %}

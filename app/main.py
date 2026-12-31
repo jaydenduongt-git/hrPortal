@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import re
 import html
 import io
@@ -3960,6 +3961,106 @@ def create_app() -> FastAPI:
             q_params["exc"] = exc
         if cols_csv:
             q_params["cols"] = cols_csv
+        return RedirectResponse(
+            url=f"/duyet-cong/so-bo?{urlencode(q_params)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.post("/api/duyet-cong/quick-resolve-bulk")
+    async def api_quick_resolve_prelim_bulk(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        quick_code = form.get("quick_code", "").strip().upper()
+        presets = {
+            "LEAVE_PAID": (False, False, False, "Nghỉ phép có lương (HR xác nhận)"),
+            "LEAVE_UNPAID": (False, False, False, "Vắng không phép (HR xác nhận)"),
+            "DISMISS_EXCESS": (False, False, False, "Xác nhận quẹt đúp / dư chấm công hợp lệ"),
+            "CONFIRM_EXTRA": (False, False, True, "Xác nhận ca phát sinh hợp lệ"),
+            "CONFIRM_UNSCHED": (False, False, True, "Xác nhận đi làm ngoài lịch hợp lệ"),
+        }
+        if quick_code not in presets:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Hành động xử lý hàng loạt không hợp lệ.",
+            )
+        raw_items = form.get("items_json", "").strip()
+        try:
+            items = json.loads(raw_items) if raw_items else []
+        except ValueError as exc_err:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Danh sách dòng chọn không hợp lệ.",
+            ) from exc_err
+        if not isinstance(items, list) or not items:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Vui lòng chọn ít nhất 1 dòng.",
+            )
+        if len(items) > 500:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tối đa 500 dòng mỗi lần duyệt hàng loạt.",
+            )
+        allow_early, allow_late, extra_flag, note_text = presets[quick_code]
+        ok_cnt = 0
+        err_cnt = 0
+        first_err = ""
+        for it in items:
+            if not isinstance(it, dict):
+                err_cnt += 1
+                continue
+            emp_code = str(it.get("employee_code") or "").strip().upper()
+            shift_code = str(it.get("shift_code") or "").strip()
+            raw_date = str(it.get("attendance_date") or "").strip()
+            raw_rev = str(it.get("expected_rev") or "").strip()
+            if not emp_code or not shift_code or not raw_date:
+                err_cnt += 1
+                continue
+            try:
+                adate = datetime.date.fromisoformat(raw_date)
+                expected_rev: int | None = int(raw_rev) if raw_rev.isdigit() else None
+                saved = record_attendance_decision(
+                    get_write_engine(),
+                    employee_code=emp_code,
+                    attendance_date=adate,
+                    shift_code=shift_code,
+                    expected_rev=expected_rev,
+                    allow_early=allow_early,
+                    allow_late=allow_late,
+                    extra_shift=extra_flag,
+                    note=note_text,
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                approve_attendance_decision(
+                    get_write_engine(),
+                    decision_id=int(saved["decisionId"]),
+                    action="APPROVE",
+                    actor_email=user.email,
+                    actor_role=user.role_code,
+                )
+                ok_cnt += 1
+            except (DBAPIError, ValueError) as exc_err:
+                err_cnt += 1
+                if not first_err:
+                    first_err = str(getattr(exc_err, "orig", exc_err)).splitlines()[0]
+        msg = f"✓ Đã xử lý & duyệt hàng loạt {ok_cnt}/{len(items)} dòng: {note_text}."
+        if err_cnt:
+            msg += f" (Bỏ qua {err_cnt} dòng lỗi: {first_err})"
+        q_params: dict[str, str] = {
+            "tab": form.get("tab", "attention").strip() or "attention",
+            "group": form.get("group", "ALL").strip().upper() or "ALL",
+            "msg": msg,
+        }
+        for key in ("branch", "date_from", "date_to", "exc", "cols"):
+            val = form.get(key, "").strip()
+            if val:
+                q_params[key] = val
         return RedirectResponse(
             url=f"/duyet-cong/so-bo?{urlencode(q_params)}",
             status_code=status.HTTP_303_SEE_OTHER,
