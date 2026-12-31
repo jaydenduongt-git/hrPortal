@@ -337,23 +337,43 @@
   }
 
   function focusReturnedRow() {
+    var qs = new URLSearchParams(window.location.search || "");
+    var hlEmp = (qs.get("hl_emp") || "").trim().toUpperCase();
+    var hlDate = (qs.get("hl_date") || "").trim().slice(0, 10);
+    var targets = [];
+    if (hlEmp) {
+      document.querySelectorAll("tbody tr[data-emp-code][data-att-date]").forEach(function (row) {
+        var re = (row.getAttribute("data-emp-code") || "").toUpperCase();
+        var rd = (row.getAttribute("data-att-date") || "").slice(0, 10);
+        if (re === hlEmp && (!hlDate || rd === hlDate)) {
+          targets.push(row);
+        }
+      });
+    }
     var h = window.location.hash || "";
-    if (!h || h.indexOf("#pr-row-") !== 0) return;
-    var id = decodeURIComponent(h.slice(1));
-    var tr = document.getElementById(id);
-    if (!tr) return;
+    if (!targets.length && h && h.indexOf("#pr-row-") === 0) {
+      var id = decodeURIComponent(h.slice(1));
+      var hashTr = document.getElementById(id);
+      if (hashTr) targets.push(hashTr);
+    }
+    if (!targets.length) return;
     document.querySelectorAll("tr.pr-row-return-flash").forEach(function (el) {
       el.classList.remove("pr-row-return-flash");
     });
-    tr.classList.add("pr-row-return-flash");
+    targets.forEach(function (row) {
+      row.classList.add("pr-row-return-flash");
+    });
+    var first = targets[0];
     setTimeout(function () {
-      tr.scrollIntoView({ behavior: "auto", block: "center" });
+      first.scrollIntoView({ behavior: "auto", block: "center" });
     }, 80);
     // Keep highlight visible until user interacts with another row
     document.addEventListener("click", function clearOnOtherRow(evt) {
       var clickedTr = evt.target && evt.target.closest ? evt.target.closest("tbody tr[id^='pr-row-']") : null;
-      if (clickedTr && clickedTr !== tr) {
-        tr.classList.remove("pr-row-return-flash");
+      if (clickedTr && targets.indexOf(clickedTr) === -1) {
+        targets.forEach(function (row) {
+          row.classList.remove("pr-row-return-flash");
+        });
         document.removeEventListener("click", clearOnOtherRow);
       }
     });

@@ -35,6 +35,7 @@
     {% for d in s.days %}
       <div class="lwc-day{% if d.isFocus %} is-focus{% endif %}{% if d.isOff %} is-off{% elif d.hasWarn %} is-warn{% elif d.isMulti %} is-multi{% else %} is-work{% endif %}"
            data-lwc-day-lbl="{{ d.label }} {{ d.dateStr }}"
+           data-lwc-day-iso="{{ d.dateIso }}"
            data-lwc-day-lbl-full="{{ d.fullDateLabel }}"
            data-lwc-day-locked="{{ '1' if d.isLocked else '0' }}"
            data-lwc-day-hours="{% if d.isLocked and d.dayHours is not none %}{{ '%.1f' | format(d.dayHours) }}{% endif %}"
@@ -62,9 +63,11 @@
       <span data-lwc-detail-head>{{ s.focusDateLabel }}</span>
       <span class="lwc-focus-head-right">
         <span class="lwc-day-hrs{% if s.focusIsLocked and s.focusHours is not none and s.focusHours > 8.0 %} is-warn{% endif %}" data-lwc-detail-hrs{% if not s.focusIsLocked or s.focusHours is none %} hidden{% endif %}>{% if s.focusIsLocked and s.focusHours is not none %}{{ '%.1f' | format(s.focusHours) }}h{% endif %}</span>
-        <a href="/duyet-cong/so-bo?tab=all&amp;date_from={{ s.focusDateIso }}&amp;date_to={{ s.focusDateIso }}&amp;q={{ s.employeeCode | urlencode }}"
+        <a href="/duyet-cong/so-bo?tab=all&amp;date_from={{ s.focusDateIso }}&amp;date_to={{ s.focusDateIso }}&amp;hl_emp={{ s.employeeCode | urlencode }}&amp;hl_date={{ s.focusDateIso }}"
            class="lwc-sobo-link"
-           title="Mở Sơ duyệt của {{ s.employeeCode }} ngày {{ s.focusDateLabel }}">Sơ duyệt →</a>
+           data-lwc-sobo-link
+           data-emp-code="{{ s.employeeCode }}"
+           title="Mở Sơ duyệt ngày {{ s.focusDateLabel }} (tô nổi {{ s.employeeCode }})">Sơ duyệt →</a>
       </span>
     </div>
     <div class="lwc-focus-sub">

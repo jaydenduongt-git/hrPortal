@@ -96,6 +96,20 @@
       if (headDateEl) {
         headDateEl.textContent = tile.getAttribute("data-lwc-day-lbl-full") || tile.getAttribute("data-lwc-day-lbl") || "";
       }
+      var soboLink = cardEl.querySelector("[data-lwc-sobo-link]");
+      var tileIso = (tile.getAttribute("data-lwc-day-iso") || "").trim();
+      if (soboLink && tileIso) {
+        var empCode = soboLink.getAttribute("data-emp-code") || "";
+        var lblFull = tile.getAttribute("data-lwc-day-lbl-full") || tileIso;
+        soboLink.setAttribute(
+          "href",
+          "/duyet-cong/so-bo?tab=all&date_from=" + encodeURIComponent(tileIso) +
+            "&date_to=" + encodeURIComponent(tileIso) +
+            "&hl_emp=" + encodeURIComponent(empCode) +
+            "&hl_date=" + encodeURIComponent(tileIso)
+        );
+        soboLink.setAttribute("title", "Mở Sơ duyệt ngày " + lblFull + " (tô nổi " + empCode + ")");
+      }
       var hrsEl = cardEl.querySelector("[data-lwc-detail-hrs]");
       if (hrsEl) {
         var isLocked = tile.getAttribute("data-lwc-day-locked") === "1";

@@ -4393,6 +4393,7 @@ def fetch_employee_week_snapshot(
         days_out.append({
             "label": day_labels[i],
             "dateStr": d.strftime("%d/%m"),
+            "dateIso": d.isoformat(),
             "fullDateLabel": f"{day_labels[i]} {d.strftime('%d/%m/%Y')}",
             "shortTxt": short_txt,
             "dayHours": round(day_min / 60.0, 1) if day_is_locked else None,
