@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
+import json
 import math
 import unicodedata
 from collections.abc import Sequence
@@ -5431,71 +5432,99 @@ def fetch_prelim_review(
         counts_clauses.append('"attendanceDate" <= :cd1')
         counts_params["cd1"] = date_to
     counts_where_sql = " AND ".join(counts_clauses)
+    merged_params: dict[str, Any] = {**counts_params, **base_params, **params}
+    opt_keys = (
+        [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS and k != "passReason"]
+        if include_filter_options
+        else []
+    )
     filter_options: dict[str, list[str]] = {}
-    with engine.connect() as conn:
-        counts = conn.execute(
-            text(
-                f"""
-                SELECT
-                    COUNT(*)::INTEGER AS total,
-                    SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS attention,
-                    SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER AS good,
-                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS brd_good,
-                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_good,
-                    SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_good,
-                    SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_attn,
-                    SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_attn,
-                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" IN ('Missing Punch', 'Missing All Punches') AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_missing,
-                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'Excess Punches' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_excess,
-                    SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'No Name on Calendar' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_unscheduled,
-                    SUM(CASE WHEN "needsAttention" AND COALESCE("extraShiftFlag", FALSE) = TRUE AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_extra,
-                    SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_total,
-                    SUM(CASE WHEN "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_total,
-                    SUM(CASE WHEN "decisionStatus" IN ('DRAFT', 'PENDING') THEN 1 ELSE 0 END)::INTEGER AS pending,
-                    SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
-                FROM hr."vwPrelimReview"
-                WHERE {counts_where_sql}
-                """
-            ),
-            counts_params,
-        ).mappings().one()
-        opt_keys = (
-            [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS and k != "passReason"]
-            if include_filter_options
-            else []
+
+    opt_cte_sql = ""
+    opt_select_sql = "NULL::JSON"
+    opt_join_sql = ""
+    if opt_keys:
+        opt_exprs = ", ".join(
+            f"'{k}', COALESCE((SELECT ARRAY_AGG(v ORDER BY v) FROM ("
+            f"SELECT DISTINCT TRIM(CAST(\"{k}\" AS TEXT)) AS v "
+            f"FROM month_rows WHERE {base_where_sql} AND \"{k}\" IS NOT NULL AND TRIM(CAST(\"{k}\" AS TEXT)) <> '' "
+            f"ORDER BY v LIMIT 200) s_{idx}), ARRAY[]::TEXT[])"
+            for idx, k in enumerate(opt_keys)
         )
-        if opt_keys:
-            select_cols_sql = ", ".join(f'"{k}"' for k in opt_keys)
-            opt_rows = conn.execute(
-                text(f'SELECT {select_cols_sql} FROM hr."vwPrelimReview" WHERE {base_where_sql}'),
-                base_params,
-            ).mappings().all()
-            seen_opts: dict[str, set[str]] = {k: set() for k in opt_keys}
-            for orow in opt_rows:
-                for k in opt_keys:
-                    val = orow.get(k)
-                    if val is None:
-                        continue
-                    sval = str(val).strip()
-                    if sval:
-                        seen_opts[k].add(sval)
-            for k in opt_keys:
-                filter_options[k] = sorted(seen_opts[k])[:200]
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                text(
-                    f"""
-                    SELECT * FROM hr."vwPrelimReview"
-                    WHERE {where_sql}
-                    ORDER BY {order_sql}
-                    LIMIT :lim
-                    """
-                ),
-                params,
-            ).mappings().all()
-        ]
-    counts_dict = {k: int(v or 0) for k, v in counts.items()}
+        opt_cte_sql = f", opts_agg AS (SELECT json_build_object({opt_exprs}) AS __filter_opts_json)"
+        opt_select_sql = "o.__filter_opts_json"
+        opt_join_sql = "CROSS JOIN opts_agg o"
+
+    single_pass_sql = text(
+        f"""
+        WITH month_rows AS MATERIALIZED (
+            SELECT * FROM hr."vwPrelimReview"
+            WHERE {counts_where_sql}
+        ),
+        counts_agg AS (
+            SELECT json_build_object(
+                'total', COUNT(*)::INTEGER,
+                'attention', SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER,
+                'good', SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER,
+                'brd_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' THEN 1 ELSE 0 END)::INTEGER,
+                'kho_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'ban_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'kho_attn', SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'ban_attn', SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'exc_missing', SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" IN ('Missing Punch', 'Missing All Punches') AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER,
+                'exc_excess', SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'Excess Punches' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER,
+                'exc_unscheduled', SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" = 'No Name on Calendar' AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER,
+                'exc_extra', SUM(CASE WHEN "needsAttention" AND COALESCE("extraShiftFlag", FALSE) = TRUE AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER,
+                'kho_total', SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'ban_total', SUM(CASE WHEN "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'pending', SUM(CASE WHEN "decisionStatus" IN ('DRAFT', 'PENDING') THEN 1 ELSE 0 END)::INTEGER,
+                'approved', SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER
+            ) AS __counts_json
+            FROM month_rows
+        ),
+        filtered_rows AS (
+            SELECT TRUE AS __has_row, ROW_NUMBER() OVER (ORDER BY {order_sql}) AS __rn, *
+            FROM month_rows
+            WHERE {where_sql}
+            ORDER BY {order_sql}
+            LIMIT :lim
+        ){opt_cte_sql}
+        SELECT
+            CASE WHEN f.__rn = 1 OR f.__rn IS NULL THEN c.__counts_json END AS __counts_json,
+            CASE WHEN f.__rn = 1 OR f.__rn IS NULL THEN {opt_select_sql} END AS __filter_opts_json,
+            f.*
+        FROM counts_agg c
+        {opt_join_sql}
+        LEFT JOIN filtered_rows f ON TRUE
+        ORDER BY f.__rn NULLS FIRST
+        """
+    )
+
+    with engine.connect() as conn:
+        raw_rows = conn.execute(single_pass_sql, merged_params).mappings().all()
+
+    first = raw_rows[0] if raw_rows else {}
+    raw_counts = first.get("__counts_json") or {}
+    if isinstance(raw_counts, str):
+        raw_counts = json.loads(raw_counts)
+    raw_opts = first.get("__filter_opts_json")
+    if opt_keys and raw_opts:
+        parsed_opts = json.loads(raw_opts) if isinstance(raw_opts, str) else raw_opts
+        for k in opt_keys:
+            filter_options[k] = list(parsed_opts.get(k) or [])
+
+    rows: list[dict[str, Any]] = []
+    for r in raw_rows:
+        if not r.get("__has_row"):
+            continue
+        item = dict(r)
+        item.pop("__counts_json", None)
+        item.pop("__filter_opts_json", None)
+        item.pop("__has_row", None)
+        item.pop("__rn", None)
+        rows.append(item)
+
+    counts_dict = {k: int(v or 0) for k, v in raw_counts.items()}
     total_cnt = counts_dict.get("total", 0)
     ready_cnt = counts_dict.get("brd_good", 0) + counts_dict.get("approved", 0)
     counts_dict["readiness_pct"] = int(round((ready_cnt / total_cnt) * 100)) if total_cnt > 0 else 100

@@ -362,17 +362,33 @@ def require_writes_enabled(settings: Settings = Depends(get_settings)) -> None:
         )
 
 
-def make_csrf_token(user: PortalUser, settings: Settings) -> str:
+def _raw_csrf_digest(user: PortalUser, settings: Settings) -> bytes:
     msg = f"{user.email}|{user.role_code}".encode("utf-8")
     key = settings.effective_csrf_secret().encode("utf-8")
-    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+    return hmac.new(key, msg, hashlib.sha256).digest()
+
+
+def make_csrf_token(user: PortalUser, settings: Settings) -> str:
+    """Return a BREACH-safe per-response XOR-masked HMAC CSRF token (128 hex chars)."""
+    digest = _raw_csrf_digest(user, settings)
+    pad = secrets.token_bytes(len(digest))
+    masked = bytes(a ^ b for a, b in zip(digest, pad))
+    return (pad + masked).hex()
 
 
 def verify_csrf(request: Request, user: PortalUser, settings: Settings, form_token: str = "") -> None:
-    """Verify HMAC CSRF token + Origin/Referer host on mutating POST requests."""
-    expected = make_csrf_token(user, settings)
+    """Verify masked HMAC CSRF token + Origin/Referer host on mutating POST requests."""
+    expected = _raw_csrf_digest(user, settings)
     provided = (request.headers.get("X-CSRF-Token") or form_token or "").strip()
-    if not provided or not hmac.compare_digest(provided, expected):
+    unmasked: bytes | None = None
+    if len(provided) == 128:
+        try:
+            raw = bytes.fromhex(provided)
+            pad, masked = raw[:32], raw[32:]
+            unmasked = bytes(a ^ b for a, b in zip(masked, pad))
+        except ValueError:
+            unmasked = None
+    if unmasked is None or not hmac.compare_digest(unmasked, expected):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Mã bảo mật CSRF không hợp lệ hoặc bị thiếu.",
