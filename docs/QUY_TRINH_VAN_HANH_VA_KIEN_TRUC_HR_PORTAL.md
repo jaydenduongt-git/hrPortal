@@ -56,7 +56,7 @@ flowchart LR
 1. **Bước 1 — Update from MITA (`/sync`):**
    - Nhấn badge **`Update from MITA`** trên thanh trên cùng (hoặc `/sync`).
    - Hệ thống kéo chỉ đọc từ `MITACOSQL`: `NHANVIEN`, `CheckInOut`, `CaLamViecNew`.
-   - `syncEmployeePayroll.py` tự động **bỏ qua không ghi đè và không soft-close** mọi dòng thuộc ngày đã **`LOCKED`** hoặc bản ghi đã **`APPROVED`**, và báo cáo `skippedProtected`.
+   - `syncEmployeePayroll.py` chỉ đồng bộ nhân sự (`NHANVIEN`, SCD2) và kiểm tra giữ nguyên số lượt chấm MITA gốc; luồng copy bảng lương cũ `dbo.tbl_AttendancePayrollFinal` (`sync_payroll=True`) đã **ngưng dùng (retired, fail-closed bằng `ValueError`)**. HR Portal sở hữu toàn bộ quyết định công/lương cuối cùng.
 2. **Bước 2 — Kiểm tra & Sơ duyệt (`/duyet-cong/so-bo`):**
    - Tự động hiển thị các trường hợp cần xử lý (`Missed Clock…`, `Excess Punches`, `No Punch`, `No Name on Calendar`, và các cờ BRD).
    - Chọn cột hiển thị (`Chọn cột hiển thị`) — lựa chọn gần nhất được lưu tự động theo trình duyệt (cookie `pmk_cols_prelim_review` + `localStorage`).
