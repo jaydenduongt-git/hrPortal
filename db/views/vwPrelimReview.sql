@@ -75,6 +75,8 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                     ELSE COALESCE(pa."punchCount", 0)
                 END AS "punchCount",
                 CASE
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 AND row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN ov."overrideMinutes"
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
                     WHEN count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate") = 2 AND COALESCE(pa."punchCount", 0) = 4 THEN GREATEST(0::numeric, floor(EXTRACT(epoch FROM
                     CASE
                         WHEN row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN pa."punchTsArr"[2] - pa."punchTsArr"[1]
@@ -85,6 +87,8 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                     ELSE 0
                 END AS "totalWorkingMin",
                 CASE
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 AND row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN LEAST(ov."overrideMinutes", 480)
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
                     WHEN count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate") = 2 AND COALESCE(pa."punchCount", 0) = 4 THEN GREATEST(0, GREATEST(0::numeric, floor(EXTRACT(epoch FROM
                     CASE
                         WHEN row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN pa."punchTsArr"[2] - pa."punchTsArr"[1]
@@ -103,6 +107,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                     ELSE 0
                 END AS "dayMin",
                 CASE
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
                     WHEN count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate") = 2 AND COALESCE(pa."punchCount", 0) = 4 THEN
                     CASE
                         WHEN row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN hr."fnNightOverlapMin"(pa."punchTsArr"[1], pa."punchTsArr"[2])
@@ -112,6 +117,8 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                     ELSE 0
                 END AS "nightMin",
                 CASE
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 AND row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN GREATEST(0, ov."overrideMinutes" - 480)
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
                     WHEN count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate") = 2 AND COALESCE(pa."punchCount", 0) = 4 THEN GREATEST(0, GREATEST(0::numeric, floor(EXTRACT(epoch FROM
                     CASE
                         WHEN row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN pa."punchTsArr"[2] - pa."punchTsArr"[1]
@@ -122,6 +129,8 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                     ELSE 0
                 END AS "otMin",
                 CASE
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 AND row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN LEAST(1.00, round(ov."overrideMinutes"::numeric / 480.0, 2))::numeric(10,2)
+                    WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0.00::numeric(10,2)
                     WHEN count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate") = 2 AND COALESCE(pa."punchCount", 0) = 4 THEN LEAST(1.00, round(GREATEST(0::numeric, floor(EXTRACT(epoch FROM
                     CASE
                         WHEN row_number() OVER (PARTITION BY sa."employeeId", sa."attendanceDate" ORDER BY t."startLocal", sa."assignmentId") = 1 THEN pa."punchTsArr"[2] - pa."punchTsArr"[1]
@@ -220,6 +229,11 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                  LIMIT 1) pn ON true
              LEFT JOIN punch_agg pa ON pa."employeeCode"::text = e."employeeCode"::text AND pa."attendanceDate" = sa."attendanceDate"
              LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = sa."employeeId" AND d."attendanceDate" = sa."attendanceDate" AND d."shiftCode"::text = t."shiftCode"::text AND d."validToDate" IS NULL
+             LEFT JOIN LATERAL ( SELECT o."overrideMinutes"
+                   FROM hr."coreBrdEmployeeOverride" o
+                  WHERE o."employeeCode"::text = e."employeeCode"::text AND o."ruleCode"::text = 'AUTO_10H'::text AND o."effectiveFrom" <= sa."attendanceDate" AND (o."effectiveTo" IS NULL OR o."effectiveTo" >= sa."attendanceDate")
+                  ORDER BY o."effectiveFrom" DESC, o."overrideId" DESC
+                 LIMIT 1) ov ON true
           WHERE sa."attendanceDate" < timezone('Asia/Ho_Chi_Minh'::text, now())::date AND (EXISTS ( SELECT 1
                    FROM hr."coreScheduleDayLock" dl
                   WHERE dl."branchId" = sv."branchId" AND dl."attendanceDate" = sa."attendanceDate" AND dl."isLocked" = true))
@@ -244,7 +258,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                 ELSE COALESCE(pa."computedWorkMin", 0)
             END AS "totalWorkingMin",
             CASE
-                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN ov."overrideMinutes"
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN LEAST(ov."overrideMinutes", 480)
                 ELSE GREATEST(0, COALESCE(pa."computedWorkMin", 0) - COALESCE(pa."computedNightMin", 0) - GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480))
             END AS "dayMin",
             CASE
@@ -252,7 +266,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                 ELSE COALESCE(pa."computedNightMin", 0)
             END AS "nightMin",
             CASE
-                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN GREATEST(0, ov."overrideMinutes" - 480)
                 ELSE GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480)
             END AS "otMin",
             CASE
@@ -308,7 +322,11 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                   ORDER BY al."aliasId" DESC
                  LIMIT 1) pn ON true
              LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = e."employeeId" AND d."attendanceDate" = pa."attendanceDate" AND d."shiftCode"::text = 'UNSCHEDULED'::text AND d."validToDate" IS NULL
-             LEFT JOIN hr."vwBrdEmployeeOverrideCurrent" ov ON ov."employeeCode"::text = e."employeeCode"::text AND ov."ruleCode"::text = 'AUTO_10H'::text
+             LEFT JOIN LATERAL ( SELECT o."overrideMinutes"
+                   FROM hr."coreBrdEmployeeOverride" o
+                  WHERE o."employeeCode"::text = e."employeeCode"::text AND o."ruleCode"::text = 'AUTO_10H'::text AND o."effectiveFrom" <= pa."attendanceDate" AND (o."effectiveTo" IS NULL OR o."effectiveTo" >= pa."attendanceDate")
+                  ORDER BY o."effectiveFrom" DESC, o."overrideId" DESC
+                 LIMIT 1) ov ON true
           WHERE NOT (EXISTS ( SELECT 1
                    FROM hr."coreShiftAssignment" sa
                      JOIN hr."coreSchedVersion" sv ON sv."versionId" = sa."versionId"

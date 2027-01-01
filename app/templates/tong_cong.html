@@ -23,6 +23,12 @@
 
 {{ active_filters_strip(active_filters, clear_url) }}
 
+{% if matrix.truncated %}
+<div class="banner banner-warn">
+  ⚠ Dữ liệu tháng này vượt giới hạn 5.000 dòng — bảng và tổng đang hiển thị một phần dữ liệu. Vui lòng lọc theo chi nhánh hoặc từ khóa để xem đầy đủ.
+</div>
+{% endif %}
+
 <div class="pager-bar">
   <span>Tổng: <strong>{{ matrix.grandTotal.employees }}</strong> nhân viên · <strong>{{ '%.1f' | format(matrix.grandTotal.totalHours) }}</strong> giờ làm · <strong>{{ '%.1f' | format(matrix.grandTotal.otHours) }}</strong> giờ OT · <strong>{{ '%.2f' | format(matrix.grandTotal.totalManDay) }}</strong> công</span>
   <div class="pager-actions">

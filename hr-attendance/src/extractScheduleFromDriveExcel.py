@@ -23,6 +23,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
 import unicodedata
 import urllib.parse
@@ -547,10 +548,17 @@ def download_drive_excel(file_meta: dict[str, Any], token: str, dest_dir: Path) 
         got_md5 = hashlib.md5(payload).hexdigest()  # noqa: S324 - Drive API uses MD5 checksum
         if got_md5 != want_md5:
             raise LayoutError(f"MD5 mismatch for {safe_name}: got={got_md5} want={want_md5}")
-    dest = dest_dir / safe_name
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    tmp.write_bytes(payload)
-    os.replace(tmp, dest)
+    safe_fid = re.sub(r"[^\w\-]", "_", fid)
+    dest = dest_dir / f"{safe_fid}_{safe_name}"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{safe_fid}.", suffix=".part", dir=str(dest_dir))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+        os.replace(tmp, dest)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return dest
 
 

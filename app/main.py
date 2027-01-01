@@ -6,6 +6,7 @@ import asyncio
 import csv
 import datetime
 import json
+import threading
 import re
 import html
 import io
@@ -440,6 +441,15 @@ def _build_active_filters(base_path: str, params: dict[str, Any]) -> list[dict[s
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     get_settings().validate_startup_security()
     yield
+
+
+_DRIVE_IMPORT_THREAD_LOCK = threading.Lock()
+
+
+def _extract_drive_excel_rows_serialized(fn, **kwargs):
+    """Hold a thread lock for the full worker lifetime (survives asyncio cancellation)."""
+    with _DRIVE_IMPORT_THREAD_LOCK:
+        return fn(**kwargs)
 
 
 def create_app() -> FastAPI:
@@ -5051,6 +5061,7 @@ def create_app() -> FastAPI:
             return HTMLResponse(content='<div class="banner banner-warn">Vui lòng chọn một file .xlsx trên Google Drive.</div>')
         try:
             extracted = await asyncio.to_thread(
+                _extract_drive_excel_rows_serialized,
                 extract_drive_excel_rows,
                 folder_id=DEFAULT_DRIVE_FOLDER_ID,
                 file_id=file_id,
@@ -5059,7 +5070,7 @@ def create_app() -> FastAPI:
                 selected_tabs=selected_tabs or None,
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("drive_import_preview failed file_id=%s err=%s", file_id, exc)
+            logger.warning("drive_import_preview failed err_type=%s", type(exc).__name__)
             return HTMLResponse(
                 content='<div class="banner banner-warn">Không đọc được file Excel từ Drive. Vui lòng kiểm tra file/tab và thử lại.</div>'
             )
@@ -5119,7 +5130,9 @@ def create_app() -> FastAPI:
         branch = form.get("branch", "CN1").strip().upper() or "CN1"
         week = form.get("week", "").strip()
         try:
-            extracted = extract_drive_excel_rows(
+            extracted = await asyncio.to_thread(
+                _extract_drive_excel_rows_serialized,
+                extract_drive_excel_rows,
                 folder_id=DEFAULT_DRIVE_FOLDER_ID,
                 file_id=file_id,
                 target_week=target_week,
@@ -5236,7 +5249,8 @@ def create_app() -> FastAPI:
                 f"giữ lại {len(unresolved)} tên chưa gắn mã NV để HR xử lý."
             )
         except Exception as exc:  # noqa: BLE001
-            msg = f"Không thể import Excel từ Drive: {str(exc)}"
+            logger.warning("drive_import_commit failed err_type=%s", type(exc).__name__)
+            msg = "Không thể hoàn tất import Excel từ Drive. Vui lòng kiểm tra lịch hiện tại trước khi thử lại."
         params = {"group": grp, "branch": branch, "msg": msg}
         if week:
             params["week"] = week
