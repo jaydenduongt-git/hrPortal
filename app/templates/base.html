@@ -56,6 +56,7 @@
       'rules': [('Chấm công', '/rules'), ('Kiểm soát & Đồng bộ', '/rules'), ('Quy tắc nghiệp vụ', '')],
       'sync': [('Chấm công', '/sync'), ('Kiểm soát & Đồng bộ', '/sync'), ('Đồng bộ MITA', '')],
       'dq': [('Chấm công', '/dq'), ('Kiểm soát & Đồng bộ', '/dq'), ('DQ Scorecard', '')],
+      'admin_security': [('Chấm công', '/admin/bao-mat'), ('Quản trị', ''), ('Bảo mật & Phân quyền', '')],
       'lich': [('Lịch', '/lich?group=' ~ (active_group|default('KHO_HANG'))), ('Bán Hàng' if active_group|default('KHO_HANG') == 'BAN_HANG' else 'Kho Hàng', '')],
       'aliases': [('Lịch', '/lich?group=KHO_HANG'), ('Danh Sách NV', '')],
       'lich_rules': [('Lịch', '/lich?group=KHO_HANG'), ('Bảng Nguyên tắc', '')],
@@ -85,7 +86,7 @@
     </details>
 
     <details class="nav-group">
-      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'chot_cong', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
+      <summary class="{{ 'active' if active_nav in ('cockpit', 'risk', 'fraud', 'prelim_review', 'reviewed_ledger', 'chot_cong', 'explorer', 'summary', 'tong_cong', 'detail_emp', 'workhours', 'rule_trace', 'adjustments', 'rules', 'sync', 'dq', 'admin_security') else '' }}">Chấm công <span class="nav-caret">▾</span></summary>
       <div class="nav-menu nav-menu-cascade">
         <details class="nav-subgroup">
           <summary class="{{ 'active' if active_nav in ('prelim_review', 'reviewed_ledger', 'chot_cong') else '' }}">1. Duyệt công <span class="nav-arrow">▸</span></summary>
@@ -119,13 +120,16 @@
         </details>
 
         <details class="nav-subgroup">
-          <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules', 'sync', 'dq') else '' }}">Quản trị <span class="nav-arrow">▸</span></summary>
+          <summary class="{{ 'active' if active_nav in ('rule_trace', 'adjustments', 'rules', 'sync', 'dq', 'admin_security') else '' }}">Quản trị <span class="nav-arrow">▸</span></summary>
           <div class="nav-submenu">
             <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}"{% if active_nav == 'adjustments' %} aria-current="page"{% endif %}>Yêu cầu điều chỉnh</a>
             <a href="/rules" class="{{ 'active' if active_nav == 'rules' else '' }}"{% if active_nav == 'rules' %} aria-current="page"{% endif %}>Quy tắc &amp; Giải trình</a>
             {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') %}
               <a href="/sync" class="{{ 'active' if active_nav == 'sync' else '' }}"{% if active_nav == 'sync' %} aria-current="page"{% endif %}>Đồng bộ MITA</a>
               <a href="/dq" class="{{ 'active' if active_nav == 'dq' else '' }}"{% if active_nav == 'dq' %} aria-current="page"{% endif %}>DQ Scorecard</a>
+            {% endif %}
+            {% if user.role_code == 'FOUNDER' %}
+              <a href="/admin/bao-mat" class="{{ 'active' if active_nav == 'admin_security' else '' }}"{% if active_nav == 'admin_security' %} aria-current="page"{% endif %}>Bảo mật &amp; Phân quyền</a>
             {% endif %}
           </div>
         </details>

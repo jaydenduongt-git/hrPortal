@@ -5308,6 +5308,80 @@ def fetch_prelim_review(
     }
 
 
+def fetch_portal_users_admin(engine: Engine) -> list[dict[str, Any]]:
+    """Read-only list of portal users for FOUNDER security screen (never exposes pinHash)."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT
+                    "portalUserId", email, "employeeId", "employeeCode", "displayName",
+                    "branchCode", "roleCode", "branchScope", "isActive",
+                    "lastLoginDate", "loginMethod", "hasPin", "pinFailedCount",
+                    "pinLockedUntilDate", "createdDate", "updatedDate"
+                FROM hr."vwPortalUsersAdmin"
+                ORDER BY "isActive" DESC, "roleCode" ASC, email ASC
+                """
+            )
+        ).mappings().all()
+        return [dict(r) for r in rows]
+
+
+def fetch_role_permission_matrix(engine: Engine) -> list[dict[str, Any]]:
+    """Read-only RBAC matrix directly from PostgreSQL hr.\"coreRolePermission\"."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT "roleCode", "permissionCode", "scopeCode"
+                FROM hr."vwRolePermission"
+                ORDER BY "roleCode" ASC, "permissionCode" ASC
+                """
+            )
+        ).mappings().all()
+        return [dict(r) for r in rows]
+
+
+def admin_set_portal_user_role(
+    write_engine: Engine,
+    *,
+    email: str,
+    employee_code: str,
+    role_code: str,
+    branch_scope: str,
+    is_active: bool,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Upsert portal user role via FOUNDER-only SECURITY DEFINER fn."""
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT * FROM hr."fnAdminSetPortalUserRole"(
+                    CAST(:email AS VARCHAR),
+                    CAST(:employee_code AS VARCHAR),
+                    CAST(:role_code AS VARCHAR),
+                    CAST(:branch_scope AS VARCHAR),
+                    CAST(:is_active AS BOOLEAN),
+                    CAST(:actor_email AS VARCHAR),
+                    CAST(:actor_role AS VARCHAR)
+                )
+                """
+            ),
+            {
+                "email": email.strip().lower(),
+                "employee_code": employee_code.strip().upper(),
+                "role_code": role_code.strip().upper(),
+                "branch_scope": branch_scope.strip(),
+                "is_active": bool(is_active),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        return dict(row)
+
+
 def fetch_brd_ssot_config(engine: Engine) -> dict[str, Any]:
     """Read BRD rule parameters and employee overrides from PostgreSQL SSOT views."""
     rules: dict[str, int] = {}

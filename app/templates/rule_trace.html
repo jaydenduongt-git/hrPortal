@@ -62,7 +62,7 @@
         <td class="num">{{ r.totalWorkingMin }}</td>
         <td>{{ r.punchStatusFlag or '—' }}</td>
         <td>
-          {% if r.employeeCode in ('PMK00018', 'PMK00062') %}
+          {% if r.employeeCode in auto_10h_codes %}
             <span class="badge badge-info">BRD_AUTO_10H</span>
           {% endif %}
           {% if r.shiftCode and 'TX' in r.shiftCode.upper() %}

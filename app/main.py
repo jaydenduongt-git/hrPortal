@@ -85,8 +85,11 @@ from app.db import (
     parse_prelim_columns,
     fetch_day_so_bo_summary,
     fetch_mita_punch_days,
+    admin_set_portal_user_role,
     fetch_brd_ssot_config,
+    fetch_portal_users_admin,
     fetch_prelim_review,
+    fetch_role_permission_matrix,
     fetch_prelim_brd_context,
     fetch_reviewed_ledger,
     fetch_rotation_pattern_options,
@@ -667,6 +670,7 @@ def create_app() -> FastAPI:
                 "user": user,
                 "active_nav": "rule_trace",
                 "page_title": "Giải trình quy tắc",
+                "auto_10h_codes": fetch_brd_ssot_config(engine)["auto_10h_codes"],
                 "pager": pager,
                 "all_years": ALL_YEARS,
                 "all_months": ALL_MONTHS,
@@ -4660,6 +4664,74 @@ def create_app() -> FastAPI:
         sep = "&" if "?" in safe_ret else "?"
         return RedirectResponse(
             url=f"{safe_ret}{sep}{urlencode({'msg': msg})}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    @application.get("/admin/bao-mat", response_class=HTMLResponse)
+    def admin_security_page(
+        request: Request,
+        msg: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        settings = get_settings()
+        role_options = [
+            "EMPLOYEE",
+            "AUDITOR",
+            "HR",
+            "APPROVER_BAN_HANG",
+            "APPROVER_KHO_HANG",
+            "OPS_PAYROLL",
+            "FOUNDER",
+        ]
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="admin_security.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "admin_security",
+                "page_title": "Bảo mật & Phân quyền",
+                "users": fetch_portal_users_admin(engine),
+                "role_permissions": fetch_role_permission_matrix(engine),
+                "role_options": role_options,
+                "msg": msg.strip(),
+                "csrf_token": make_csrf_token(user, settings),
+            },
+        )
+
+    @application.post("/api/admin/bao-mat/role")
+    async def api_admin_set_role(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        email = form.get("email", "").strip().lower()
+        emp_code = form.get("employee_code", "").strip().upper()
+        role_code = form.get("role_code", "").strip().upper()
+        branch_scope = form.get("branch_scope", "").strip()
+        is_active = form.get("is_active", "") == "1"
+        try:
+            res = admin_set_portal_user_role(
+                get_write_engine(),
+                email=email,
+                employee_code=emp_code,
+                role_code=role_code,
+                branch_scope=branch_scope,
+                is_active=is_active,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            st_lbl = "Hoạt động" if res["isActive"] else "Đã khóa"
+            msg = f"✓ Đã cập nhật {res['email']} → {res['roleCode']} ({st_lbl})."
+        except DBAPIError as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể cập nhật quyền: {orig_msg}"
+        return RedirectResponse(
+            url=f"/admin/bao-mat?{urlencode({'msg': msg})}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 

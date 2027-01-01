@@ -182,6 +182,7 @@ routes = [
     "/fraud",
     "/my",
     "/my?emp=PMK00010",
+    "/admin/bao-mat",
 ]
 with TestClient(create_app(), raise_server_exceptions=True) as client:
     for path in routes:
@@ -201,11 +202,80 @@ print(f"[portal-gate] OK: FastAPI GET smoke clean (lifespan + no-redirect, {len(
         raise SystemExit(2)
 
 
+HARDCODED_BRD_EMP_RE = re.compile(r"\b(PMK00018|PMK00062)\b")
+
+
+def check_no_hardcoded_brd_codes() -> None:
+    """Block hardcoded AUTO_10H employee codes in executable Python/Jinja (SSOT is DB)."""
+    targets = _list_python_files() + [ROOT / "app/templates/rule_trace.html"]
+    violations: list[str] = []
+    for path in targets:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if HARDCODED_BRD_EMP_RE.search(text):
+            violations.append(str(path.relative_to(ROOT)))
+    if violations:
+        print(
+            f"[portal-gate] FAIL: hardcoded BRD AUTO_10H employee code(s) found in: {', '.join(violations)}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    print(f"[portal-gate] OK: 0 hardcoded AUTO_10H employee codes ({len(targets)} files)")
+
+
+def check_secdef_hygiene() -> None:
+    """Verify 0 SECURITY DEFINER functions in hr have personal owner or PUBLIC EXECUTE."""
+    if not PY_CANDIDATE.is_file():
+        print(f"[portal-gate] FAIL: missing venv python {PY_CANDIDATE}", file=sys.stderr)
+        raise SystemExit(2)
+    sql_check = r"""
+import sys
+from sqlalchemy import text
+from app.db import get_engine
+
+eng = get_engine()
+with eng.connect() as conn:
+    bad_owner = conn.execute(text('''
+        SELECT p.proname, pg_get_userbyid(p.proowner)
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'hr' AND p.prosecdef
+          AND pg_get_userbyid(p.proowner) <> 'hr_adjust_owner'
+        ORDER BY p.proname
+    ''')).fetchall()
+    bad_pub = conn.execute(text('''
+        SELECT p.proname
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'hr' AND p.prosecdef
+          AND has_function_privilege('public', p.oid, 'EXECUTE')
+        ORDER BY p.proname
+    ''')).fetchall()
+    total = conn.execute(text('''
+        SELECT count(*)
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'hr' AND p.prosecdef
+    ''')).scalar_one()
+if bad_owner or bad_pub or total == 0:
+    print(f"SECDEF FAIL: total={total} bad_owner={bad_owner} bad_pub={bad_pub}", file=sys.stderr)
+    sys.exit(2)
+print(f"[portal-gate] OK: SECURITY DEFINER hygiene clean ({total} fns, 0 personal owner, 0 PUBLIC EXEC)")
+"""
+    res = subprocess.run([str(PY_CANDIDATE), "-c", sql_check], cwd=ROOT, check=False)
+    if res.returncode != 0:
+        print("[portal-gate] FAIL: SECURITY DEFINER hygiene check failed", file=sys.stderr)
+        raise SystemExit(2)
+
+
 def main() -> int:
     check_ruff_f821_e9()
     check_py_compile()
     check_zero_inline_styles()
+    check_no_hardcoded_brd_codes()
     check_migration_view_grants()
+    check_secdef_hygiene()
     check_unit_tests()
     check_fastapi_smoke()
     return 0

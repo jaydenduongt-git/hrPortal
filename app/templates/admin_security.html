@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Bảo mật &amp; Phân quyền</h1>
+    <p class="muted">Nguồn phân quyền duy nhất tại PostgreSQL (<code>hr."corePortalUser"</code> &amp; <code>hr."coreRolePermission"</code>) — chỉ <strong>FOUNDER</strong> được thay đổi.</p>
+  </div>
+</section>
+
+{% if msg %}
+  <div class="banner banner-info u-mb-12">{{ msg }}</div>
+{% endif %}
+
+<section class="card u-mb-16">
+  <h2>Thêm / Cấp quyền người dùng</h2>
+  <form method="post" action="/api/admin/bao-mat/role" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Email
+      <input type="email" name="email" required placeholder="vd: lead.banhang@pmk.vn">
+    </label>
+    <label>Mã NV (tuỳ chọn)
+      <input type="text" name="employee_code" placeholder="PMK00001">
+    </label>
+    <label>Vai trò
+      <select name="role_code" required>
+        {% for rc in role_options %}
+          <option value="{{ rc }}">{{ rc }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Phạm vi CN (tuỳ chọn)
+      <input type="text" name="branch_scope" placeholder="CN1,CN2">
+    </label>
+    <label class="pr-chk">
+      <input type="checkbox" name="is_active" value="1" checked> Hoạt động
+    </label>
+    <button type="submit" class="btn btn-primary">Lưu phân quyền</button>
+  </form>
+</section>
+
+<section class="card u-mb-16">
+  <h2>Danh sách tài khoản ({{ users | length }})</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>Mã NV</th>
+          <th>Họ tên</th>
+          <th>CN</th>
+          <th>Vai trò hiện tại</th>
+          <th>Trạng thái</th>
+          <th>PIN</th>
+          <th>Đăng nhập gần nhất</th>
+          <th>Cập nhật nhanh</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td><strong>{{ u.email }}</strong></td>
+            <td><code>{{ u.employeeCode or '—' }}</code></td>
+            <td>{{ u.displayName or '—' }}</td>
+            <td><code>{{ u.branchCode or '—' }}</code></td>
+            <td><span class="lich-status-pill pr-pill-sm is-pending">{{ u.roleCode }}</span></td>
+            <td>
+              {% if u.isActive %}
+                <span class="lich-status-pill pr-pill-sm is-pub">Hoạt động</span>
+              {% else %}
+                <span class="lich-status-pill pr-pill-sm is-lock">Đã khóa</span>
+              {% endif %}
+            </td>
+            <td>{% if u.hasPin %}Có{% else %}—{% endif %}</td>
+            <td>{{ u.lastLoginDate.strftime('%d/%m/%Y %H:%M') if u.lastLoginDate else '—' }}</td>
+            <td>
+              <form method="post" action="/api/admin/bao-mat/role" class="lich-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="email" value="{{ u.email }}">
+                <input type="hidden" name="employee_code" value="{{ u.employeeCode or '' }}">
+                <input type="hidden" name="branch_scope" value="{{ u.branchScope or '' }}">
+                <select name="role_code" aria-label="Vai trò cho {{ u.email }}">
+                  {% for rc in role_options %}
+                    <option value="{{ rc }}"{% if rc == u.roleCode %} selected{% endif %}>{{ rc }}</option>
+                  {% endfor %}
+                </select>
+                <label class="pr-chk">
+                  <input type="checkbox" name="is_active" value="1"{% if u.isActive %} checked{% endif %}> Bật
+                </label>
+                <button type="submit" class="btn pr-btn-xs">Lưu</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="muted">Chưa có tài khoản nào trong <code>hr."corePortalUser"</code>.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Ma trận quyền RBAC (<code>hr."coreRolePermission"</code>)</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Vai trò</th>
+          <th>Quyền</th>
+          <th>Phạm vi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rp in role_permissions %}
+          <tr>
+            <td><code>{{ rp.roleCode }}</code></td>
+            <td><code>{{ rp.permissionCode }}</code></td>
+            <td><span class="lich-status-pill pr-pill-sm is-draft">{{ rp.scopeCode }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
