@@ -62,7 +62,7 @@ def make_session_token(user: PortalUser, settings: Settings, ttl_seconds: int = 
     }
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    key = settings.effective_csrf_secret().encode("utf-8")
+    key = settings.effective_session_secret().encode("utf-8")
     sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{b64}.{sig}"
 
@@ -75,7 +75,7 @@ def parse_session_token(token: str, settings: Settings) -> PortalUser | None:
     b64, sig = raw_tok.rsplit(".", 1)
     if not b64 or not sig:
         return None
-    key = settings.effective_csrf_secret().encode("utf-8")
+    key = settings.effective_session_secret().encode("utf-8")
     expected_sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected_sig):
         return None

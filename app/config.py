@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # Writes are FAIL-CLOSED (503) in DevAuth unless explicitly opted in locally.
     allow_local_dev_writes: bool = False
     csrf_secret: str = ""
+    session_secret: str = ""
 
     # Server-side local DevAuth identity (client headers are NEVER trusted).
     dev_user_email: str = "founder@local.pmk"
@@ -51,6 +52,12 @@ class Settings(BaseSettings):
             return self.csrf_secret.strip()
         # Ephemeral per-process secret for local runs when not supplied via env.
         return _PROCESS_CSRF_SECRET
+
+    def effective_session_secret(self) -> str:
+        if self.session_secret.strip():
+            return self.session_secret.strip()
+        # Dedicated ephemeral per-process secret for local runs (decoupled from CSRF_SECRET).
+        return _PROCESS_SESSION_SECRET
 
     def validate_startup_security(self) -> None:
         """Fail closed when DevAuth or local writes are used outside a strict local loopback env."""
@@ -66,6 +73,8 @@ class Settings(BaseSettings):
                 raise RuntimeError("IapAuth refused to start: IAP_EXPECTED_AUDIENCE must be configured.")
             if not self.csrf_secret.strip():
                 raise RuntimeError("IapAuth refused to start: CSRF_SECRET must be configured (Secret Manager).")
+            if not self.session_secret.strip():
+                raise RuntimeError("IapAuth refused to start: SESSION_SECRET must be configured (Secret Manager).")
             if self.allow_local_dev_writes:
                 raise RuntimeError("ALLOW_LOCAL_DEV_WRITES cannot be enabled when AUTH_MODE=iap.")
         else:
@@ -77,6 +86,7 @@ class Settings(BaseSettings):
 
 
 _PROCESS_CSRF_SECRET = secrets.token_hex(32)
+_PROCESS_SESSION_SECRET = secrets.token_hex(32)
 
 
 @lru_cache(maxsize=1)

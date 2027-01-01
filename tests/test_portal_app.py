@@ -52,7 +52,7 @@ class PortalStartupSecurityTests(unittest.TestCase):
         s1 = Settings(auth_mode="dev", app_env="staging", bind_host="127.0.0.1", allow_local_dev_writes=True)
         with self.assertRaises(RuntimeError):
             s1.validate_startup_security()
-        s2 = Settings(auth_mode="iap", app_env="prod", iap_expected_audience="aud", csrf_secret="test-csrf-secret", allow_local_dev_writes=True)
+        s2 = Settings(auth_mode="iap", app_env="prod", iap_expected_audience="aud", csrf_secret="test-csrf-secret", session_secret="test-session-secret", allow_local_dev_writes=True)
         with self.assertRaisesRegex(RuntimeError, "ALLOW_LOCAL_DEV_WRITES"):
             s2.validate_startup_security()
 
