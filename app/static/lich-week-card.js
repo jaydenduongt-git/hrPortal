@@ -295,7 +295,7 @@
     fetch(url, { headers: { "HX-Request": "true" } })
       .then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (html) {
-        cache.set(key, html);
+        if (html) cache.set(key, html);
         if (!html || activeChip !== chip || !chip.isConnected) return;
         if (document.querySelector(".lich-cell-editor")) return;
         ensureCard().innerHTML = html;

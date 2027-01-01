@@ -445,17 +445,14 @@ def _load_target_week_approval_statuses(pg_eng, week_monday: datetime.date) -> d
 
 
 def _load_locked_attendance_dates(pg_eng) -> set[datetime.date]:
-    try:
-        with pg_eng.connect() as conn:
-            rows = conn.execute(
-                text(
-                    'SELECT DISTINCT "attendanceDate" FROM hr."coreAttendanceDayLock" '
-                    'WHERE "isLocked" = TRUE AND "scheduleGroup" = \'ALL\''
-                )
-            ).fetchall()
-        return {r[0] for r in rows}
-    except Exception:
-        return set()
+    with pg_eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                'SELECT DISTINCT "attendanceDate" FROM hr."coreAttendanceDayLock" '
+                'WHERE "isLocked" = TRUE AND "scheduleGroup" = \'ALL\''
+            )
+        ).fetchall()
+    return {r[0] for r in rows}
 
 
 def _load_protected_payroll_months(pg_eng) -> set[datetime.date]:

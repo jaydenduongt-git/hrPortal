@@ -683,7 +683,20 @@
             syncPinUI();
           })
           .catch(function (err) {
-            host.innerHTML = '<div class="pr-modal-card"><p class="muted">Không tải được popup (' + String(err) + ').</p><button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Đóng</button></div>';
+            var card = document.createElement("div");
+            card.className = "pr-modal-card";
+            var msg = document.createElement("p");
+            msg.className = "muted";
+            msg.textContent = "Không tải được popup (" + String(err) + ").";
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn lich-ctl-btn";
+            btn.setAttribute("data-pr-modal-close", "");
+            btn.textContent = "Đóng";
+            card.appendChild(msg);
+            card.appendChild(btn);
+            host.textContent = "";
+            host.appendChild(card);
           });
         return;
       }
@@ -717,9 +730,13 @@
           body: params.toString(),
           credentials: "same-origin",
         })
-          .then(function () {
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
             if (currentModalUrl) {
-              return fetch(currentModalUrl, { credentials: "same-origin" }).then(function (r) { return r.text(); });
+              return fetch(currentModalUrl, { credentials: "same-origin" }).then(function (mr) {
+                if (!mr.ok) throw new Error("HTTP " + mr.status);
+                return mr.text();
+              });
             }
             window.location.reload();
             return null;
