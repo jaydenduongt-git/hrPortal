@@ -15,4 +15,8 @@
 | `tab=attention` warm `TestClient` SQL (`queries`) | `138.5 ms` (`4` q) | **`66.5 ms`** (`3` q) | **`-52.0%`** | SQLAlchemy listener (`P1` `MATERIALIZED` CTE) |
 | `/partials/duyet-cong/filter-options` total | `173.0 ms` (`3` evals) | **`79.1 ms`** (`1` eval) | **`-54.3%`** | `curl` / `TestClient` (`P1`) |
 | `tab=good` live wire size (`GZipMiddleware`) | `305,535 B` | **`13,108 B`** | **`-95.7%`** (`23.3×`) | `curl --compressed` live (`P2`) |
-| `/lich` live wire size (`GZipMiddleware`) | `308,408 B` | **`16,825 B`** | **`-94.5%`** (`18.3×`) | `curl --compressed` live (`P2`) |
+| `/lich` live wire size (`GZipMiddleware`) | `308,408 B` | **`16,825 B`** | **`-94.5%`** (`18.3×`) | `curl --compressed` live (`08a2c94`) |
+| `vwPrelimReview` full scan (PG18, Migration `084`) | `346.9 ms` (`2,026` buf) | **`34.4 ms`** (`54` buf) | **`-90.1%` / `-97.3%` buf** | `EXPLAIN (ANALYZE, BUFFERS)` + exact `2,321`-row parity |
+| `vwEmployeeSummary` (PG18, Migration `084`) | `101.2 ms` (`122` buf) | **`35.0 ms`** (`60` buf) | **`-65.4%`** (`2.9×`) | `EXPLAIN (ANALYZE, BUFFERS)` + exact SHA256 match |
+| `vwBranchSummary` (PG18, Migration `084`) | `75.1 ms` (`107` buf) | **`35.2 ms`** (`60` buf) | **`-53.1%`** (`2.1×`) | `EXPLAIN (ANALYZE, BUFFERS)` + exact SHA256 match |
+| `vwDailyAttendance` (PG18, Migration `084`) | `70.8 ms` (`110` buf) | **`36.1 ms`** (`60` buf) | **`-49.0%`** (`2.0×`) | `EXPLAIN (ANALYZE, BUFFERS)` + exact SHA256 match |

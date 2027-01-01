@@ -16,3 +16,5 @@
 | `84b26cc` | D3 | `pg_eng.dispose()` per `syncDaemon` cycle, `_MITA_ENGINE` singleton + `sys.path` dedup, dropped dead lock helper, declared `google-auth>=2.30.0`, added `test_audit_d3_lifecycle.py` |
 | `b398adb` | B6 (`083`) | Migration `083`: dropped duplicate `idxCoreAttendanceReviewActive`, indexed FK `coreShiftAssignment.workBranchId`, added `test_migration_083.py` *(zero Google Sheets edits)* |
 | `f9ae355` | Cleanup | Removed 325 lines of retired `corePayrollFinal` sync code in `syncEmployeePayroll.py`; fail-closed `ValueError` on `sync_payroll=True` |
+| `a418416` | Docs | Synced `PROGRESS.md`, `15-regression-test-results.md`, `16-change-log.md`, and SOP retired payroll wording to `f9ae355` |
+| `08a2c94` | Perf P1+P2 | Single-pass `MATERIALIZED` CTE in `fetch_prelim_review`, `GZipMiddleware(minimum_size=1024)`, BREACH-safe masked CSRF tokens (`-97.3%` wire, `-89.3%` TTFB) |

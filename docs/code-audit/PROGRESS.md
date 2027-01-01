@@ -1,9 +1,9 @@
-# Code Audit Progress Tracker — `hrPortal @ f9ae355`
+# Code Audit Progress Tracker — `hrPortal @ 08a2c94`
 
 > Persistent, resumable tracker per Section 11 & 13. Never mark a batch or model `DONE` without actual execution evidence.
 
 ## Session Metadata
-- **Baseline Git Commit:** `f9ae355` (`origin/main`; initial discovery baseline `59978ff`)
+- **Baseline Git Commit:** `08a2c94` (`origin/main`; initial discovery baseline `59978ff`)
 - **Date:** `2027-01-01`
 - **Model 1 (Business Logic & Correctness):** Gemini (Antigravity) — **Available**
 - **Model 2 (Performance & Code Optimization):** Claude Code (`claude` CLI) — **Available** *(login expires `2027-01-07..10`)*

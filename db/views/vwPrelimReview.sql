@@ -42,6 +42,12 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                 END AS "computedNightMin",
             p."punchTsArr"
            FROM punch_grouped p
+        ), pref_alias AS (
+         SELECT al."employeeId",
+            al."effectivePeriod",
+            al."aliasRaw"
+           FROM hr."coreEmployeeAlias" al
+          WHERE al."branchId" IS NULL AND al."isPreferredDisplay" = true
         ), approved_schedule_base AS (
          SELECT NULL::bigint AS "payrollFinalId",
             sa."employeeId",
@@ -229,11 +235,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
              JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = sa."employeeId"
              JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
              LEFT JOIN hr."coreBranch" wb ON wb."branchId" = COALESCE(sa."workBranchId", sv."branchId")
-             LEFT JOIN LATERAL ( SELECT al."aliasRaw"
-                   FROM hr."coreEmployeeAlias" al
-                  WHERE al."employeeId" = sa."employeeId" AND al."branchId" IS NULL AND al."isPreferredDisplay" = true AND al."effectivePeriod" @> sa."attendanceDate"
-                  ORDER BY al."aliasId" DESC
-                 LIMIT 1) pn ON true
+             LEFT JOIN pref_alias pn ON pn."employeeId" = sa."employeeId" AND pn."effectivePeriod" @> sa."attendanceDate"
              LEFT JOIN punch_agg pa ON pa."employeeCode"::text = e."employeeCode"::text AND pa."attendanceDate" = sa."attendanceDate"
              LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = sa."employeeId" AND d."attendanceDate" = sa."attendanceDate" AND d."shiftCode"::text = t."shiftCode"::text AND d."validToDate" IS NULL
              LEFT JOIN LATERAL ( SELECT o."overrideMinutes"
@@ -323,11 +325,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
              JOIN hr."vwEmployeeCurrent" e ON e."employeeCode"::text = pa."employeeCode"::text
              JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
              LEFT JOIN LATERAL ( SELECT NULL::text AS "scheduleGroup" ) emp_grp ON true
-             LEFT JOIN LATERAL ( SELECT al."aliasRaw"
-                   FROM hr."coreEmployeeAlias" al
-                  WHERE al."employeeId" = e."employeeId" AND al."branchId" IS NULL AND al."isPreferredDisplay" = true AND al."effectivePeriod" @> pa."attendanceDate"
-                  ORDER BY al."aliasId" DESC
-                 LIMIT 1) pn ON true
+             LEFT JOIN pref_alias pn ON pn."employeeId" = e."employeeId" AND pn."effectivePeriod" @> pa."attendanceDate"
              LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = e."employeeId" AND d."attendanceDate" = pa."attendanceDate" AND d."shiftCode"::text = 'UNSCHEDULED'::text AND d."validToDate" IS NULL
              LEFT JOIN LATERAL ( SELECT o."overrideMinutes"
                    FROM hr."coreBrdEmployeeOverride" o

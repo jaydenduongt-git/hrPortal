@@ -62,12 +62,12 @@ class BatchBRegressionTests(unittest.TestCase):
         mig_080 = (
             ROOT / "db/migrations/080_fix_auto_10h_split_and_effective_date.sql"
         ).read_text(encoding="utf-8")
-        mig_082 = (
-            ROOT / "db/migrations/082_optimize_punch_agg_single_pass.sql"
+        mig_084 = (
+            ROOT / "db/migrations/084_optimize_pref_alias_in_vw_prelim_review.sql"
         ).read_text(encoding="utf-8")
         view_sql = (ROOT / "db/views/vwPrelimReview.sql").read_text(encoding="utf-8")
-        # Latest migration (082) carries the exact canonical view definition
-        self.assertIn(view_sql.strip(), mig_082)
+        # Latest migration (084) carries the exact canonical view definition
+        self.assertIn(view_sql.strip(), mig_084)
         self.assertIn("periodStatus", mig_080)
         self.assertIn("LOCKED", mig_080)
         self.assertNotIn("vwBrdEmployeeOverrideCurrent", view_sql)
