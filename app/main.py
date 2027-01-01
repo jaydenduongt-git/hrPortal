@@ -457,7 +457,10 @@ def create_app() -> FastAPI:
     ) -> Response:
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = CSP_POLICY
-        response.headers["Cache-Control"] = "no-store, max-age=0"
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
@@ -5264,7 +5267,7 @@ def create_app() -> FastAPI:
             if save_alias:
                 # Auto-resolve sibling PENDING rows with the same (branchCode, lookupKey) in 1 click!
                 target_rows = fetch_unresolved_schedule_employees(get_engine(), limit=200)
-                cur_row = next((x for x in fetch_unresolved_schedule_employees(get_engine(), limit=200) if x["unresolvedId"] == uid), None)
+                cur_row = next((x for x in target_rows if x["unresolvedId"] == uid), None)
                 if cur_row is None:
                     raw_match = form.get("raw_name_key", "").strip().upper()
                     bc_match = form.get("row_branch_code", "").strip().upper()

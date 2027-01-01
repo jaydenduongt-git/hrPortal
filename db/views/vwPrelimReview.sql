@@ -152,7 +152,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
             COALESCE(d.note, sa.note) AS note,
             d."reviewedBy",
             d."approvedBy",
-            COALESCE(d.status, 'UNREVIEWED'::character varying)::text <> 'APPROVED'::text AND ((COALESCE(pa."punchCount", 0) <> ALL (ARRAY[2, 4])) OR COALESCE(sa."extraShiftFlag", false) OR COALESCE(d.status, 'UNREVIEWED'::character varying)::text = 'PENDING'::text) AS "needsAttention",
+            COALESCE(d.status, 'UNREVIEWED'::character varying)::text <> 'APPROVED'::text AND ((COALESCE(pa."punchCount", 0) <> ALL (ARRAY[2, 4])) OR COALESCE(d."extraShiftFlag", sa."extraShiftFlag", false) OR COALESCE(d.status, 'UNREVIEWED'::character varying)::text = 'PENDING'::text) AS "needsAttention",
             COALESCE(bs."scheduleGroup", 'KHO_HANG'::character varying)::character varying(20) AS "scheduleGroup",
             COALESCE(bs."deptName"::text, e."deptName") AS "deptName",
             COALESCE(wb."branchCode", b."branchCode") AS "workBranchCode",
@@ -201,7 +201,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                 END::character varying(10) AS "weekDayLabel",
             count(*) OVER (PARTITION BY sa."employeeId", sa."attendanceDate")::integer AS "shiftCountDay",
                 CASE
-                    WHEN COALESCE(d.status, 'UNREVIEWED'::character varying)::text <> 'APPROVED'::text AND ((COALESCE(pa."punchCount", 0) <> ALL (ARRAY[2, 4])) OR COALESCE(sa."extraShiftFlag", false) OR COALESCE(d.status, 'UNREVIEWED'::character varying)::text = 'PENDING'::text) THEN 1
+                    WHEN COALESCE(d.status, 'UNREVIEWED'::character varying)::text <> 'APPROVED'::text AND ((COALESCE(pa."punchCount", 0) <> ALL (ARRAY[2, 4])) OR COALESCE(d."extraShiftFlag", sa."extraShiftFlag", false) OR COALESCE(d.status, 'UNREVIEWED'::character varying)::text = 'PENDING'::text) THEN 1
                     ELSE 0
                 END AS "exceptionReview",
             'Approved'::character varying(30) AS "scheduleStatus"

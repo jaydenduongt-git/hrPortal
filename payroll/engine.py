@@ -253,6 +253,8 @@ def calculate_shift_day(
                 )
 
     # Single-shift Option C calculation
+    if not ordered_shifts:
+        return PayrollDayResult(0, 0, 0, 0, Decimal("0.00"), "No Shift Assigned", ())
     s = ordered_shifts[0]
     s_start, s_end = _to_vn(s.shift_start), _to_vn(s.shift_end)
     selected, flag = select_option_c_punches(

@@ -5246,7 +5246,7 @@ def fetch_prelim_review(
                     SUM(CASE WHEN "needsAttention" AND COALESCE("extraShiftFlag", FALSE) = TRUE AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER AS exc_extra,
                     SUM(CASE WHEN "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER AS kho_total,
                     SUM(CASE WHEN "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER AS ban_total,
-                    SUM(CASE WHEN "decisionStatus" = 'PENDING' THEN 1 ELSE 0 END)::INTEGER AS pending,
+                    SUM(CASE WHEN "decisionStatus" IN ('DRAFT', 'PENDING') THEN 1 ELSE 0 END)::INTEGER AS pending,
                     SUM(CASE WHEN "decisionStatus" = 'APPROVED' THEN 1 ELSE 0 END)::INTEGER AS approved
                 FROM hr."vwPrelimReview"
                 WHERE {counts_where_sql}
