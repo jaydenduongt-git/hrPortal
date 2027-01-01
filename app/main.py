@@ -3944,6 +3944,18 @@ def create_app() -> FastAPI:
             expected_punches = fetch_shift_expected_punches(engine, shift_code)
         settings = get_settings()
         safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
+        row_group = str((row_info or {}).get("scheduleGroup") or "").strip().upper()
+        if row_group == "BAN_HANG":
+            approver_team_label = "Đội Bán Hàng"
+        elif row_group == "KHO_HANG":
+            approver_team_label = "Đội Kho Hàng"
+        else:
+            approver_team_label = "OPS_PAYROLL / FOUNDER"
+        can_approve_team = user.role_code in ("FOUNDER", "OPS_PAYROLL") or (
+            user.role_code == "APPROVER_BAN_HANG" and row_group == "BAN_HANG"
+        ) or (
+            user.role_code == "APPROVER_KHO_HANG" and row_group == "KHO_HANG"
+        )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/prelim_edit_modal.html",
@@ -3958,6 +3970,8 @@ def create_app() -> FastAPI:
                 "row_info": row_info,
                 "expected_punches": expected_punches,
                 "is_contiguous_day": is_contiguous_day,
+                "approver_team_label": approver_team_label,
+                "can_approve_team": can_approve_team,
                 "return_to": safe_ret,
                 "csrf_token": make_csrf_token(user, settings),
             },
@@ -4094,13 +4108,12 @@ def create_app() -> FastAPI:
                 except DBAPIError as exc:
                     errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
-        # 2. Add missing punch if provided (Phương án C: auto-approve ADD with full SCD2 audit note)
-        add_applied_count = 0
+        # 2. Add missing punch if provided (strict 4-eyes: PROPOSED, awaiting 2nd approver of matching team)
         add_t = (parsed.get("add_punch_time", [""])[0] or "").strip()[:5]
         if add_t:
             try:
                 datetime.time.fromisoformat(add_t)
-                prop = propose_punch_adjustment(
+                propose_punch_adjustment(
                     write_engine,
                     employee_code=emp_code,
                     attendance_date=att_date,
@@ -4114,19 +4127,7 @@ def create_app() -> FastAPI:
                     actor_role=user.role_code,
                     idempotency_key=f"modal-add-{emp_code}-{att_date.isoformat()}-{uuid.uuid4().hex[:8]}",
                 )
-                if prop.get("requiresFounderApproval") and user.role_code != "FOUNDER":
-                    adj_count += 1
-                else:
-                    decide_punch_adjustment(
-                        write_engine,
-                        adjustment_key=str(prop["adjustmentKey"]),
-                        expected_revision=int(prop["revision"]),
-                        decision="APPROVED",
-                        decision_note=f"Tự áp dụng lượt chấm thêm ({user.email}) — Phương án C, lưu vết SCD2: {punch_reason}",
-                        actor_email=user.email,
-                        actor_role=user.role_code,
-                    )
-                    add_applied_count += 1
+                adj_count += 1
             except (ValueError, DBAPIError) as exc:
                 errors.append(str(getattr(exc, "orig", exc)).splitlines()[0])
 
@@ -4150,8 +4151,6 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
             parts: list[str] = [f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}"]
-            if add_applied_count:
-                parts.append(f"+ đã thêm & áp dụng {add_applied_count} lượt chấm (lưu vết kiểm toán)")
             if adj_count:
                 parts.append(f"+ {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)")
             if revoked_count:

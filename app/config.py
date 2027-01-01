@@ -10,7 +10,15 @@ from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-RoleCode = Literal["FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR", "EMPLOYEE"]
+RoleCode = Literal[
+    "FOUNDER",
+    "HR",
+    "APPROVER_BAN_HANG",
+    "APPROVER_KHO_HANG",
+    "OPS_PAYROLL",
+    "AUDITOR",
+    "EMPLOYEE",
+]
 
 
 class Settings(BaseSettings):

@@ -130,13 +130,18 @@
                         <span class="pr-mp-4eyes">Chờ người thứ 2 duyệt (4-mắt)</span>
                       {% endif %}
                     {% elif is_pending_add %}
-                      <span class="lich-status-pill pr-pill-sm is-draft" title="Thêm bởi {{ p.proposedBy or 'HR' }} — lưu vết SCD2">HR thêm</span>
+                      <span class="lich-status-pill pr-pill-sm is-draft" title="Thêm bởi {{ p.proposedBy or 'HR' }} — chờ duyệt 4-mắt ({{ approver_team_label }})">Chờ duyệt · {{ approver_team_label }}</span>
                       {% if p.adjustmentKey %}
                         <button type="button"
                                 class="btn pr-btn-xs pr-mp-undo-btn"
                                 data-adj-key="{{ p.adjustmentKey }}"
                                 data-adj-rev="{{ p.revision or 1 }}"
-                                title="Hoàn tác lượt chấm thêm {{ eff_hhmm }}">↩ Hoàn tác</button>
+                                title="Hoàn tác đề xuất thêm lượt chấm {{ eff_hhmm }}">↩ Hoàn tác</button>
+                      {% endif %}
+                      {% if can_approve_team and user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
+                        <span class="pr-mp-4eyes">Đủ quyền duyệt ({{ approver_team_label }})</span>
+                      {% else %}
+                        <span class="pr-mp-4eyes">4-mắt: khác người đề xuất</span>
                       {% endif %}
                     {% elif is_approved_add %}
                       <span class="lich-status-pill pr-pill-sm is-approved" title="Thêm bởi {{ p.proposedBy or 'HR' }} · Áp dụng bởi {{ p.decidedBy or p.proposedBy or 'HR' }} (SCD2 v{{ p.revision or 2 }})">Đã thêm ✓</span>

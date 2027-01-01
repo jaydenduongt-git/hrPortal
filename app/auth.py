@@ -101,9 +101,19 @@ def parse_session_token(token: str, settings: Settings) -> PortalUser | None:
     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
         return None
 
-VALID_ROLES: frozenset[str] = frozenset({"FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR", "EMPLOYEE"})
+VALID_ROLES: frozenset[str] = frozenset(
+    {
+        "FOUNDER",
+        "HR",
+        "APPROVER_BAN_HANG",
+        "APPROVER_KHO_HANG",
+        "OPS_PAYROLL",
+        "AUDITOR",
+        "EMPLOYEE",
+    }
+)
 
-# Functional RBAC matrix mirrored with hr."coreRolePermission" (migration 004).
+# Functional RBAC matrix mirrored with hr."coreRolePermission" (migration 004, 069).
 ROLE_PERMISSIONS: dict[RoleCode, frozenset[str]] = {
     "EMPLOYEE": frozenset({"punch:read", "workhours:read"}),
     "AUDITOR": frozenset(
@@ -120,6 +130,30 @@ ROLE_PERMISSIONS: dict[RoleCode, frozenset[str]] = {
             "punch:read",
             "workhours:read",
             "punch:adjust:propose",
+            "punch:adjust:history",
+            "fraud:read",
+            "directory:read",
+            "export:csv",
+        }
+    ),
+    "APPROVER_BAN_HANG": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:propose",
+            "punch:adjust:approve",
+            "punch:adjust:history",
+            "fraud:read",
+            "directory:read",
+            "export:csv",
+        }
+    ),
+    "APPROVER_KHO_HANG": frozenset(
+        {
+            "punch:read",
+            "workhours:read",
+            "punch:adjust:propose",
+            "punch:adjust:approve",
             "punch:adjust:history",
             "fraud:read",
             "directory:read",
