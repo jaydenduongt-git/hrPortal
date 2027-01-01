@@ -252,6 +252,29 @@
     });
     updateCfCount(el);
     positionCfPanel(el);
+    var list = el.querySelector(".pr-cf-list");
+    if (list && list.dataset.cfLoaded === "0" && list.dataset.cfUrl && !list.dataset.cfLoading) {
+      list.dataset.cfLoading = "1";
+      var existing = new Set();
+      list.querySelectorAll(".pr-cf-chk").forEach(function (chk) { existing.add(chk.value); });
+      fetch(list.dataset.cfUrl, { credentials: "same-origin" })
+        .then(function (resp) { return resp.ok ? resp.text() : ""; })
+        .then(function (html) {
+          if (!html) return;
+          var tmp = document.createElement("div");
+          tmp.innerHTML = html;
+          Array.prototype.slice.call(tmp.children).forEach(function (node) {
+            var chk = node.querySelector(".pr-cf-chk");
+            if (chk && existing.has(chk.value)) return;
+            list.appendChild(node);
+          });
+          list.dataset.cfLoaded = "1";
+          updateCfCount(el);
+          positionCfPanel(el);
+        })
+        .catch(function () { /* keep currently rendered values */ })
+        .finally(function () { delete list.dataset.cfLoading; });
+    }
   }, true);
 
   function repositionOpenCf() {

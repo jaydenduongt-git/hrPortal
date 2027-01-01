@@ -3804,6 +3804,7 @@ def create_app() -> FastAPI:
             sort_dir=sort_dir,
             col_filters=raw_cf,
             filter_col_keys=selected_col_keys,
+            include_filter_options=False,
         )
         brd_ssot_pr = fetch_brd_ssot_config(engine) if "passReason" in selected_col_keys else {"auto_10h_codes": frozenset()}
         auto_10h_set = brd_ssot_pr["auto_10h_codes"]
@@ -4190,6 +4191,64 @@ def create_app() -> FastAPI:
         else:
             target_url = f"/duyet-cong/so-bo?{urlencode({'msg': msg})}"
         return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
+
+    @application.get("/partials/duyet-cong/filter-options")
+    def partial_prelim_filter_options(
+        request: Request,
+        col: str = Query(default=""),
+        tab: str = Query(default="attention"),
+        group: str = Query(default="ALL"),
+        exc: str = Query(default=""),
+        date_from: str = Query(default=""),
+        date_to: str = Query(default=""),
+        q: str = Query(default=""),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL", "AUDITOR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        col_key = col.strip()
+        valid_col_keys = {c["key"] for c in PRELIM_COLUMNS}
+        if col_key not in valid_col_keys or col_key == "passReason":
+            return HTMLResponse(content="", status_code=200)
+        forced_group = team_scope_group(user)
+        if forced_group:
+            group = forced_group
+        d0: datetime.date | None = None
+        d1: datetime.date | None = None
+        try:
+            if date_from.strip():
+                d0 = datetime.date.fromisoformat(date_from.strip())
+            if date_to.strip():
+                d1 = datetime.date.fromisoformat(date_to.strip())
+        except ValueError:
+            d0 = None
+            d1 = None
+        branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
+        selected_vals = {v for v in request.query_params.getlist("selected") if v}
+        res = fetch_prelim_review(
+            engine,
+            tab=tab,
+            group=group,
+            exc=exc,
+            branch_code=branches,
+            date_from=d0,
+            date_to=d1,
+            query=q,
+            filter_col_keys=[col_key],
+            include_filter_options=True,
+            limit=1,
+        )
+        opts = res.get("filter_options", {}).get(col_key, [])
+        parts: list[str] = []
+        for opt in opts:
+            esc = html.escape(str(opt), quote=True)
+            checked = " checked" if str(opt) in selected_vals else ""
+            parts.append(
+                f'<label class="pr-cf-opt" data-cf-text="{esc}">'
+                f'<input type="checkbox" class="pr-cf-chk" name="cf_{html.escape(col_key, quote=True)}" '
+                f'value="{esc}" form="pr-col-filter-form"{checked}>'
+                f"<span>{esc}</span></label>"
+            )
+        return HTMLResponse(content="".join(parts))
 
     @application.get("/duyet-cong/so-bo/export.csv")
     def prelim_review_export_csv(

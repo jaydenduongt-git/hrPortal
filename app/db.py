@@ -5297,6 +5297,7 @@ def fetch_prelim_review(
     sort_dir: str = "",
     col_filters: dict[str, list[str] | str] | None = None,
     filter_col_keys: list[str] | tuple[str, ...] | None = None,
+    include_filter_options: bool = True,
     limit: int = 200,
 ) -> dict[str, Any]:
     """Read-only Prelim Review queue from hr.\"vwPrelimReview\".
@@ -5458,7 +5459,11 @@ def fetch_prelim_review(
             ),
             counts_params,
         ).mappings().one()
-        opt_keys = [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS and k != "passReason"]
+        opt_keys = (
+            [k for k in (filter_col_keys or DEFAULT_PRELIM_COL_KEYS) if k in _PRELIM_COL_KEYS and k != "passReason"]
+            if include_filter_options
+            else []
+        )
         if opt_keys:
             select_cols_sql = ", ".join(f'"{k}"' for k in opt_keys)
             opt_rows = conn.execute(
@@ -5508,6 +5513,7 @@ def fetch_prelim_review(
         "sort_dir": safe_dir if safe_sort else "",
         "col_filters": active_cf,
         "filter_options": filter_options,
+        "lazy_filters": not include_filter_options,
     }
 
 

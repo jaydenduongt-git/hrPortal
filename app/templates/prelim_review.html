@@ -295,7 +295,9 @@
                       <button type="button" class="pr-link-btn" data-pr-cf-select="none">Bỏ chọn</button>
                       <span class="pr-cf-count">{{ cf_vals | length }} đã chọn</span>
                     </div>
-                    <div class="pr-cf-list">
+                    <div class="pr-cf-list"
+                         data-cf-loaded="{{ '0' if review.lazy_filters else '1' }}"
+                         data-cf-url="/partials/duyet-cong/filter-options?col={{ col.key }}&amp;tab={{ review.tab }}&amp;group={{ review.group }}&amp;exc={{ review.exc }}&amp;branch={{ review.branch_code }}&amp;q={{ review.query | urlencode }}{{ date_qs }}">
                       <label class="pr-cf-opt" data-cf-text="(trong) rong empty blank">
                         <input type="checkbox"
                                class="pr-cf-chk"
@@ -305,17 +307,33 @@
                                {% if '__EMPTY__' in cf_vals %} checked{% endif %}>
                         <span class="muted"><em>(Trống)</em></span>
                       </label>
-                      {% for opt in opts %}
-                        <label class="pr-cf-opt" data-cf-text="{{ opt }}">
-                          <input type="checkbox"
-                                 class="pr-cf-chk"
-                                 name="cf_{{ col.key }}"
-                                 value="{{ opt }}"
-                                 form="pr-col-filter-form"
-                                 {% if opt in cf_vals %} checked{% endif %}>
-                          <span>{{ opt }}</span>
-                        </label>
-                      {% endfor %}
+                      {% if review.lazy_filters %}
+                        {% for opt in cf_vals %}
+                          {% if opt != '__EMPTY__' %}
+                            <label class="pr-cf-opt" data-cf-text="{{ opt }}">
+                              <input type="checkbox"
+                                     class="pr-cf-chk"
+                                     name="cf_{{ col.key }}"
+                                     value="{{ opt }}"
+                                     form="pr-col-filter-form"
+                                     checked>
+                              <span>{{ opt }}</span>
+                            </label>
+                          {% endif %}
+                        {% endfor %}
+                      {% else %}
+                        {% for opt in opts %}
+                          <label class="pr-cf-opt" data-cf-text="{{ opt }}">
+                            <input type="checkbox"
+                                   class="pr-cf-chk"
+                                   name="cf_{{ col.key }}"
+                                   value="{{ opt }}"
+                                   form="pr-col-filter-form"
+                                   {% if opt in cf_vals %} checked{% endif %}>
+                            <span>{{ opt }}</span>
+                          </label>
+                        {% endfor %}
+                      {% endif %}
                     </div>
                     <div class="pr-cf-actions">
                       <button type="button" class="btn pr-btn-xs" data-pr-cf-clear="cf_{{ col.key }}">Xoá lọc cột</button>
