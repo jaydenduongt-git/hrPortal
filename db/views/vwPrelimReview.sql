@@ -10,6 +10,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
             lag(p."effectivePunchDate") OVER (PARTITION BY p."employeeCode", p."attendanceDate" ORDER BY p."effectivePunchDate") AS "prevPunchDate"
            FROM hr."vwEffectivePunch" p
           WHERE NOT COALESCE(p."isSuppressed", false)
+            AND (p."punchId" IS NOT NULL OR p."adjustmentStatus"::text = 'APPROVED'::text)
         ), punch_agg AS (
          SELECT p."employeeCode",
             p."attendanceDate",

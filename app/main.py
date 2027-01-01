@@ -3740,10 +3740,14 @@ def create_app() -> FastAPI:
         sort_dir: str = Query(default="", alias="dir"),
         q: str = Query(default=""),
         msg: str = Query(default=""),
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
+        if user.role_code == "APPROVER_BAN_HANG":
+            group = "BAN_HANG"
+        elif user.role_code == "APPROVER_KHO_HANG":
+            group = "KHO_HANG"
         d0: datetime.date | None = None
         d1: datetime.date | None = None
         if date_from.strip():
@@ -3897,7 +3901,7 @@ def create_app() -> FastAPI:
         date: str = Query(..., max_length=10),
         shift: str = Query(..., max_length=50),
         return_to: str = Query(default="/duyet-cong/so-bo"),
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         try:
@@ -3989,7 +3993,7 @@ def create_app() -> FastAPI:
     @application.post("/api/duyet-cong/edit-modal-undo")
     async def api_prelim_edit_modal_undo(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
         form = await _read_form_dict(request)
@@ -4025,7 +4029,7 @@ def create_app() -> FastAPI:
     @application.post("/api/duyet-cong/edit-modal-save")
     async def api_prelim_edit_modal_save(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
         body = (await request.body()).decode("utf-8", errors="ignore")
@@ -4506,7 +4510,7 @@ def create_app() -> FastAPI:
     @application.post("/api/duyet-cong/approve-bulk")
     async def api_bulk_approve_attendance_decisions(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
         raw_body = (await request.body()).decode("utf-8", errors="replace")
@@ -4633,7 +4637,7 @@ def create_app() -> FastAPI:
     @application.post("/api/duyet-cong/approve")
     async def api_approve_attendance_decision(
         request: Request,
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL")),
         _w: None = Depends(require_writes_enabled),
     ) -> Response:
         form = await _read_form_dict(request)

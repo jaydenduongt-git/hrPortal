@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-{% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) %}
+{% set can_write = (writes_enabled and user.role_code in ('FOUNDER', 'HR', 'APPROVER_BAN_HANG', 'APPROVER_KHO_HANG', 'OPS_PAYROLL')) %}
 {% set cols_qs = ('&cols=' ~ (cols_csv | urlencode)) if cols_csv else '' %}
 {% set sort_qs = ('&sort=' ~ review.sort_by ~ '&dir=' ~ review.sort_dir) if review.sort_by else '' %}
 {% set date_qs = (('&date_from=' ~ review.date_from.isoformat()) if review.date_from else '') ~ (('&date_to=' ~ review.date_to.isoformat()) if review.date_to else '') %}

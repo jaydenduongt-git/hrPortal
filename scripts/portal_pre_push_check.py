@@ -206,8 +206,8 @@ HARDCODED_BRD_EMP_RE = re.compile(r"\b(PMK00018|PMK00062)\b")
 
 
 def check_no_hardcoded_brd_codes() -> None:
-    """Block hardcoded AUTO_10H employee codes in executable Python/Jinja (SSOT is DB)."""
-    targets = _list_python_files() + [ROOT / "app/templates/rule_trace.html"]
+    """Block hardcoded AUTO_10H employee codes across ALL Python files & Jinja templates (SSOT is DB)."""
+    targets = _list_python_files() + sorted((ROOT / "app/templates").rglob("*.html"))
     violations: list[str] = []
     for path in targets:
         if not path.is_file():
