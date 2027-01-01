@@ -558,6 +558,7 @@
     var isModal = form.classList.contains("pr-modal-form");
     if (!isInline && !isModal) return;
     if (isModal && (!evt.submitter || evt.submitter.value !== "save_draft")) return;
+    if (isInline && evt.submitter && evt.submitter.name === "quick_code") return;
     var empInp = form.querySelector('input[name="employee_code"]');
     var dtInp = form.querySelector('input[name="attendance_date"]');
     var shiftInp = form.querySelector('input[name="shift_code"]');
