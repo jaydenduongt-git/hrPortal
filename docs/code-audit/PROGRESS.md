@@ -27,8 +27,8 @@
 | B1 | `app/*.py` (Backend) | 7 | `DONE` | `PARTIAL` | `BLOCKED` (13:09) | `IN_PROGRESS` |
 | B2 | `payroll/*.py` + `db/views/vwPrelimReview.sql` | 3 | `DONE` | `DONE` | `PARTIAL` | `IN_PROGRESS` |
 | B3 | `scripts/*.py`, `scripts/tests/*`, `.githooks/`, `.github/` | 9 | `DONE` | `DONE` | `DONE` @ `756d4a1` | `DONE` |
-| B4 | `app/templates/*.html` + `app/static/*` | 58 | `AUTO` | `PARTIAL` | `PENDING` | `PENDING` |
-| B5 | `ingest/` + `hr-attendance/src/` | 20 | `AUTO` | `PENDING` | `PENDING` | `PENDING` |
-| B6 | `db/migrations/*.sql` + `db/` | 84 | `AUTO` | `PARTIAL` | `PENDING` | `PENDING` |
-| B7 | `tests/` + `hr-attendance/tests/` | 17 | `AUTO` | `PARTIAL` | `PENDING` | `PENDING` |
-| B8 | `docs/`, `hr-attendance/docs/`, `requirements/`, root, `hr-attendance/` config | 49 | `AUTO` | `PENDING` | `PENDING` | `PENDING` |
+| B4 | `app/templates/*.html` + `app/static/*` | 58 | `DONE` | `DONE` | `PENDING` (13:09) | `IN_PROGRESS` |
+| B5 | `ingest/` + `hr-attendance/src/` *(excl. dirty `syncDailyReviewGsheet.py`)* | 19 (+1 excl) | `DONE` | `DONE` | `PENDING` (13:09) | `IN_PROGRESS` |
+| B6 | `db/migrations/*.sql` + `db/` | 84 | `DONE` | `DONE` | `PENDING` (13:09) | `IN_PROGRESS` |
+| B7 | `tests/` + `hr-attendance/tests/` | 17 | `DONE` | `DONE` | `PENDING` (13:09) | `IN_PROGRESS` |
+| B8 | `docs/`, `hr-attendance/docs/`, `requirements/`, root, `hr-attendance/` config | 49 | `DONE` | `DONE` | `PENDING` (13:09) | `IN_PROGRESS` |
