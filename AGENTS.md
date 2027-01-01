@@ -36,3 +36,10 @@ Applies to all 3 models (Gemini, Claude Code, Codex). Follow canonical skills in
 ## 6. Commit & Verification Hygiene
 - Run `make check` / `unittest` (`test_portal_app.py`, `test_sync_daemon_window.py`) and ensure pre-push `make -C hr-attendance check` passes before pushing.
 - One focused change per commit (`feat|fix|style(scope): ...`). Report only verified outputs and commit SHAs concisely in Vietnamese.
+
+## 7. Mandatory `"3 models:"` Trigger Rule (Non-Negotiable)
+- Whenever the Founder writes **`3 models:`** (or **`3 model:`**), the builder **MUST** invoke **BOTH** non-author reviewers in parallel in read-only mode on the actual diff/plan before committing or claiming completion:
+  1. `claude -p --permission-mode plan "<review prompt + exact diff>"`
+  2. `codex exec -s read-only "<review prompt + exact diff>"`
+- Fix every concrete bug, security gap, or boundary defect flagged by either reviewer (max 2 fix-and-re-review rounds, then escalate as `DEC-*`).
+- **Zero fake consensus:** Always report each model's real verdict (`PASS` / `FAIL` / `UNAVAILABLE / TIMEOUT`) honestly — never claim "3 models agreed" if one model was skipped or did not return output.
