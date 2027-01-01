@@ -11,30 +11,37 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
            FROM hr."vwEffectivePunch" p
           WHERE NOT COALESCE(p."isSuppressed", false)
             AND (p."punchId" IS NOT NULL OR p."adjustmentStatus"::text = 'APPROVED'::text)
-        ), punch_agg AS (
+        ), punch_grouped AS (
          SELECT p."employeeCode",
             p."attendanceDate",
-            (array_agg(to_char(timezone('Asia/Ho_Chi_Minh'::text, p."effectivePunchDate"), 'HH24:MI'::text) ORDER BY p."effectivePunchDate"))[1] AS punch1,
-            (array_agg(to_char(timezone('Asia/Ho_Chi_Minh'::text, p."effectivePunchDate"), 'HH24:MI'::text) ORDER BY p."effectivePunchDate"))[2] AS punch2,
-            (array_agg(to_char(timezone('Asia/Ho_Chi_Minh'::text, p."effectivePunchDate"), 'HH24:MI'::text) ORDER BY p."effectivePunchDate"))[3] AS punch3,
-            (array_agg(to_char(timezone('Asia/Ho_Chi_Minh'::text, p."effectivePunchDate"), 'HH24:MI'::text) ORDER BY p."effectivePunchDate"))[4] AS punch4,
-            min(p."effectivePunchDate") AS "firstPunchDate",
-            max(p."effectivePunchDate") AS "lastPunchDate",
-            count(*)::integer AS "punchCount",
-                CASE
-                    WHEN count(*) = 4 THEN GREATEST(0::numeric, floor(EXTRACT(epoch FROM (array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[2] - (array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[1] + ((array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[4] - (array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[3])) / 60.0))::integer
-                    WHEN count(*) >= 2 THEN GREATEST(0::numeric, floor(EXTRACT(epoch FROM max(p."effectivePunchDate") - min(p."effectivePunchDate")) / 60.0))::integer
-                    ELSE 0
-                END AS "computedWorkMin",
-                CASE
-                    WHEN count(*) = 4 THEN hr."fnNightOverlapMin"((array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[1], (array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[2]) + hr."fnNightOverlapMin"((array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[3], (array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate"))[4])
-                    WHEN count(*) >= 2 THEN hr."fnNightOverlapMin"(min(p."effectivePunchDate"), max(p."effectivePunchDate"))
-                    ELSE 0
-                END AS "computedNightMin",
-            array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate") AS "punchTsArr"
+            array_agg(p."effectivePunchDate" ORDER BY p."effectivePunchDate") AS "punchTsArr",
+            array_agg(to_char(timezone('Asia/Ho_Chi_Minh'::text, p."effectivePunchDate"), 'HH24:MI'::text) ORDER BY p."effectivePunchDate") AS "punchTxtArr",
+            count(*)::integer AS "punchCount"
            FROM punch_dedup p
           WHERE p."prevPunchDate" IS NULL OR EXTRACT(epoch FROM p."effectivePunchDate" - p."prevPunchDate") > 900::numeric
           GROUP BY p."employeeCode", p."attendanceDate"
+        ), punch_agg AS (
+         SELECT p."employeeCode",
+            p."attendanceDate",
+            p."punchTxtArr"[1] AS punch1,
+            p."punchTxtArr"[2] AS punch2,
+            p."punchTxtArr"[3] AS punch3,
+            p."punchTxtArr"[4] AS punch4,
+            p."punchTsArr"[1] AS "firstPunchDate",
+            p."punchTsArr"[p."punchCount"] AS "lastPunchDate",
+            p."punchCount",
+                CASE
+                    WHEN p."punchCount" = 4 THEN GREATEST(0::numeric, floor(EXTRACT(epoch FROM (p."punchTsArr"[2] - p."punchTsArr"[1]) + (p."punchTsArr"[4] - p."punchTsArr"[3])) / 60.0))::integer
+                    WHEN p."punchCount" >= 2 THEN GREATEST(0::numeric, floor(EXTRACT(epoch FROM p."punchTsArr"[p."punchCount"] - p."punchTsArr"[1]) / 60.0))::integer
+                    ELSE 0
+                END AS "computedWorkMin",
+                CASE
+                    WHEN p."punchCount" = 4 THEN hr."fnNightOverlapMin"(p."punchTsArr"[1], p."punchTsArr"[2]) + hr."fnNightOverlapMin"(p."punchTsArr"[3], p."punchTsArr"[4])
+                    WHEN p."punchCount" >= 2 THEN hr."fnNightOverlapMin"(p."punchTsArr"[1], p."punchTsArr"[p."punchCount"])
+                    ELSE 0
+                END AS "computedNightMin",
+            p."punchTsArr"
+           FROM punch_grouped p
         ), approved_schedule_base AS (
          SELECT NULL::bigint AS "payrollFinalId",
             sa."employeeId",

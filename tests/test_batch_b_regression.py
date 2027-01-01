@@ -59,13 +59,17 @@ class BatchBRegressionTests(unittest.TestCase):
         self.assertEqual(res.man_day, Decimal("1.00"))
 
     def test_migration_080_has_locked_period_guard_and_matches_canonical_view(self) -> None:
-        mig_sql = (
+        mig_080 = (
             ROOT / "db/migrations/080_fix_auto_10h_split_and_effective_date.sql"
         ).read_text(encoding="utf-8")
+        mig_082 = (
+            ROOT / "db/migrations/082_optimize_punch_agg_single_pass.sql"
+        ).read_text(encoding="utf-8")
         view_sql = (ROOT / "db/views/vwPrelimReview.sql").read_text(encoding="utf-8")
-        self.assertIn(view_sql.strip(), mig_sql)
-        self.assertIn("periodStatus", mig_sql)
-        self.assertIn("LOCKED", mig_sql)
+        # Latest migration (082) carries the exact canonical view definition
+        self.assertIn(view_sql.strip(), mig_082)
+        self.assertIn("periodStatus", mig_080)
+        self.assertIn("LOCKED", mig_080)
         self.assertNotIn("vwBrdEmployeeOverrideCurrent", view_sql)
 
     def test_tong_cong_template_renders_truncation_banner_conditionally(self) -> None:
