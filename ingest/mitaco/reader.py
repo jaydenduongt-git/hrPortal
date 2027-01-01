@@ -179,13 +179,22 @@ def attach_readonly_mita_guard(engine):
     return engine
 
 
+# Cached MSSQL engine singleton (single-threaded CLI/daemon usage; pool_pre_ping=True).
+_MITA_ENGINE = None
+
+
 def load_mita_engine():
-    sys.path.insert(0, str(ATTENDANCE_ROOT))
+    global _MITA_ENGINE
+    if _MITA_ENGINE is not None:
+        return _MITA_ENGINE
+    root_str = str(ATTENDANCE_ROOT)
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
     from src.common import create_mssql_engine, load_env
 
     load_env(ATTENDANCE_ROOT / "src" / "common.py")
-    eng = create_mssql_engine()
-    return attach_readonly_mita_guard(eng)
+    _MITA_ENGINE = attach_readonly_mita_guard(create_mssql_engine())
+    return _MITA_ENGINE
 
 
 def sync_punches(

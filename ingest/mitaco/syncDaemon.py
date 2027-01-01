@@ -444,17 +444,6 @@ def _load_target_week_approval_statuses(pg_eng, week_monday: datetime.date) -> d
     }
 
 
-def _load_locked_attendance_dates(pg_eng) -> set[datetime.date]:
-    with pg_eng.connect() as conn:
-        rows = conn.execute(
-            text(
-                'SELECT DISTINCT "attendanceDate" FROM hr."coreAttendanceDayLock" '
-                'WHERE "isLocked" = TRUE AND "scheduleGroup" = \'ALL\''
-            )
-        ).fetchall()
-    return {r[0] for r in rows}
-
-
 def _load_protected_payroll_months(pg_eng) -> set[datetime.date]:
     with pg_eng.connect() as conn:
         rows = conn.execute(
@@ -535,7 +524,8 @@ def run_sync_cycle(
     p_end = end_date or win_end
 
     pg_eng = create_engine(pg_url, future=True)
-    with pg_eng.connect() as lock_conn:
+    try:
+      with pg_eng.connect() as lock_conn:
         got_lock = bool(
             lock_conn.execute(
                 text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"),
@@ -730,6 +720,8 @@ def run_sync_cycle(
                 text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
                 {"k": LOCK_KEY},
             )
+    finally:
+        pg_eng.dispose()
 
 
 def _sqlalchemy_to_psycopg2_dsn(pg_url: str) -> str:
