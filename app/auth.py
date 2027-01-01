@@ -221,6 +221,52 @@ def enforce_self_scope(user: PortalUser, requested_employee_code: str = "") -> s
     return own
 
 
+def _refresh_session_user_from_db(user: PortalUser, settings: Settings) -> PortalUser:
+    """Re-verify isActive and sync latest roleCode/employeeCode for signed session cookies."""
+    if user.auth_source == "DEV_LOCAL":
+        return user
+    try:
+        from app.db import fetch_portal_user_status, get_engine
+
+        eng = get_engine()
+        row = fetch_portal_user_status(eng, user.email)
+    except Exception:
+        if settings.auth_mode == "iap":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Không thể xác minh trạng thái tài khoản — chặn truy cập (fail-closed).",
+            )
+        return user
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tài khoản không còn tồn tại trong hệ thống.",
+        )
+    if not bool(row.get("isActive", False)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tài khoản đã bị khóa hoặc vô hiệu hóa.",
+        )
+    latest_role = str(row.get("roleCode") or "").strip().upper()
+    if latest_role not in VALID_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Vai trò tài khoản không hợp lệ.",
+        )
+    latest_emp = str(row.get("employeeCode") or "").strip().upper()
+    if latest_role == "EMPLOYEE" and not latest_emp:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tài khoản nhân viên chưa được gắn mã NV.",
+        )
+    return PortalUser(
+        email=user.email,
+        role_code=cast(RoleCode, latest_role),
+        auth_source=user.auth_source,
+        employee_code=latest_emp,
+    )
+
+
 def get_current_user(
     request: Request,
     settings: Settings = Depends(get_settings),
@@ -233,7 +279,7 @@ def get_current_user(
     if session_tok:
         session_user = parse_session_token(session_tok, settings)
         if session_user is not None:
-            return session_user
+            return _refresh_session_user_from_db(session_user, settings)
 
     if settings.auth_mode == "dev":
         if not settings.dev_auth_enabled_user:

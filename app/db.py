@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import Engine
 
 from app.config import get_settings
@@ -4798,6 +4799,197 @@ def clear_pending_unresolved_for_version(
         }).scalar_one())
 
 
+def commit_drive_excel_import_atomic(
+    read_engine: Engine,
+    write_engine: Engine,
+    *,
+    drive_file_id: str,
+    drive_file_name: str,
+    drive_md5: str | None,
+    import_style: str,
+    target_week: int | None,
+    target_year: int | None,
+    matched: Sequence[dict[str, Any]],
+    unresolved: Sequence[dict[str, Any]],
+    actor_email: str,
+    actor_role: str,
+    normalize_shift_fn: Any,
+) -> dict[str, int]:
+    """Execute Drive Excel schedule import atomically inside a single DB transaction.
+
+    Prevents REPLACE_SCRATCH / REPLACE_DRAFT from leaving schedules wiped if a later
+    insert or batch audit step fails. Individual duplicate-cell DBAPI errors are
+    isolated via SAVEPOINTs so the outer transaction stays intact.
+    """
+    style = import_style.strip().upper()
+    actor_e = actor_email.strip()
+    actor_r = actor_role.strip().upper()
+    existing_slots = fetch_existing_schedule_slots(read_engine) if style == "MERGE_EMPTY" else set()
+    existing_emp_keys = fetch_existing_schedule_emp_keys(read_engine)
+
+    # Pre-resolve version IDs outside the write transaction (read-only lookup).
+    vid_cache: dict[tuple[str, datetime.date], int | None] = {}
+
+    def _vid_for(branch_code: str, adate: datetime.date) -> int | None:
+        key = (branch_code.strip().upper(), adate)
+        if key not in vid_cache:
+            vid_cache[key] = fetch_schedule_version_id_for_date(
+                read_engine, branch_code=key[0], attendance_date=adate
+            )
+        return vid_cache[key]
+
+    cleared_slots: set[tuple[int, str, str]] = set()
+    cleared_versions: set[int] = set()
+    deleted_scratch = 0
+    inserted = 0
+    skipped = 0
+
+    with write_engine.begin() as conn:
+        if style == "REPLACE_SCRATCH":
+            for r in list(matched) + list(unresolved):
+                adate = datetime.date.fromisoformat(r["attendanceDate"])
+                vid = _vid_for(r["branchCode"], adate)
+                if vid is not None and vid not in cleared_versions:
+                    deleted_scratch += int(
+                        conn.execute(
+                            text(
+                                'SELECT hr."fnClearScheduleVersionForScratch"('
+                                'CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                            ),
+                            {"vid": int(vid), "email": actor_e, "role": actor_r},
+                        ).scalar_one()
+                    )
+                    conn.execute(
+                        text(
+                            'SELECT hr."fnClearPendingUnresolvedForVersion"('
+                            'CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                        ),
+                        {"vid": int(vid), "email": actor_e, "role": actor_r},
+                    )
+                    cleared_versions.add(vid)
+                    existing_emp_keys = {k for k in existing_emp_keys if k[0] != vid}
+
+        for r in matched:
+            adate = datetime.date.fromisoformat(r["attendanceDate"])
+            vid = _vid_for(r["branchCode"], adate)
+            if vid is None:
+                skipped += 1
+                continue
+            shift_norm = normalize_shift_fn(r["shiftCode"])
+            emp_norm = str(r["employeeCode"]).strip().upper()
+            slot_key = (vid, shift_norm, r["attendanceDate"])
+            emp_key = (vid, shift_norm, r["attendanceDate"], emp_norm)
+            if style == "MERGE_EMPTY" and slot_key in existing_slots:
+                skipped += 1
+                continue
+            if style == "REPLACE_DRAFT" and slot_key not in cleared_slots:
+                conn.execute(
+                    text(
+                        'SELECT hr."fnClearScheduleSlotForReplace"('
+                        'CAST(:vid AS BIGINT), CAST(:sc AS VARCHAR), CAST(:ad AS DATE), '
+                        'CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                    ),
+                    {
+                        "vid": int(vid),
+                        "sc": shift_norm,
+                        "ad": adate,
+                        "email": actor_e,
+                        "role": actor_r,
+                    },
+                )
+                existing_emp_keys = {k for k in existing_emp_keys if k[:3] != slot_key}
+                cleared_slots.add(slot_key)
+            if emp_key in existing_emp_keys:
+                skipped += 1
+                continue
+            try:
+                with conn.begin_nested():
+                    conn.execute(
+                        text(
+                            'SELECT * FROM hr."fnAddScheduleCell"('
+                            'CAST(:version_id AS BIGINT), CAST(:shift_code AS VARCHAR), '
+                            'CAST(:attendance_date AS DATE), CAST(:employee_code AS VARCHAR), '
+                            'CAST(:cell_suffix AS VARCHAR), CAST(:actor_email AS VARCHAR), '
+                            'CAST(:actor_role AS VARCHAR))'
+                        ),
+                        {
+                            "version_id": int(vid),
+                            "shift_code": shift_norm,
+                            "attendance_date": adate,
+                            "employee_code": emp_norm,
+                            "cell_suffix": "",
+                            "actor_email": actor_e,
+                            "actor_role": actor_r,
+                        },
+                    )
+                existing_emp_keys.add(emp_key)
+                inserted += 1
+            except DBAPIError as exc:
+                sqlstate = getattr(exc.orig, "pgcode", None)
+                if sqlstate in {"22023", "23505", "23514", "55000", "P0002"}:
+                    skipped += 1
+                else:
+                    raise
+
+        batch_id = int(
+            conn.execute(
+                text(
+                    'SELECT hr."fnRecordExcelImportBatch"('
+                    'CAST(:fid AS VARCHAR), CAST(:fname AS TEXT), CAST(:md5 AS VARCHAR), '
+                    'CAST(:style AS VARCHAR), CAST(:wk AS INTEGER), CAST(:yr AS INTEGER), '
+                    'CAST(:mc AS INTEGER), CAST(:ic AS INTEGER), CAST(:uc AS INTEGER), '
+                    'CAST(:sc AS INTEGER), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                ),
+                {
+                    "fid": drive_file_id,
+                    "fname": drive_file_name,
+                    "md5": drive_md5 or "",
+                    "style": style,
+                    "wk": target_week,
+                    "yr": target_year,
+                    "mc": len(matched),
+                    "ic": inserted,
+                    "uc": len(unresolved),
+                    "sc": skipped,
+                    "email": actor_e,
+                    "role": actor_r,
+                },
+            ).scalar_one()
+        )
+
+        for u in unresolved:
+            adate = datetime.date.fromisoformat(u["attendanceDate"])
+            vid = _vid_for(u["branchCode"], adate)
+            conn.execute(
+                text(
+                    'SELECT hr."fnUpsertUnresolvedScheduleEmployee"('
+                    'CAST(:bid AS BIGINT), CAST(:vid AS BIGINT), CAST(:bc AS VARCHAR), '
+                    'CAST(:sc AS VARCHAR), CAST(:ad AS DATE), CAST(:sf AS TEXT), CAST(:st AS TEXT), '
+                    'CAST(:rn AS TEXT), CAST(:lk AS TEXT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                ),
+                {
+                    "bid": batch_id,
+                    "vid": vid,
+                    "bc": u["branchCode"].strip().upper(),
+                    "sc": u["shiftCode"].strip().upper(),
+                    "ad": adate,
+                    "sf": u["sourceFile"],
+                    "st": u["sourceTab"],
+                    "rn": u["rawName"],
+                    "lk": u["lookupKey"],
+                    "email": actor_e,
+                    "role": actor_r,
+                },
+            )
+
+    return {
+        "batch_id": batch_id,
+        "deleted_scratch": deleted_scratch,
+        "inserted": inserted,
+        "skipped": skipped,
+    }
+
+
 def clear_schedule_slot_for_replace(
     write_engine: Engine,
     *,
@@ -5336,6 +5528,26 @@ def fetch_portal_users_admin(engine: Engine) -> list[dict[str, Any]]:
             )
         ).mappings().all()
         return [dict(r) for r in rows]
+
+
+def fetch_portal_user_status(engine: Engine, email: str) -> dict[str, Any] | None:
+    """Look up current active status and roleCode for a portal user via vwPortalUsersAdmin."""
+    clean = (email or "").strip().lower()
+    if not clean:
+        return None
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT email, "roleCode", "employeeCode", "isActive"
+                FROM hr."vwPortalUsersAdmin"
+                WHERE lower(email) = :email
+                LIMIT 1
+                """
+            ),
+            {"email": clean},
+        ).mappings().first()
+        return dict(row) if row is not None else None
 
 
 def fetch_role_permission_matrix(engine: Engine) -> list[dict[str, Any]]:

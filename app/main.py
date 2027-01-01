@@ -112,6 +112,7 @@ from app.db import (
     record_excel_import_batch,
     upsert_unresolved_schedule_employee,
     clear_schedule_version_for_scratch,
+    commit_drive_excel_import_atomic,
     clear_pending_unresolved_for_version,
     clear_schedule_slot_for_replace,
     resolve_unresolved_schedule_employee,
@@ -5142,76 +5143,10 @@ def create_app() -> FastAPI:
             aliases = fetch_all_employee_aliases(engine)
             matched, unresolved = match_rows_against_aliases(extracted.get("rows") or [], aliases)
             write_eng = get_write_engine()
-            cleared_slots: set[tuple[int, str, str]] = set()
-            cleared_versions: set[int] = set()
-            deleted_scratch = 0
-            existing_slots = fetch_existing_schedule_slots(engine) if import_style == "MERGE_EMPTY" else set()
-            inserted = 0
-            skipped = 0
             fmeta = extracted.get("file") or {}
             fname = str(fmeta.get("name") or "drive.xlsx")
-            if import_style == "REPLACE_SCRATCH":
-                for r in matched + unresolved:
-                    adate = datetime.date.fromisoformat(r["attendanceDate"])
-                    vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
-                    if vid is not None and vid not in cleared_versions:
-                        deleted_scratch += clear_schedule_version_for_scratch(
-                            write_eng,
-                            version_id=vid,
-                            actor_email=user.email,
-                            actor_role=user.role_code,
-                        )
-                        clear_pending_unresolved_for_version(
-                            write_eng,
-                            version_id=vid,
-                            actor_email=user.email,
-                            actor_role=user.role_code,
-                        )
-                        cleared_versions.add(vid)
-            existing_emp_keys = fetch_existing_schedule_emp_keys(engine)
-            for r in matched:
-                adate = datetime.date.fromisoformat(r["attendanceDate"])
-                vid = fetch_schedule_version_id_for_date(engine, branch_code=r["branchCode"], attendance_date=adate)
-                if vid is None:
-                    skipped += 1
-                    continue
-                shift_norm = normalize_shift_code(r["shiftCode"])
-                emp_norm = str(r["employeeCode"]).strip().upper()
-                slot_key = (vid, shift_norm, r["attendanceDate"])
-                emp_key = (vid, shift_norm, r["attendanceDate"], emp_norm)
-                if import_style == "MERGE_EMPTY" and slot_key in existing_slots:
-                    skipped += 1
-                    continue
-                if import_style == "REPLACE_DRAFT" and slot_key not in cleared_slots:
-                    clear_schedule_slot_for_replace(
-                        write_eng,
-                        version_id=vid,
-                        shift_code=shift_norm,
-                        attendance_date=adate,
-                        actor_email=user.email,
-                        actor_role=user.role_code,
-                    )
-                    existing_emp_keys = {k for k in existing_emp_keys if k[:3] != slot_key}
-                    cleared_slots.add(slot_key)
-                if emp_key in existing_emp_keys:
-                    skipped += 1
-                    continue
-                try:
-                    add_schedule_cell(
-                        write_eng,
-                        version_id=vid,
-                        shift_code=shift_norm,
-                        attendance_date=adate,
-                        employee_code=emp_norm,
-                        cell_suffix="",
-                        actor_email=user.email,
-                        actor_role=user.role_code,
-                    )
-                    existing_emp_keys.add(emp_key)
-                    inserted += 1
-                except DBAPIError:
-                    skipped += 1
-            batch_id = record_excel_import_batch(
+            result = commit_drive_excel_import_atomic(
+                engine,
                 write_eng,
                 drive_file_id=file_id,
                 drive_file_name=fname,
@@ -5219,30 +5154,15 @@ def create_app() -> FastAPI:
                 import_style=import_style,
                 target_week=target_week,
                 target_year=target_year,
-                matched_count=len(matched),
-                inserted_count=inserted,
-                unresolved_count=len(unresolved),
-                skipped_count=skipped,
+                matched=matched,
+                unresolved=unresolved,
                 actor_email=user.email,
                 actor_role=user.role_code,
+                normalize_shift_fn=normalize_shift_code,
             )
-            for u in unresolved:
-                adate = datetime.date.fromisoformat(u["attendanceDate"])
-                vid = fetch_schedule_version_id_for_date(engine, branch_code=u["branchCode"], attendance_date=adate)
-                upsert_unresolved_schedule_employee(
-                    write_eng,
-                    batch_id=batch_id,
-                    version_id=vid,
-                    branch_code=u["branchCode"],
-                    shift_code=u["shiftCode"],
-                    attendance_date=adate,
-                    source_file=u["sourceFile"],
-                    source_tab=u["sourceTab"],
-                    raw_name=u["rawName"],
-                    lookup_key=u["lookupKey"],
-                    actor_email=user.email,
-                    actor_role=user.role_code,
-                )
+            deleted_scratch = result["deleted_scratch"]
+            inserted = result["inserted"]
+            skipped = result["skipped"]
             scratch_msg = f"đã xóa {deleted_scratch} ca cũ, " if import_style == "REPLACE_SCRATCH" else ""
             msg = (
                 f"✓ Import {fname} ({import_style}): {scratch_msg}thêm {inserted} ca, bỏ qua {skipped}, "
