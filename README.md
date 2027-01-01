@@ -20,8 +20,8 @@ Unified HR Portal & Attendance/Payroll monorepo for PMK Foods.
 # Install layered local dev dependencies (portal + tests)
 hr-attendance/.venv/bin/pip install -r requirements/dev.txt
 
-# Apply Week 3 read-only portal views & hr_portal_ro login role (idempotent)
-psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5436 -d pmk_hr_local -f db/migrations/002_portal_views.sql
+# Apply Week 3 read-only portal views & hr_portal_ro login role (idempotent, transactional)
+psql -v ON_ERROR_STOP=1 --single-transaction -h 127.0.0.1 -p 5436 -d pmk_hr_local -f db/migrations/002_portal_views.sql
 
 # Run Week 3 read-only HR Portal locally (loopback only)
 hr-attendance/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload

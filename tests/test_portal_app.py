@@ -276,8 +276,10 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             self.assertIn("Hiện dữ liệu mẫu", wh.text)
             self.assertIn('hx-history="false"', wh.text)
 
-            risk = client.get("/risk")
-            self.assertIn("No Punch (33)", risk.text)
+            # /risk is retired and redirects to /duyet-cong/so-bo?tab=attention
+            risk_redir = client.get("/risk", follow_redirects=False)
+            self.assertEqual(risk_redir.status_code, 302)
+            self.assertTrue(risk_redir.headers.get("location", "").startswith("/duyet-cong/so-bo?tab=attention"))
 
             adj = client.get("/adjustments")
             self.assertIn("Yêu cầu điều chỉnh chấm công (SCD2)", adj.text)
@@ -360,16 +362,23 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
                     cur.execute(f'SELECT * FROM hr."{view_name}" LIMIT 1;')
                     cur.fetchall()
 
-                # Verify exact payroll parity inside vwEmployeeSummary (non-DEMO)
+                # Verify exact cross-view parity (non-DEMO): vwEmployeeSummary MUST match vwDailyAttendance
                 cur.execute(
                     'SELECT COUNT(*), SUM("totalWorkingMin"), SUM("totalManDay") '
                     'FROM hr."vwEmployeeSummary" WHERE "dataKind" = \'PAYROLL\';'
                 )
                 emp_cnt, sum_min, sum_cong = cur.fetchone()
+                cur.execute(
+                    'SELECT COUNT(DISTINCT "employeeCode"), SUM("totalWorkingMin"), SUM("totalManDay") '
+                    'FROM hr."vwDailyAttendance" WHERE "employeeCode" NOT LIKE \'DEMO%\';'
+                )
+                d_emp_cnt, d_sum_min, d_sum_cong = cur.fetchone()
+                self.assertEqual(emp_cnt, d_emp_cnt)
                 if emp_cnt > 0:
-                    self.assertGreaterEqual(emp_cnt, 55)
-                    self.assertGreaterEqual(int(sum_min), 604170)
-                    self.assertGreaterEqual(float(sum_cong), 1019.98)
+                    self.assertIsNotNone(sum_min)
+                    self.assertIsNotNone(sum_cong)
+                    self.assertEqual(sum_min, d_sum_min)
+                    self.assertEqual(sum_cong, d_sum_cong)
 
                 # Every single core*/pii* table MUST be denied
                 for table_name in (
