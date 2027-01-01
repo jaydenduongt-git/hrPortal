@@ -202,6 +202,15 @@ class PortalUser:
         return permission in ROLE_PERMISSIONS.get(self.role_code, frozenset())
 
 
+def team_scope_group(user: PortalUser) -> str | None:
+    """Return the forced scheduleGroup for team-scoped approver roles, or None if unscoped."""
+    if user.role_code == "APPROVER_BAN_HANG":
+        return "BAN_HANG"
+    if user.role_code == "APPROVER_KHO_HANG":
+        return "KHO_HANG"
+    return None
+
+
 def enforce_self_scope(user: PortalUser, requested_employee_code: str = "") -> str:
     """Fail-closed self-only scoping for EMPLOYEE role across reads and exports."""
     if user.role_code != "EMPLOYEE":

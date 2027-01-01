@@ -39,6 +39,7 @@ from app.auth import (
     require_permission,
     require_roles,
     require_writes_enabled,
+    team_scope_group,
     verify_csrf,
     verify_pin,
 )
@@ -105,16 +106,8 @@ from app.db import (
     fetch_employee_week_snapshot,
     fetch_unresolved_schedule_employees,
     fetch_all_employee_aliases,
-    fetch_existing_schedule_slots,
-    fetch_existing_schedule_emp_keys,
-    fetch_schedule_version_id_for_date,
     ensure_schedule_version,
-    record_excel_import_batch,
-    upsert_unresolved_schedule_employee,
-    clear_schedule_version_for_scratch,
     commit_drive_excel_import_atomic,
-    clear_pending_unresolved_for_version,
-    clear_schedule_slot_for_replace,
     resolve_unresolved_schedule_employee,
     dismiss_unresolved_schedule_employee,
     record_attendance_decision,
@@ -3759,10 +3752,9 @@ def create_app() -> FastAPI:
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
         settings = get_settings()
-        if user.role_code == "APPROVER_BAN_HANG":
-            group = "BAN_HANG"
-        elif user.role_code == "APPROVER_KHO_HANG":
-            group = "KHO_HANG"
+        forced_group = team_scope_group(user)
+        if forced_group:
+            group = forced_group
         d0: datetime.date | None = None
         d1: datetime.date | None = None
         if date_from.strip():
@@ -4208,9 +4200,12 @@ def create_app() -> FastAPI:
         date_from: str = Query(default=""),
         date_to: str = Query(default=""),
         q: str = Query(default=""),
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "AUDITOR")),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL", "AUDITOR")),
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
+        forced_group = team_scope_group(user)
+        if forced_group:
+            group = forced_group
         branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
         d0: datetime.date | None = None
         d1: datetime.date | None = None
