@@ -1672,6 +1672,8 @@ def fetch_punch_day_detail(
         period = conn.execute(period_sql, {"period_month": period_month}).mappings().first()
         fraud = [dict(r) for r in conn.execute(fraud_sql, {"emp_code": emp_code, "att_date": attendance_date}).mappings().all()]
 
+    ssot = fetch_brd_ssot_config(engine)
+    dedup_gap_sec = int(ssot["dedup_gap_sec"])
     prev_raw_dt: datetime.datetime | None = None
     for p in punches:
         raw_dt = p.get("rawLocalDate")
@@ -1679,7 +1681,7 @@ def fetch_punch_day_detail(
             gap_sec = (raw_dt - prev_raw_dt).total_seconds()
             gap_min = round(gap_sec / 60.0)
             p["gapMinFromPrev"] = gap_min
-            p["isDoubleTap"] = 0 <= gap_sec < 900
+            p["isDoubleTap"] = 0 <= gap_sec <= dedup_gap_sec
         else:
             p["gapMinFromPrev"] = None
             p["isDoubleTap"] = False
@@ -5303,6 +5305,29 @@ def fetch_prelim_review(
         "sort_dir": safe_dir if safe_sort else "",
         "col_filters": active_cf,
         "filter_options": filter_options,
+    }
+
+
+def fetch_brd_ssot_config(engine: Engine) -> dict[str, Any]:
+    """Read BRD rule parameters and employee overrides from PostgreSQL SSOT views."""
+    rules: dict[str, int] = {}
+    auto_10h_codes: set[str] = set()
+    with engine.connect() as conn:
+        for r in conn.execute(
+            text('SELECT "ruleCode", "valueInt" FROM hr."vwBrdRuleConfigCurrent"')
+        ).mappings():
+            rules[str(r["ruleCode"])] = int(r["valueInt"])
+        for r in conn.execute(
+            text('SELECT "employeeCode", "ruleCode" FROM hr."vwBrdEmployeeOverrideCurrent"')
+        ).mappings():
+            if str(r["ruleCode"]) == "AUTO_10H":
+                auto_10h_codes.add(str(r["employeeCode"]).strip().upper())
+    return {
+        "dedup_gap_sec": rules.get("DEDUP_GAP_SEC", 900),
+        "contiguous_break_min": rules.get("CONTIGUOUS_BREAK_MIN", 60),
+        "driver_floor_min": rules.get("DRIVER_FLOOR_MIN", 600),
+        "auto_10h_min": rules.get("AUTO_10H_MIN", 600),
+        "auto_10h_codes": frozenset(auto_10h_codes),
     }
 
 

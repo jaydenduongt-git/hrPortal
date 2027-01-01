@@ -85,6 +85,7 @@ from app.db import (
     parse_prelim_columns,
     fetch_day_so_bo_summary,
     fetch_mita_punch_days,
+    fetch_brd_ssot_config,
     fetch_prelim_review,
     fetch_prelim_brd_context,
     fetch_reviewed_ledger,
@@ -1656,12 +1657,14 @@ def create_app() -> FastAPI:
                     *[round(float(day_map.get(d, 0.0) or 0.0), 1) for d in tc_days],
                 ])
 
-        # 4. Rule Trace
+        # 4. Rule Trace (SSOT from hr.vwBrdEmployeeOverrideCurrent)
+        brd_ssot = fetch_brd_ssot_config(engine)
+        auto_10h_codes = brd_ssot["auto_10h_codes"]
         ws_rt = wb.create_sheet("Rule Trace")
         ws_rt.append(["Ngày", "Mã NV", "Ca", "Tổng (Phút)", "OT (Phút)", "Đêm (Phút)", "Trạng thái", "Quy tắc áp dụng"])
         for r in det_rows:
             rules = []
-            if r["employeeCode"] in ("PMK00018", "PMK00062"):
+            if str(r["employeeCode"]).strip().upper() in auto_10h_codes:
                 rules.append("BRD_AUTO_10H")
             if r["shiftCode"] and "TX" in str(r["shiftCode"]).upper():
                 rules.append("TX_600M_FLOOR")
@@ -3787,6 +3790,8 @@ def create_app() -> FastAPI:
             col_filters=raw_cf,
             filter_col_keys=selected_col_keys,
         )
+        brd_ssot_pr = fetch_brd_ssot_config(engine) if "passReason" in selected_col_keys else {"auto_10h_codes": frozenset()}
+        auto_10h_set = brd_ssot_pr["auto_10h_codes"]
         brd_ctx = (
             fetch_prelim_brd_context(engine, date_from=d0, date_to=d1)
             if "passReason" in selected_col_keys
@@ -3808,7 +3813,7 @@ def create_app() -> FastAPI:
             _sc_day = int(_row.get("shiftCountDay") or 1)
             _is_tx = "_TX_" in _sc_txt.upper()
             _reasons: list[str] = []
-            if _emp_code in ("PMK00018", "PMK00062"):
+            if _emp_code.upper() in auto_10h_set:
                 _reasons.append("AUTO_10H (600p)")
             elif _emp_dt in contiguous_keys and _fl == "Paired Punches":
                 if _is_tx:

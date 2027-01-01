@@ -64,6 +64,8 @@ class Settings(BaseSettings):
         elif self.auth_mode == "iap":
             if not self.iap_expected_audience.strip():
                 raise RuntimeError("IapAuth refused to start: IAP_EXPECTED_AUDIENCE must be configured.")
+            if not self.csrf_secret.strip():
+                raise RuntimeError("IapAuth refused to start: CSRF_SECRET must be configured (Secret Manager).")
             if self.allow_local_dev_writes:
                 raise RuntimeError("ALLOW_LOCAL_DEV_WRITES cannot be enabled when AUTH_MODE=iap.")
         else:
