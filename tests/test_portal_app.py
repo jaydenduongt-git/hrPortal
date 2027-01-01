@@ -52,7 +52,7 @@ class PortalStartupSecurityTests(unittest.TestCase):
         s1 = Settings(auth_mode="dev", app_env="staging", bind_host="127.0.0.1", allow_local_dev_writes=True)
         with self.assertRaises(RuntimeError):
             s1.validate_startup_security()
-        s2 = Settings(auth_mode="iap", app_env="prod", iap_expected_audience="aud", allow_local_dev_writes=True)
+        s2 = Settings(auth_mode="iap", app_env="prod", iap_expected_audience="aud", csrf_secret="test-csrf-secret", allow_local_dev_writes=True)
         with self.assertRaisesRegex(RuntimeError, "ALLOW_LOCAL_DEV_WRITES"):
             s2.validate_startup_security()
 
@@ -401,7 +401,7 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
     def test_prelim_column_picker_allowlist(self) -> None:
         from app.db import DEFAULT_PRELIM_COL_KEYS, PRELIM_COLUMNS, parse_prelim_columns
 
-        self.assertEqual(len(PRELIM_COLUMNS), 32)
+        self.assertEqual(len(PRELIM_COLUMNS), 33)
         # Empty / invalid input falls back to defaults
         self.assertEqual(
             tuple(c["key"] for c in parse_prelim_columns("")),

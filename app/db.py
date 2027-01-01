@@ -5153,10 +5153,9 @@ def fetch_prelim_review(
             base_clauses.append('COALESCE("extraShiftFlag", FALSE) = TRUE')
     elif safe_tab == "good":
         base_clauses.append(
-            '(COALESCE("decisionStatus", \'UNREVIEWED\') = \'DRAFT\' '
-            'OR ("punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
+            '"punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
             'AND NOT COALESCE("extraShiftFlag", FALSE) '
-            'AND COALESCE("decisionStatus", \'UNREVIEWED\') <> \'APPROVED\'))'
+            'AND COALESCE("decisionStatus", \'UNREVIEWED\') <> \'APPROVED\''
         )
     if safe_group in ("KHO_HANG", "BAN_HANG"):
         base_clauses.append('"scheduleGroup" = :sg')
