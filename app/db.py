@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 import math
 import unicodedata
 from collections.abc import Sequence
@@ -1013,11 +1014,14 @@ def fetch_tong_cong_matrix(
         FROM hr."vwDailyAttendance"
         WHERE {" AND ".join(clauses)}
         ORDER BY COALESCE("branchCode", 'ZZZ') ASC, "employeeCode" ASC, "attendanceDate" ASC
-        LIMIT 5000
+        LIMIT 5001
         """
     )
     with engine.connect() as conn:
         raw_rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
+    truncated = len(raw_rows) > 5000
+    if truncated:
+        raw_rows = raw_rows[:5000]
 
     emp_map: dict[str, dict[str, Any]] = {}
     for r in raw_rows:
@@ -1034,7 +1038,7 @@ def fetch_tong_cong_matrix(
                 "dayMin": 0,
                 "nightMin": 0,
                 "otMin": 0,
-                "totalManDay": 0.0,
+                "totalManDay": Decimal("0.00"),
             }
         entry = emp_map[code]
         w_min = int(r["totalWorkingMin"] or 0)
@@ -1043,7 +1047,7 @@ def fetch_tong_cong_matrix(
         entry["dayMin"] += int(r["dayMin"] or 0)
         entry["nightMin"] += int(r["nightMin"] or 0)
         entry["otMin"] += int(r["otMin"] or 0)
-        entry["totalManDay"] += float(r["totalManDay"] or 0.0)
+        entry["totalManDay"] += Decimal(str(r["totalManDay"] or "0"))
 
     # Group by branch (sorted) with branch subtotals + grand total
     groups_map: dict[str, list[dict[str, Any]]] = {}
@@ -1055,15 +1059,22 @@ def fetch_tong_cong_matrix(
         groups_map.setdefault(entry["branchCode"], []).append(entry)
 
     branch_groups: list[dict[str, Any]] = []
-    grand_total = {"employees": 0, "totalHours": 0.0, "dayHours": 0.0, "nightHours": 0.0, "otHours": 0.0, "totalManDay": 0.0}
+    grand_total: dict[str, Any] = {
+        "employees": 0,
+        "totalHours": 0.0,
+        "dayHours": 0.0,
+        "nightHours": 0.0,
+        "otHours": 0.0,
+        "totalManDay": Decimal("0.00"),
+    }
     for bcode in sorted(groups_map.keys()):
         emps = sorted(groups_map[bcode], key=lambda x: x["employeeCode"])
-        sub = {
+        sub: dict[str, Any] = {
             "totalHours": sum(e["totalHours"] for e in emps),
             "dayHours": sum(e["dayHours"] for e in emps),
             "nightHours": sum(e["nightHours"] for e in emps),
             "otHours": sum(e["otHours"] for e in emps),
-            "totalManDay": sum(e["totalManDay"] for e in emps),
+            "totalManDay": sum((e["totalManDay"] for e in emps), Decimal("0.00")),
         }
         grand_total["employees"] += len(emps)
         for k in ("totalHours", "dayHours", "nightHours", "otHours", "totalManDay"):
@@ -1073,6 +1084,7 @@ def fetch_tong_cong_matrix(
     return {
         "year": safe_year,
         "month": safe_month,
+        "truncated": truncated,
         "days": list(range(1, days_in_month + 1)),
         "groups": branch_groups,
         "grandTotal": grand_total,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import datetime
 import json
@@ -5049,7 +5050,8 @@ def create_app() -> FastAPI:
         if not file_id:
             return HTMLResponse(content='<div class="banner banner-warn">Vui lòng chọn một file .xlsx trên Google Drive.</div>')
         try:
-            extracted = extract_drive_excel_rows(
+            extracted = await asyncio.to_thread(
+                extract_drive_excel_rows,
                 folder_id=DEFAULT_DRIVE_FOLDER_ID,
                 file_id=file_id,
                 target_week=target_week,
@@ -5057,8 +5059,9 @@ def create_app() -> FastAPI:
                 selected_tabs=selected_tabs or None,
             )
         except Exception as exc:  # noqa: BLE001
+            logger.warning("drive_import_preview failed file_id=%s err=%s", file_id, exc)
             return HTMLResponse(
-                content=f'<div class="banner banner-warn">Không đọc được file Excel từ Drive: {html.escape(str(exc))}</div>'
+                content='<div class="banner banner-warn">Không đọc được file Excel từ Drive. Vui lòng kiểm tra file/tab và thử lại.</div>'
             )
         aliases = fetch_all_employee_aliases(engine)
         matched, unresolved = match_rows_against_aliases(extracted.get("rows") or [], aliases)

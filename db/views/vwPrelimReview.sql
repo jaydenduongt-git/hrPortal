@@ -239,11 +239,26 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
             pa.punch3,
             pa.punch4,
             pa."punchCount",
-            COALESCE(pa."computedWorkMin", 0) AS "totalWorkingMin",
-            GREATEST(0, COALESCE(pa."computedWorkMin", 0) - COALESCE(pa."computedNightMin", 0) - GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480)) AS "dayMin",
-            COALESCE(pa."computedNightMin", 0) AS "nightMin",
-            GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480) AS "otMin",
-            LEAST(1.00, round(COALESCE(pa."computedWorkMin", 0)::numeric / 480.0, 2))::numeric(10,2) AS "totalManDay",
+            CASE
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN ov."overrideMinutes"
+                ELSE COALESCE(pa."computedWorkMin", 0)
+            END AS "totalWorkingMin",
+            CASE
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN ov."overrideMinutes"
+                ELSE GREATEST(0, COALESCE(pa."computedWorkMin", 0) - COALESCE(pa."computedNightMin", 0) - GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480))
+            END AS "dayMin",
+            CASE
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
+                ELSE COALESCE(pa."computedNightMin", 0)
+            END AS "nightMin",
+            CASE
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN 0
+                ELSE GREATEST(0, COALESCE(pa."computedWorkMin", 0) - 480)
+            END AS "otMin",
+            CASE
+                WHEN ov."overrideMinutes" IS NOT NULL AND COALESCE(pa."punchCount", 0) >= 1 THEN LEAST(1.00, round(ov."overrideMinutes"::numeric / 480.0, 2))::numeric(10,2)
+                ELSE LEAST(1.00, round(COALESCE(pa."computedWorkMin", 0)::numeric / 480.0, 2))::numeric(10,2)
+            END AS "totalManDay",
             'No Name on Calendar'::character varying(50) AS "punchStatusFlag",
             false AS "srcAllowEarly",
             false AS "srcAllowLate",
@@ -293,6 +308,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                   ORDER BY al."aliasId" DESC
                  LIMIT 1) pn ON true
              LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = e."employeeId" AND d."attendanceDate" = pa."attendanceDate" AND d."shiftCode"::text = 'UNSCHEDULED'::text AND d."validToDate" IS NULL
+             LEFT JOIN hr."vwBrdEmployeeOverrideCurrent" ov ON ov."employeeCode"::text = e."employeeCode"::text AND ov."ruleCode"::text = 'AUTO_10H'::text
           WHERE NOT (EXISTS ( SELECT 1
                    FROM hr."coreShiftAssignment" sa
                      JOIN hr."coreSchedVersion" sv ON sv."versionId" = sa."versionId"
