@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
+PYTHON_BIN="hr-attendance/.venv/bin/python"
+if [[ ! -x "$PYTHON_BIN" ]]; then
+  COMMON_DIR="$(git rev-parse --git-common-dir)"
+  PYTHON_BIN="$(cd "$COMMON_DIR/.." && pwd)/hr-attendance/.venv/bin/python"
+fi
+if [[ ! -x "$PYTHON_BIN" ]]; then
+  echo "[hrPortal pre-push] Missing venv python: $PYTHON_BIN" >&2
+  exit 2
+fi
+REMOTE_NAME="${1:-origin}"
+REMOTE_URL="${2:-}"
+echo "[hrPortal pre-push] Verifying 3-model review trailers & receipts on pushed commits..."
+"$PYTHON_BIN" scripts/review_receipt.py verify-range --from-stdin --remote "$REMOTE_NAME" --remote-url "$REMOTE_URL"
+echo "[hrPortal pre-push] Running 3-model review gate unit tests..."
+"$PYTHON_BIN" -m unittest scripts/tests/test_review_receipt.py
 echo "[hrPortal pre-push] Running portal gate (app/, db/migrations/, ingest/)..."
-hr-attendance/.venv/bin/python scripts/portal_pre_push_check.py
+"$PYTHON_BIN" scripts/portal_pre_push_check.py
 echo "[hrPortal pre-push] Running make -C hr-attendance check..."
 make -C hr-attendance check

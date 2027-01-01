@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+PYTHON_BIN="hr-attendance/.venv/bin/python"
+if [[ ! -x "$PYTHON_BIN" ]]; then
+  COMMON_DIR="$(git rev-parse --git-common-dir)"
+  PYTHON_BIN="$(cd "$COMMON_DIR/.." && pwd)/hr-attendance/.venv/bin/python"
+fi
+if [[ ! -x "$PYTHON_BIN" ]]; then
+  echo "[hrPortal commit-msg] Missing venv python: $PYTHON_BIN" >&2
+  exit 2
+fi
+"$PYTHON_BIN" scripts/review_receipt.py verify-commit-msg "$1"

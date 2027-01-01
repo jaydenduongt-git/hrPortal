@@ -37,10 +37,13 @@ Applies to all 3 models (Gemini, Claude Code, Codex). Follow canonical skills in
 - Run `make check` / `unittest` (`test_portal_app.py`, `test_sync_daemon_window.py`) and ensure pre-push `make -C hr-attendance check` passes before pushing.
 - One focused change per commit (`feat|fix|style(scope): ...`). Report only verified outputs and commit SHAs concisely in Vietnamese.
 
-## 7. Mandatory `"3 models:"` Trigger Rule (Non-Negotiable)
-- Whenever the Founder writes **`3 models:`** (or **`3 model:`**), the builder **MUST** invoke **BOTH** non-author reviewers in parallel in read-only mode on the actual diff/plan **writing to separate files** so neither output truncates or buries the other:
-  1. `claude -p --permission-mode plan "<prompt>" > /tmp/claude_review.txt 2>&1`
-  2. `codex exec -s read-only -o /tmp/codex_review.txt "<prompt>" > /dev/null 2>&1`
-  3. Print both files cleanly and delete them after reporting.
+## 7. Mandatory 3-Model Pre-Commit Review Gate (Non-Negotiable)
+- **Every commit (including docs-only `.md` commits)** in `hrPortal` MUST pass independent parallel review by **BOTH** non-author reviewers (`claude` and `codex`) before committing — no keyword trigger required (`"3 models:"` remains for plan/audit reviews too):
+  1. Run `hr-attendance/.venv/bin/python scripts/review_receipt.py run` on the exact staged diff (invokes `claude -p --permission-mode plan` and `codex exec -s read-only` in parallel writing to separate temp files and saves `<git-common-dir>/review-receipts/<parent>_<tree>.json`).
+  2. `.githooks/pre-commit` and `.githooks/pre-merge-commit` deterministically verify the receipt matches `git write-tree`, `HEAD`, and `git diff --cached --binary` SHA256 with `claude=PASS` and `codex=PASS` (Gemini is the author and never self-approves).
+  3. `.githooks/commit-msg` attaches `Review-Receipt: <tree>:<diffSha256>` via `git interpret-trailers`, and `.githooks/pre-push` rejects any commit missing a valid trailer or matching dual-PASS receipt (catching `--no-verify` / `git commit -n`).
+- **Fail-closed:** `UNAVAILABLE`, `TIMEOUT`, `FAIL`, missing, malformed, or stale receipts MUST exit `2` and block commit. The only bypass is a tree- and parent-pinned `Review-Waiver: DEC-<id>` entry recorded by the Founder in local `<git-common-dir>/review-waivers.json` (pass `REVIEW_WAIVER=DEC-<id>` at commit time).
+- **Branches / amending / rebase:** Use fast-forward merges (`git merge --ff-only`) on `main`. Do **not** use `git commit --amend` or `rebase` on reviewed commits; instead run `git reset --soft <parent>`, re-run `scripts/review_receipt.py run`, and create a fresh commit. Receipts live locally in `<git-common-dir>/review-receipts/` (never pushed).
+- **Trust boundary:** Local receipts block accidental unreviewed commits; they cannot cryptographically prevent a user with full shell access from forging JSON or skipping hooks. Tamper-proofing requires server-side branch protection and signed CI attestation.
 - Fix every concrete bug, security gap, or boundary defect flagged by either reviewer (max 2 fix-and-re-review rounds, then escalate as `DEC-*`).
-- **Zero fake consensus:** Always report each model's real verdict (`PASS` / `FAIL` / `UNAVAILABLE / TIMEOUT`) honestly — never claim "3 models agreed" if one model was skipped or did not return output.
+- **Zero fake consensus:** Always report each model's real verdict (`PASS` / `FAIL` / `UNAVAILABLE` / `TIMEOUT`) honestly — never claim "3 models agreed" if one model was skipped or did not return output.
