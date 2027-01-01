@@ -143,35 +143,23 @@ def sync_employees_and_payroll(
     dry_run: bool = False,
     sync_payroll: bool = False,
 ) -> dict[str, Any]:
-    """Read-only MITACOSQL sync. Legacy dbo.tbl_AttendancePayrollFinal copy is retired (sync_payroll=False)."""
+    """Read-only MITACOSQL employee sync. Legacy dbo.tbl_AttendancePayrollFinal copy is retired."""
+    if sync_payroll:
+        raise ValueError(
+            "Legacy dbo.tbl_AttendancePayrollFinal sync is retired; HR Portal owns final payroll decisions."
+        )
     mita_eng = load_mita_engine()
     with mita_eng.connect() as conn:
         employees = [dict(r) for r in conn.execute(text(build_employee_select_sql())).mappings()]
-        payroll_rows = (
-            [
-                dict(r)
-                for r in conn.execute(
-                    text(build_payroll_select_sql()),
-                    {"start_date": start_date, "end_date": end_date},
-                ).mappings()
-            ]
-            if sync_payroll
-            else []
-        )
 
-    validate_source_data(employees, payroll_rows)
-    src_totals = compute_source_totals(payroll_rows) if sync_payroll else None
+    validate_source_data(employees, [])
 
     if dry_run:
         return {
             "dryRun": True,
             "syncPayroll": sync_payroll,
             "employeeCount": len(employees),
-            "sourceTotals": (
-                {k: str(v) if isinstance(v, Decimal) else v for k, v in src_totals.items()}
-                if src_totals is not None
-                else None
-            ),
+            "sourceTotals": None,
         }
 
     pg_eng = create_engine(pg_url, future=True)
@@ -353,297 +341,11 @@ def sync_employees_and_payroll(
             {"ins": emp_inserted, "upd": emp_updated, "mis": emp_missing, "rid": emp_run_id},
         )
 
-        emp_map_rows = conn.execute(text('SELECT "employeeCode", "employeeId" FROM hr."vwEmployeeCurrent"')).all()
-        emp_ids = {str(code): int(eid) for code, eid in emp_map_rows}
-
-        if not sync_payroll:
-            pg_emp_count = int(
-                conn.execute(
-                    text('SELECT COUNT(*) FROM hr."vwEmployeeCurrent" WHERE "employeeCode" NOT LIKE \'DEMO%\'')
-                ).scalar_one()
-            )
-            post_punches = int(
-                conn.execute(
-                    text(
-                        'SELECT COUNT(*) FROM hr."corePunch" '
-                        'WHERE "punchSource" = \'MITA\' AND "deviceEmployeeCode" NOT LIKE \'900%\''
-                    )
-                ).scalar_one()
-            )
-            if pg_emp_count != len(employees):
-                raise RuntimeError(f"Employee count mismatch: pg={pg_emp_count} vs mssql={len(employees)}")
-            if post_punches != pre_punches:
-                raise RuntimeError(f"Raw MITA punch count changed: pre={pre_punches} vs post={post_punches}")
-            return {
-                "employeeCount": pg_emp_count,
-                "unchangedMitaPunches": post_punches,
-                "legacyPayrollSyncRetired": True,
-            }
-
-        # Fail-closed period lock guard: NEVER overwrite VERIFIED or LOCKED months (e.g., 2026-11).
-        locked_months = conn.execute(
-            text(
-                """
-                SELECT "periodMonth", "periodStatus"
-                FROM hr."corePayrollPeriod"
-                WHERE "periodMonth" >= DATE_TRUNC('month', CAST(:start_date AS DATE))::DATE
-                  AND "periodMonth" < DATE_TRUNC('month', CAST(:end_date AS DATE) - 1)::DATE + INTERVAL '1 month'
-                  AND "periodStatus" IN ('LOCKED', 'VERIFIED')
-                ORDER BY "periodMonth"
-                FOR SHARE
-                """
-            ),
-            {"start_date": start_date, "end_date": end_date},
-        ).all()
-        if locked_months:
-            detail = ", ".join(f"{m} ({s})" for m, s in locked_months)
-            raise RuntimeError(
-                f"Refusing to sync payroll into non-OPEN period(s): {detail}. "
-                "Reopen explicitly via Founder governance before syncing."
-            )
-
-        # SCD2 Single-Table Guard: log sync run & replace payroll via close+insert versioning (never DELETE history!)
-        # Existing DELETE trigger trPayrollFinalNoDelete prevents silent history loss.
-        pay_run_id = int(
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO hr."coreMitaSyncRun" ("sourceTable", "scopeStartDate", "scopeEndDate", "sourceRowCount", "statusCode")
-                    VALUES ('dbo.tbl_AttendancePayrollFinal', :start_date, :end_date, :cnt, 'RUNNING')
-                    RETURNING "syncRunId"
-                    """
-                ),
-                {"start_date": start_date, "end_date": end_date, "cnt": len(payroll_rows)},
-            ).scalar_one()
-        )
-        pay_inserted = 0
-        pay_updated = 0
-        pay_missing = 0
-        pay_skipped_protected = 0
-
-        # Protect today/future, LOCKED/VERIFIED months, LOCKED attendance days & APPROVED decisions.
-        # Fail-closed: never swallow DB errors into empty protection sets.
-        today_vn = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).date()
-        locked_months = {
-            r[0]
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT "periodMonth"
-                    FROM hr."corePayrollPeriod"
-                    WHERE "periodStatus" IN ('LOCKED', 'VERIFIED')
-                    """
-                )
-            ).fetchall()
-        }
-        locked_dates = {
-            r[0]
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT DISTINCT "attendanceDate"
-                    FROM hr."coreAttendanceDayLock"
-                    WHERE "isLocked" = TRUE
-                      AND "scheduleGroup" = 'ALL'
-                      AND "attendanceDate" >= :start_date
-                      AND "attendanceDate" < :end_date
-                    """
-                ),
-                {"start_date": start_date, "end_date": end_date},
-            ).fetchall()
-        }
-        approved_keys = {
-            (int(r[0]), r[1], str(r[2]))
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT "employeeId", "attendanceDate", "shiftCode"
-                    FROM hr."coreAttendanceReviewDecision"
-                    WHERE "validToDate" IS NULL
-                      AND "status" = 'APPROVED'
-                      AND "attendanceDate" >= :start_date
-                      AND "attendanceDate" < :end_date
-                    """
-                ),
-                {"start_date": start_date, "end_date": end_date},
-            ).fetchall()
-        }
-
-        # Load current SCD2 payroll rows in [start_date, end_date) for diff-based versioning
-        existing_pay_rows = conn.execute(
-            text(
-                """
-                SELECT p."payrollFinalId", p."employeeId", p."attendanceDate", p."shiftCode",
-                       p."versionNo", p."rowHash", p."changeType", p."validPeriod"
-                FROM hr."corePayrollFinal" p
-                JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = p."employeeId"
-                WHERE p."isCurrent" = TRUE
-                  AND e."employeeCode" NOT LIKE 'DEMO%'
-                  AND p."attendanceDate" >= :start_date
-                  AND p."attendanceDate" < :end_date
-                """
-            ),
-            {"start_date": start_date, "end_date": end_date},
-        ).mappings().all()
-        existing_map = {
-            (int(r["employeeId"]), r["attendanceDate"], str(r["shiftCode"])): dict(r)
-            for r in existing_pay_rows
-        }
-
-        close_pay_sql = text(
-            """
-            UPDATE hr."corePayrollFinal"
-            SET "validPeriod" = tstzrange(lower("validPeriod"), GREATEST(:now_ts, lower("validPeriod") + INTERVAL '1 microsecond'), '[)')
-            WHERE "payrollFinalId" = :pid
-            """
-        )
-        insert_payroll_sql = text(
-            """
-            INSERT INTO hr."corePayrollFinal" (
-                "employeeId", "attendanceDate", "shiftCode",
-                "totalWorkingMin", "dayMin", "nightMin", "otMin",
-                "totalManDay", "punchStatusFlag", "allowEarly", "allowLate", "extraShiftFlag", "calculatedDate",
-                "versionNo", "rowHash", "changeType", "validPeriod", "syncRunId"
-            )
-            VALUES (
-                :employeeId, :attendanceDate, :shiftCode,
-                :totalWorkingMin, :dayMin, :nightMin, :otMin,
-                :totalManDay, :punchStatusFlag, :allowEarly, :allowLate, :extraShiftFlag, NOW(),
-                :versionNo, :rowHash, :changeType,
-                tstzrange(GREATEST(:now_ts, :prev_low + INTERVAL '1 microsecond'), NULL, '[)'), :syncRunId
-            )
-            """
-        )
-
-        for r in payroll_rows:
-            eid = emp_ids[str(r["employeeCode"]).strip()]
-            adate = r["attendanceDate"]
-            scode = str(r["shiftCode"]).strip()
-            t_min = int(r["totalWorkingMin"])
-            d_min = int(r["dayMin"])
-            n_min = int(r["nightMin"])
-            o_min = int(r["otMin"])
-            m_day = Decimal(str(r["totalManDay"]))
-            p_flag = r.get("punchStatusFlag")
-            a_early = bool(r.get("allowEarly"))
-            a_late = bool(r.get("allowLate"))
-            x_shift = bool(r.get("extraShiftFlag"))
-            raw_key = f"{eid}|{adate}|{scode}|{t_min}|{d_min}|{n_min}|{o_min}|{m_day}|{p_flag or ''}|{int(a_early)}|{int(a_late)}|{int(x_shift)}"
-            rhash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
-            prev = existing_map.pop((eid, adate, scode), None)
-            if (
-                adate >= today_vn
-                or adate.replace(day=1) in locked_months
-                or adate in locked_dates
-                or (eid, adate, scode) in approved_keys
-            ):
-                pay_skipped_protected += 1
-                continue
-            if prev is None:
-                conn.execute(
-                    insert_payroll_sql,
-                    {
-                        "employeeId": eid,
-                        "attendanceDate": adate,
-                        "shiftCode": scode,
-                        "totalWorkingMin": t_min,
-                        "dayMin": d_min,
-                        "nightMin": n_min,
-                        "otMin": o_min,
-                        "totalManDay": m_day,
-                        "punchStatusFlag": p_flag,
-                        "allowEarly": a_early,
-                        "allowLate": a_late,
-                        "extraShiftFlag": x_shift,
-                        "versionNo": 1,
-                        "rowHash": rhash,
-                        "changeType": "INSERT",
-                        "now_ts": now_ts,
-                        "prev_low": now_ts - datetime.timedelta(seconds=1),
-                        "syncRunId": pay_run_id,
-                    },
-                )
-                pay_inserted += 1
-            elif str(prev["rowHash"] or "").strip() != rhash:
-                conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": prev["payrollFinalId"]})
-                conn.execute(
-                    insert_payroll_sql,
-                    {
-                        "employeeId": eid,
-                        "attendanceDate": adate,
-                        "shiftCode": scode,
-                        "totalWorkingMin": t_min,
-                        "dayMin": d_min,
-                        "nightMin": n_min,
-                        "otMin": o_min,
-                        "totalManDay": m_day,
-                        "punchStatusFlag": p_flag,
-                        "allowEarly": a_early,
-                        "allowLate": a_late,
-                        "extraShiftFlag": x_shift,
-                        "versionNo": int(prev["versionNo"]) + 1,
-                        "rowHash": rhash,
-                        "changeType": "RESTORED" if prev["changeType"] == "MISSING_IN_SOURCE" else "UPDATE",
-                        "now_ts": now_ts,
-                        "prev_low": prev["validPeriod"].lower,
-                        "syncRunId": pay_run_id,
-                    },
-                )
-                pay_updated += 1
-        # Soft-close any row missing in source (never DELETE history, never touch today/LOCKED/APPROVED!)
-        for leftover in existing_map.values():
-            ldate = leftover["attendanceDate"]
-            lkey = (int(leftover["employeeId"]), ldate, str(leftover["shiftCode"]))
-            if (
-                ldate >= today_vn
-                or ldate.replace(day=1) in locked_months
-                or ldate in locked_dates
-                or lkey in approved_keys
-            ):
-                pay_skipped_protected += 1
-                continue
-            conn.execute(close_pay_sql, {"now_ts": now_ts, "pid": leftover["payrollFinalId"]})
-            pay_missing += 1
-
-        conn.execute(
-            text(
-                """
-                UPDATE hr."coreMitaSyncRun"
-                SET "insertedCount" = :ins, "updatedCount" = :upd, "missingCount" = :mis,
-                    "statusCode" = 'OK', "finishedDate" = clock_timestamp()
-                WHERE "syncRunId" = :rid
-                """
-            ),
-            {"ins": pay_inserted, "upd": pay_updated, "mis": pay_missing, "rid": pay_run_id},
-        )
-
-        # In-transaction exact parity verification over CURRENT views only — rolls back automatically on any mismatch!
         pg_emp_count = int(
             conn.execute(
                 text('SELECT COUNT(*) FROM hr."vwEmployeeCurrent" WHERE "employeeCode" NOT LIKE \'DEMO%\'')
             ).scalar_one()
         )
-        pg_row = conn.execute(
-            text(
-                """
-                SELECT
-                    COUNT(*) AS rows,
-                    COUNT(DISTINCT p."employeeId") AS employees,
-                    COALESCE(SUM(p."totalWorkingMin"), 0) AS "totalWorkingMin",
-                    COALESCE(SUM(p."dayMin"), 0) AS "dayMin",
-                    COALESCE(SUM(p."nightMin"), 0) AS "nightMin",
-                    COALESCE(SUM(p."otMin"), 0) AS "otMin",
-                    COALESCE(SUM(p."totalManDay"), 0.00) AS "totalManDay"
-                FROM hr."vwPayrollCurrent" p
-                JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = p."employeeId"
-                WHERE e."employeeCode" NOT LIKE 'DEMO%'
-                  AND p."attendanceDate" >= :start_date
-                  AND p."attendanceDate" < :end_date
-                """
-            ),
-            {"start_date": start_date, "end_date": end_date},
-        ).mappings().one()
-
         post_punches = int(
             conn.execute(
                 text(
@@ -652,30 +354,15 @@ def sync_employees_and_payroll(
                 )
             ).scalar_one()
         )
-
-        pg_totals = {
-            "rows": int(pg_row["rows"]),
-            "employees": int(pg_row["employees"]),
-            "totalWorkingMin": int(pg_row["totalWorkingMin"]),
-            "dayMin": int(pg_row["dayMin"]),
-            "nightMin": int(pg_row["nightMin"]),
-            "otMin": int(pg_row["otMin"]),
-            "totalManDay": Decimal(str(pg_row["totalManDay"])),
-        }
-
         if pg_emp_count != len(employees):
             raise RuntimeError(f"Employee count mismatch: pg={pg_emp_count} vs mssql={len(employees)}")
-        if pay_skipped_protected == 0 and pg_totals != src_totals:
-            raise RuntimeError(f"Payroll parity mismatch: pg={pg_totals} vs mssql={src_totals}")
         if post_punches != pre_punches:
             raise RuntimeError(f"Raw MITA punch count changed: pre={pre_punches} vs post={post_punches}")
-
-    return {
-        "employeeCount": pg_emp_count,
-        "unchangedMitaPunches": post_punches,
-        "skippedProtected": pay_skipped_protected,
-        "parity": {k: str(v) if isinstance(v, Decimal) else v for k, v in pg_totals.items()},
-    }
+        return {
+            "employeeCount": pg_emp_count,
+            "unchangedMitaPunches": post_punches,
+            "legacyPayrollSyncRetired": True,
+        }
 
 
 def main(argv: list[str] | None = None) -> int:

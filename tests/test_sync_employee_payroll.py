@@ -94,6 +94,17 @@ class SyncEmployeePayrollTests(unittest.TestCase):
         self.assertEqual(totals["totalWorkingMin"], 780)
         self.assertEqual(totals["totalManDay"], Decimal("1.63"))
 
+    def test_sync_payroll_true_fails_closed_as_retired(self) -> None:
+        from ingest.mitaco.syncEmployeePayroll import sync_employees_and_payroll
+
+        with self.assertRaisesRegex(ValueError, "retired"):
+            sync_employees_and_payroll(
+                pg_url="postgresql+psycopg2://127.0.0.1:5436/pmk_hr_local",
+                start_date=datetime.date(2026, 12, 1),
+                end_date=datetime.date(2027, 1, 1),
+                sync_payroll=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
