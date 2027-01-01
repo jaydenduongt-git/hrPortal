@@ -94,7 +94,7 @@ jobs:
             echo "Applying $f"
             psql -v ON_ERROR_STOP=1 -f "$f"
             case "$f" in
-              db/migrations/00[7-9]*|db/migrations/01[0-9]*|db/migrations/02[0-9]*|db/migrations/03[0-9]*|db/migrations/07[4-9]*)
+              db/migrations/00[7-9]*|db/migrations/01[0-9]*|db/migrations/02[0-9]*|db/migrations/03[0-9]*|db/migrations/07[4-9]*|db/migrations/0[8-9][0-9]*)
                 echo "Idempotency rerun $f"
                 psql -v ON_ERROR_STOP=1 -f "$f"
                 ;;

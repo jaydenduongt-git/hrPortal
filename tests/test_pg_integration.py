@@ -1287,7 +1287,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 (emp_code,),
             )
             did, rev, st = cur.fetchone()
-            self.assertEqual((rev, st), (1, "PENDING"))
+            self.assertEqual((rev, st), (1, "DRAFT"))
 
             # Self-approval on extraShiftFlag by non-FOUNDER MUST raise 42501
             cur.execute("SAVEPOINT sp_extra_self")
