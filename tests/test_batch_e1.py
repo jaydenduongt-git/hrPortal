@@ -1008,6 +1008,266 @@ class BatchE1Tests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_migration_087_propose_scope_and_add_cell_approval_guard(self) -> None:
+        import os
+
+        sql_path = Path(__file__).resolve().parent.parent / "db/migrations/087_harden_propose_scope_and_add_cell_lock.sql"
+        self.assertTrue(sql_path.exists())
+        db_src = (Path(__file__).resolve().parent.parent / "app/db.py").read_text(encoding="utf-8")
+        self.assertIn('hr."vwShiftEffectiveHistory"', db_src)
+        self.assertIn('hr."fnShiftKey"("shiftCode"::text) = hr."fnShiftKey"(:sc)', db_src)
+        self.assertIn("AND \"effectiveStatus\" = 'ACTIVE'", db_src)
+
+        pg_url = os.getenv("TEST_PG_URL")
+        try:
+            conn = psycopg2.connect(pg_url, connect_timeout=2) if pg_url else psycopg2.connect(host="127.0.0.1", port=5436, dbname="pmk_hr_local", connect_timeout=2)
+        except psycopg2.OperationalError as exc:
+            if os.getenv("REQUIRE_LIVE_PG") == "1":
+                raise
+            self.skipTest(f"Local PG 18 not reachable: {exc}")
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT "branchId" FROM hr."coreBranch" ORDER BY "branchId" LIMIT 1;')
+                branch_id = int(cur.fetchone()[0])
+                cur.execute('SELECT "employeeCode", "deviceEmployeeCode" FROM hr."coreEmployee" WHERE "isCurrent" = TRUE ORDER BY "employeeId" LIMIT 1;')
+                emp_code, dev_code = [str(x) for x in cur.fetchone()]
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "status", "horizonDays")
+                    VALUES (%s, '2028-02-07', 'DRAFT', 7)
+                    RETURNING "versionId";
+                    """,
+                    (branch_id,),
+                )
+                vid = int(cur.fetchone()[0])
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreShiftTemplate" (
+                        "shiftCode", "startLocal", "durationMin", "expectedPunches",
+                        "validPeriod", "isCurrent", "versionNo", "effectiveStatus", "effectivePeriod"
+                    ) VALUES (
+                        'CN1_E1B_CD', '07:00', 480, 2,
+                        tstzrange('2026-01-01', NULL, '[)'), TRUE, 1, 'ACTIVE', daterange('2026-01-01', NULL, '[)')
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreBranchShift" ("branchId", "shiftCode", "scheduleGroup", "rowHash")
+                    VALUES (%s, 'CN1_E1B_CD', 'KHO_HANG', REPEAT('0', 64))
+                    ON CONFLICT DO NOTHING;
+                    """,
+                    (branch_id,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreSchedGroupApproval" ("versionId", "scheduleGroup", "approvalStatus")
+                    VALUES (%s, 'KHO_HANG', 'APPROVED');
+                    """,
+                    (vid,),
+                )
+                # Insert a punch on 2026-12-27 to verify cross-day SUPPRESS on 2026-12-28 fails closed.
+                cur.execute(
+                    """
+                    INSERT INTO hr."corePunch" (
+                        "deviceEmployeeCode", "punchDate", "punchSource", "punchHash"
+                    ) VALUES (
+                        %s, '2026-12-27 08:00:00+07'::timestamptz, 'MITA', REPEAT('a', 64)
+                    )
+                    RETURNING "punchId";
+                    """,
+                    (dev_code,),
+                )
+                other_day_punch_id = int(cur.fetchone()[0])
+                cur.execute("SET LOCAL ROLE hr_portal_rw;")
+                with self.assertRaises(psycopg2.Error) as ctx1:
+                    cur.execute("SAVEPOINT sp1;")
+                    cur.execute(
+                        'SELECT * FROM hr."fnAddScheduleCell"(%s, \'CN1_E1B_CĐ\', \'2028-02-07\'::date, %s, \'\', \'ops@test.local\', \'OPS_PAYROLL\')',
+                        (vid, emp_code),
+                    )
+                self.assertEqual(ctx1.exception.pgcode, "42501")
+                self.assertIn("Nhóm lịch đã duyệt", str(ctx1.exception))
+                cur.execute("ROLLBACK TO SAVEPOINT sp1;")
+
+                # Verify vwShiftEffectiveHistory lookup matches CĐ against CD template directly in PG18
+                # AND respects effectivePeriod date bounds (in-range=2, out-of-range=None).
+                cur.execute(
+                    """
+                    SELECT "expectedPunches"
+                    FROM hr."vwShiftEffectiveHistory"
+                    WHERE hr."fnShiftKey"("shiftCode"::text) = hr."fnShiftKey"('CN1_E1B_CĐ')
+                      AND "effectiveStatus" = 'ACTIVE'
+                      AND "effectivePeriod" IS NOT NULL
+                      AND "effectivePeriod" @> '2028-02-07'::date
+                    ORDER BY "versionNo" DESC, "templateId" DESC
+                    LIMIT 1;
+                    """
+                )
+                self.assertEqual(cur.fetchone()[0], 2)
+                cur.execute(
+                    """
+                    SELECT "expectedPunches"
+                    FROM hr."vwShiftEffectiveHistory"
+                    WHERE hr."fnShiftKey"("shiftCode"::text) = hr."fnShiftKey"('CN1_E1B_CĐ')
+                      AND "effectiveStatus" = 'ACTIVE'
+                      AND "effectivePeriod" IS NOT NULL
+                      AND "effectivePeriod" @> '2025-01-01'::date
+                    ORDER BY "versionNo" DESC, "templateId" DESC
+                    LIMIT 1;
+                    """
+                )
+                self.assertIsNone(cur.fetchone())
+
+                # Positive path: HR CAN add CN1_E1B_CĐ to the same APPROVED DRAFT version.
+                cur.execute(
+                    'SELECT * FROM hr."fnAddScheduleCell"(%s, \'CN1_E1B_CĐ\', \'2028-02-07\'::date, %s, \'\', \'hr@test.local\', \'HR\')',
+                    (vid, emp_code),
+                )
+                self.assertIsNotNone(cur.fetchone()[0])
+
+                # Positive path for APPROVER_KHO_HANG: seed a PAST, LOCKED, APPROVED KHO_HANG day
+                # (vwPrelimReview only includes dates < today VN with coreScheduleDayLock.isLocked = TRUE).
+                cur.execute("RESET ROLE;")
+                cur.execute(
+                    """
+                    INSERT INTO hr."corePayrollPeriod" ("periodMonth", "periodStatus")
+                    VALUES ('2026-12-01', 'OPEN')
+                    ON CONFLICT ("periodMonth") DO UPDATE SET "periodStatus" = 'OPEN';
+                    """
+                )
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "status", "horizonDays")
+                    VALUES (%s, '2026-12-21', 'PUBLISHED', 7)
+                    RETURNING "versionId";
+                    """,
+                    (branch_id,),
+                )
+                vid_past = int(cur.fetchone()[0])
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreSchedGroupApproval" ("versionId", "scheduleGroup", "approvalStatus")
+                    VALUES (%s, 'KHO_HANG', 'APPROVED');
+                    """,
+                    (vid_past,),
+                )
+                cur.execute(
+                    """
+                    SELECT "templateId", "employeeId"
+                    FROM (SELECT "templateId" FROM hr."coreShiftTemplate" WHERE "shiftCode" = 'CN1_E1B_CD' LIMIT 1) t
+                    CROSS JOIN (SELECT "employeeId" FROM hr."coreEmployee" WHERE "employeeCode" = %s AND "isCurrent" = TRUE LIMIT 1) e;
+                    """,
+                    (emp_code,),
+                )
+                tid_past, eid_past = [int(x) for x in cur.fetchone()]
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreShiftAssignment" (
+                        "versionId", "employeeId", "templateId", "attendanceDate", "period", "origin"
+                    ) VALUES (
+                        %s, %s, %s, '2026-12-21'::date,
+                        tstzrange('2026-12-21 07:00:00+07'::timestamptz, '2026-12-21 15:00:00+07'::timestamptz, '[)'),
+                        'OVERRIDE'
+                    );
+                    """,
+                    (vid_past, eid_past, tid_past),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO hr."coreScheduleDayLock" ("branchId", "attendanceDate", "isLocked", "lockedBy", "lockedDate")
+                    VALUES (%s, '2026-12-21'::date, TRUE, 'hr@test.local', clock_timestamp())
+                    ON CONFLICT ("branchId", "attendanceDate") DO UPDATE SET "isLocked" = TRUE;
+                    """,
+                    (branch_id,),
+                )
+                cur.execute("SET LOCAL ROLE hr_portal_rw;")
+
+                # In-team APPROVER_KHO_HANG proposal on past LOCKED KHO_HANG day MUST succeed (exercises vwPrelimReview query!).
+                cur.execute(
+                    """
+                    SELECT * FROM hr."fnProposePunchAdjustment"(
+                        %s, '2026-12-21'::date, 'ADD', NULL,
+                        '2026-12-21 07:05:00+07'::timestamptz,
+                        'MISSING_PUNCH', 'EVID-1', 'ok note',
+                        'kho@test.local', 'APPROVER_KHO_HANG', 'idem-e1b-happy'
+                    )
+                    """,
+                    (emp_code,),
+                )
+                adj_row = cur.fetchone()
+                self.assertEqual(adj_row[3], "PROPOSED")
+                happy_id = int(adj_row[0])
+
+                # Exact idempotency replay returns the SAME adjustmentId.
+                cur.execute(
+                    """
+                    SELECT * FROM hr."fnProposePunchAdjustment"(
+                        %s, '2026-12-21'::date, 'ADD', NULL,
+                        '2026-12-21 07:05:00+07'::timestamptz,
+                        'MISSING_PUNCH', 'EVID-1', 'ok note',
+                        'kho@test.local', 'APPROVER_KHO_HANG', 'idem-e1b-happy'
+                    )
+                    """,
+                    (emp_code,),
+                )
+                self.assertEqual(int(cur.fetchone()[0]), happy_id)
+
+                # Mismatched idempotency replay (different evidenceRef) MUST fail closed with 22023.
+                with self.assertRaises(psycopg2.Error) as ctx_idem:
+                    cur.execute("SAVEPOINT sp_idem;")
+                    cur.execute(
+                        """
+                        SELECT * FROM hr."fnProposePunchAdjustment"(
+                            %s, '2026-12-21'::date, 'ADD', NULL,
+                            '2026-12-21 07:05:00+07'::timestamptz,
+                            'MISSING_PUNCH', 'EVID-DIFFERENT', 'ok note',
+                            'kho@test.local', 'APPROVER_KHO_HANG', 'idem-e1b-happy'
+                        )
+                        """,
+                        (emp_code,),
+                    )
+                self.assertEqual(ctx_idem.exception.pgcode, "22023")
+                cur.execute("ROLLBACK TO SAVEPOINT sp_idem;")
+
+                # Direct DB call as APPROVER_BAN_HANG on an unscheduled day must fail closed (42501).
+                with self.assertRaises(psycopg2.Error) as ctx2:
+                    cur.execute("SAVEPOINT sp2;")
+                    cur.execute(
+                        """
+                        SELECT * FROM hr."fnProposePunchAdjustment"(
+                            %s, '2026-12-28'::date, 'ADD', NULL,
+                            '2026-12-28 08:00:00+07'::timestamptz,
+                            'MISSING_PUNCH', NULL, 'test',
+                            'bh@test.local', 'APPROVER_BAN_HANG', 'idem-e1b-test'
+                        )
+                        """,
+                        (emp_code,),
+                    )
+                self.assertEqual(ctx2.exception.pgcode, "42501")
+                self.assertIn("thuộc đội BAN_HANG", str(ctx2.exception))
+                cur.execute("ROLLBACK TO SAVEPOINT sp2;")
+
+                # Direct DB call as HR trying to SUPPRESS a 2026-12-27 punch under 2026-12-28 must fail closed (42501).
+                with self.assertRaises(psycopg2.Error) as ctx3:
+                    cur.execute("SAVEPOINT sp3;")
+                    cur.execute(
+                        """
+                        SELECT * FROM hr."fnProposePunchAdjustment"(
+                            %s, '2026-12-28'::date, 'SUPPRESS', %s,
+                            NULL, 'DUPLICATE', NULL, 'cross-day test',
+                            'hr@test.local', 'HR', 'idem-e1b-cross-day'
+                        )
+                        """,
+                        (emp_code, other_day_punch_id),
+                    )
+                self.assertEqual(ctx3.exception.pgcode, "42501")
+                self.assertIn("does not belong to attendance date", str(ctx3.exception))
+                cur.execute("ROLLBACK TO SAVEPOINT sp3;")
+            conn.rollback()
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

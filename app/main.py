@@ -4073,7 +4073,7 @@ def create_app() -> FastAPI:
             if not sc_norm or sc_norm in seen_shift_codes:
                 continue
             seen_shift_codes.add(sc_norm)
-            exp_p = fetch_shift_expected_punches(engine, sc)
+            exp_p = fetch_shift_expected_punches(engine, sc_norm, attendance_date=att_date)
             day_shifts.append(
                 {
                     "shiftCode": sc,
@@ -4094,7 +4094,7 @@ def create_app() -> FastAPI:
         elif day_shifts:
             expected_punches = sum(int(s["expectedPunches"]) for s in day_shifts)
         else:
-            expected_punches = fetch_shift_expected_punches(engine, shift_code)
+            expected_punches = fetch_shift_expected_punches(engine, shift_code, attendance_date=att_date)
         settings = get_settings()
         safe_ret = sanitize_return_to(return_to) if return_to else "/duyet-cong/so-bo"
         row_group = str((row_info or {}).get("scheduleGroup") or "").strip().upper()

@@ -121,10 +121,12 @@ jobs:
           PGDATABASE: pmk_hr_local
         run: |
           psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreBranch\" (\"branchCode\", \"branchName\") VALUES ('CN1', 'Chi nhánh 1') ON CONFLICT DO NOTHING;"
-          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreEmployee\" (\"employeeCode\", \"deviceEmployeeCode\", \"displayName\", \"branchId\", \"rowHash\") SELECT 'DEMO001', '900001', 'Synthetic Demo', \"branchId\", REPEAT('0', 64) FROM hr.\"coreBranch\" WHERE \"branchCode\" = 'CN1' AND NOT EXISTS (SELECT 1 FROM hr.\"coreEmployee\" WHERE \"employeeCode\" = 'DEMO001');"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreEmployee\" (\"employeeCode\", \"deviceEmployeeCode\", \"displayName\", \"branchId\", \"rowHash\") SELECT 'DEMO001', '900001', 'Synthetic Demo 1', \"branchId\", REPEAT('0', 64) FROM hr.\"coreBranch\" WHERE \"branchCode\" = 'CN1' AND NOT EXISTS (SELECT 1 FROM hr.\"coreEmployee\" WHERE \"employeeCode\" = 'DEMO001');"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreEmployee\" (\"employeeCode\", \"deviceEmployeeCode\", \"displayName\", \"branchId\", \"rowHash\") SELECT 'DEMO002', '900002', 'Synthetic Demo 2', \"branchId\", REPEAT('0', 64) FROM hr.\"coreBranch\" WHERE \"branchCode\" = 'CN1' AND NOT EXISTS (SELECT 1 FROM hr.\"coreEmployee\" WHERE \"employeeCode\" = 'DEMO002');"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"coreShiftTemplate\" (\"shiftCode\", \"startLocal\", \"durationMin\", \"expectedPunches\", \"validPeriod\", \"isCurrent\", \"versionNo\", \"effectiveStatus\", \"effectivePeriod\") SELECT 'DEMO_C1', '08:00', 480, 2, tstzrange('2026-01-01', NULL, '[)'), TRUE, 1, 'ACTIVE', daterange('2026-01-01', NULL, '[)') WHERE NOT EXISTS (SELECT 1 FROM hr.\"coreShiftTemplate\");"
           psql -v ON_ERROR_STOP=1 -c "INSERT INTO hr.\"corePayrollPeriod\" (\"periodMonth\", \"periodStatus\") VALUES ('2026-12-01', 'OPEN'), ('2026-11-01', 'LOCKED') ON CONFLICT DO NOTHING;"
       - name: Run live PG 18 integration tests (ZERO skips)
         env:
           REQUIRE_LIVE_PG: "1"
           TEST_PG_URL: "postgresql://postgres@127.0.0.1:5432/pmk_hr_local"
-        run: python -m unittest tests/test_pg_integration.py -v
+        run: python -m unittest tests/test_pg_integration.py tests/test_batch_e1.py -v

@@ -3980,8 +3980,10 @@ def create_employee_with_alias(
         }).mappings().one())
 
 
-def fetch_shift_expected_punches(engine: Engine, shift_code: str) -> int | None:
-    """Read expectedPunches for a shift from hr.\"vwShiftTemplateCurrent\"."""
+def fetch_shift_expected_punches(
+    engine: Engine, shift_code: str, *, attendance_date: datetime.date | None = None
+) -> int | None:
+    """Read expectedPunches for a shift from hr.\"vwShiftEffectiveHistory\"."""
     sc = (shift_code or "").strip()
     if not sc:
         return None
@@ -3990,12 +3992,16 @@ def fetch_shift_expected_punches(engine: Engine, shift_code: str) -> int | None:
             text(
                 """
                 SELECT "expectedPunches"
-                FROM hr."vwShiftTemplateCurrent"
-                WHERE UPPER(BTRIM("shiftCode")) = UPPER(BTRIM(:sc))
+                FROM hr."vwShiftEffectiveHistory"
+                WHERE hr."fnShiftKey"("shiftCode"::text) = hr."fnShiftKey"(:sc)
+                  AND "effectiveStatus" = 'ACTIVE'
+                  AND "effectivePeriod" IS NOT NULL
+                  AND (CAST(:ad AS DATE) IS NULL OR "effectivePeriod" @> CAST(:ad AS DATE))
+                ORDER BY "versionNo" DESC, "templateId" DESC
                 LIMIT 1
                 """
             ),
-            {"sc": sc},
+            {"sc": sc, "ad": attendance_date},
         ).scalar_one_or_none()
     return int(val) if val is not None else None
 
