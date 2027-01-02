@@ -514,13 +514,36 @@ class ReviewReceiptTests(unittest.TestCase):
                 m.stderr = ""
                 return m
 
-            with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
-                res_high = rr._run_codex("prompt", repo, 30, effort="high")
-                res_xhigh = rr._run_codex("prompt", repo, 30, effort="xhigh")
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CODEX_MODEL", None)
+                with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
+                    res_high = rr._run_codex("prompt", repo, 30, effort="high")
+                    res_xhigh = rr._run_codex("prompt", repo, 30, effort="xhigh")
             self.assertEqual(res_high["verdict"], "PASS")
             self.assertEqual(res_xhigh["verdict"], "PASS")
+            self.assertIn("--ignore-user-config", captured_cmds[0])
+            self.assertIn("--ephemeral", captured_cmds[0])
+            self.assertEqual(captured_cmds[0][captured_cmds[0].index("-m") + 1], "gpt-6.3-astra")
             self.assertIn("model_reasoning_effort=high", captured_cmds[0])
             self.assertIn("model_reasoning_effort=xhigh", captured_cmds[1])
+            self.assertEqual(rr._parse_tokens_used("done\ntokens used\n12,345\n"), 12345)
+            self.assertEqual(rr._parse_tokens_used("tokens used\n7\r\ntokens used\r\n12345\r\n"), 12345)
+            self.assertIsNone(rr._parse_tokens_used("tokens used\n12.5k\n"))
+            self.assertIsNone(rr._parse_tokens_used("no count here"))
+            prompt = rr._build_review_prompt(
+                {"tree": "a" * 40, "parent": "b" * 40, "diffSha256": "c" * 64, "stat": "", "diffBytes": b"+x\n"}
+            )
+            self.assertIn("read the relevant SKILL.md", prompt)
+            self.assertIn("trusted baseline skills only", prompt)
+            self.assertNotIn("do not open unrelated SKILL.md", prompt)
+            with mock.patch.dict(os.environ, {"CODEX_MODEL": "custom-model"}):
+                with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
+                    rr._run_codex("prompt", repo, 30, effort="high")
+            self.assertEqual(captured_cmds[-1][captured_cmds[-1].index("-m") + 1], "custom-model")
+            with mock.patch.dict(os.environ, {"CODEX_MODEL": "   "}):
+                with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
+                    rr._run_codex("prompt", repo, 30, effort="high")
+            self.assertEqual(captured_cmds[-1][captured_cmds[-1].index("-m") + 1], "gpt-6.3-astra")
 
             with (
                 mock.patch.object(
