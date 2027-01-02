@@ -152,7 +152,9 @@
         </details>
       {% endif %}
 
-      <a href="/duyet-cong/so-bo/export.csv?tab={{ review.tab }}&amp;group={{ review.group }}{% if review.branch_code %}&amp;branch={{ review.branch_code | urlencode }}{% endif %}{% if review.date_from %}&amp;date_from={{ review.date_from.isoformat() }}{% endif %}{% if review.date_to %}&amp;date_to={{ review.date_to.isoformat() }}{% endif %}{% if review.query %}&amp;q={{ review.query | urlencode }}{% endif %}" class="btn lich-ctl-btn">↓ Xuất CSV</a>
+      {% if user.can('export:csv') %}
+        <a href="/duyet-cong/so-bo/export.csv?tab={{ review.tab }}&amp;group={{ review.group }}{% if review.exc %}&amp;exc={{ review.exc | urlencode }}{% endif %}{% if review.branch_code %}&amp;branch={{ review.branch_code | urlencode }}{% endif %}{% if review.date_from %}&amp;date_from={{ review.date_from.isoformat() }}{% endif %}{% if review.date_to %}&amp;date_to={{ review.date_to.isoformat() }}{% endif %}{% if review.query %}&amp;q={{ review.query | urlencode }}{% endif %}{{ cf_qs }}" class="btn lich-ctl-btn">↓ Xuất CSV</a>
+      {% endif %}
       {% if can_write and review.tab == 'good' and review.counts.brd_good > 0 %}
         <form method="post" action="/api/duyet-cong/approve-bulk" class="lich-inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -188,6 +190,14 @@
           {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
           {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
           {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
+          {% if review.exc %}<input type="hidden" name="exc" value="{{ review.exc }}">{% endif %}
+          {% if review.col_filters %}
+            {% for cf_key, cf_vals in review.col_filters.items() %}
+              {% for cf_val in cf_vals %}
+                <input type="hidden" name="cf_{{ cf_key }}" value="{{ cf_val }}">
+              {% endfor %}
+            {% endfor %}
+          {% endif %}
           <input type="hidden" name="approve_all_pending" value="1">
           <button type="submit" class="btn lich-ctl-btn">✓ Duyệt hết ({{ review.counts.pending }})</button>
         </form>

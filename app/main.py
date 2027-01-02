@@ -4585,13 +4585,19 @@ def create_app() -> FastAPI:
         date_from: str = Query(default=""),
         date_to: str = Query(default=""),
         q: str = Query(default=""),
-        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "APPROVER_BAN_HANG", "APPROVER_KHO_HANG", "OPS_PAYROLL", "AUDITOR")),
+        user: PortalUser = Depends(require_permission("export:csv")),
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
         forced_group = team_scope_group(user)
         if forced_group:
             group = forced_group
         branches = [b.strip().upper() for b in request.query_params.getlist("branch") if b.strip()]
+        csv_cf: dict[str, list[str]] = {}
+        for k in request.query_params.keys():
+            if k.startswith("cf_"):
+                vals = [v.strip() for v in request.query_params.getlist(k) if v.strip()]
+                if vals:
+                    csv_cf[k[3:]] = vals
         d0: datetime.date | None = None
         d1: datetime.date | None = None
         try:
@@ -4599,9 +4605,11 @@ def create_app() -> FastAPI:
                 d0 = datetime.date.fromisoformat(date_from.strip())
             if date_to.strip():
                 d1 = datetime.date.fromisoformat(date_to.strip())
-        except ValueError:
-            d0 = None
-            d1 = None
+        except ValueError as exc_dt:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Khoảng ngày không hợp lệ khi xuất CSV.",
+            ) from exc_dt
         review = fetch_prelim_review(
             engine,
             tab=tab,
@@ -4611,6 +4619,7 @@ def create_app() -> FastAPI:
             date_from=d0,
             date_to=d1,
             query=q,
+            col_filters=csv_cf or None,
             limit=2000,
         )
         headers = [
@@ -4931,7 +4940,15 @@ def create_app() -> FastAPI:
         approve_all = _fv("approve_all_pending", "") == "1"
         approve_all_good = _fv("approve_all_good", "") == "1"
         tab = _fv("tab", "all").strip()
+        if "group" in parsed_form and not _fv("group", "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bộ lọc nhóm không hợp lệ khi duyệt hàng loạt.",
+            )
         grp = _fv("group", "ALL").strip().upper()
+        forced_group = team_scope_group(user)
+        if forced_group:
+            grp = forced_group
         branch_f = _fv("branch", "").strip()
         if approve_all_good:
             df_raw = _fv("date_from", "").strip()
@@ -5045,6 +5062,18 @@ def create_app() -> FastAPI:
             raw_branches = [b.strip().upper() for b in parsed_form.get("branch", []) if str(b).strip()]
             raw_df = (parsed_form.get("date_from", [""])[0] or "").strip()
             raw_dt = (parsed_form.get("date_to", [""])[0] or "").strip()
+            exc_sc = (parsed_form.get("exc", [""])[0] or "").strip()
+            q_sc = (parsed_form.get("q", [""])[0] or "").strip()
+            pending_cf: dict[str, list[str]] = {}
+            for k, vals in parsed_form.items():
+                if k.startswith("cf_"):
+                    clean_vals = [str(v).strip() for v in vals if str(v).strip()]
+                    if not clean_vals or len(clean_vals) != len(vals):
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Bộ lọc cột không hợp lệ khi duyệt hàng loạt.",
+                        )
+                    pending_cf[k[3:]] = clean_vals
             d_from_sc: datetime.date | None = None
             d_to_sc: datetime.date | None = None
             try:
@@ -5057,14 +5086,23 @@ def create_app() -> FastAPI:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Khoảng ngày không hợp lệ khi duyệt hàng loạt.",
                 ) from exc
-            ids = fetch_pending_decision_ids(
-                get_engine(),
-                group=grp,
-                branch_code=raw_branches,
-                date_from=d_from_sc,
-                date_to=d_to_sc,
-                query=(parsed_form.get("q", [""])[0] or "").strip(),
-            )
+            try:
+                ids = fetch_pending_decision_ids(
+                    get_engine(),
+                    tab=tab,
+                    group=grp,
+                    exc=exc_sc,
+                    branch_code=raw_branches,
+                    date_from=d_from_sc,
+                    date_to=d_to_sc,
+                    query=q_sc,
+                    col_filters=pending_cf or None,
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Bộ lọc không hợp lệ khi duyệt hàng loạt.",
+                ) from exc
         else:
             ids = []
             for raw in parsed_form.get("decision_ids", []):

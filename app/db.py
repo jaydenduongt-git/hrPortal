@@ -6516,18 +6516,87 @@ def bulk_approve_attendance_decisions(
 def fetch_pending_decision_ids(
     engine: Engine,
     *,
+    tab: str = "all",
     group: str = "ALL",
+    exc: str = "",
     branch_code: str | list[str] = "",
     date_from: datetime.date | None = None,
     date_to: datetime.date | None = None,
     query: str = "",
+    col_filters: dict[str, list[str] | str] | None = None,
 ) -> list[int]:
-    """Return DRAFT/PENDING decisionIds scoped strictly to the active /duyet-cong/so-bo filters."""
+    """Return DRAFT/PENDING decisionIds scoped strictly to the active /duyet-cong/so-bo filters (no LIMIT)."""
+    if tab not in ("good", "attention", "all"):
+        raise ValueError(f"Invalid tab filter: {tab!r}")
+    safe_tab = tab
     safe_group = group.strip().upper()
-    branches = _parse_multi_filter(branch_code, frozenset({"CN1", "CN2", "CN3", "CN4"}))
+    if safe_group not in ("ALL", "KHO_HANG", "BAN_HANG"):
+        raise ValueError(f"Invalid group filter: {group!r}")
+    safe_exc = exc.strip().lower()
+    if safe_exc not in ("", "missing", "excess", "unscheduled", "extra"):
+        raise ValueError(f"Invalid exc filter: {exc!r}")
+    if safe_exc and safe_tab != "attention":
+        raise ValueError(f"exc filter {safe_exc!r} requires tab='attention', got {safe_tab!r}")
+    allowed_branches = frozenset({"CN1", "CN2", "CN3", "CN4"})
+    raw_branch_items = [branch_code] if isinstance(branch_code, str) else list(branch_code or [])
+    branches: list[str] = []
+    for item in raw_branch_items:
+        item_s = str(item)
+        if not item_s.strip():
+            raise ValueError(f"Invalid empty branch filter: {item!r}")
+        for tok in item_s.split(","):
+            bt = tok.strip().upper()
+            if not bt:
+                raise ValueError(f"Invalid empty branch token in {item!r}")
+            if bt == "ALL":
+                continue
+            if bt not in allowed_branches:
+                raise ValueError(f"Invalid branch filter: {bt!r}")
+            if bt not in branches:
+                branches.append(bt)
     q_norm = query.strip()
+
+    if date_from is None and date_to is None:
+        with engine.connect() as conn_m:
+            open_row = conn_m.execute(
+                text(
+                    """
+                    SELECT "periodMonth"
+                    FROM hr."vwPayrollPeriodStatus"
+                    WHERE "periodStatus" = 'OPEN'
+                    ORDER BY "periodMonth" DESC
+                    LIMIT 1
+                    """
+                )
+            ).scalar_one_or_none()
+            if open_row is None:
+                open_row = conn_m.execute(
+                    text('SELECT DATE_TRUNC(\'month\', MAX("attendanceDate"))::DATE FROM hr."vwPrelimReview"')
+                ).scalar_one_or_none()
+        if isinstance(open_row, datetime.date):
+            date_from = open_row.replace(day=1)
+            next_m = (date_from.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+            date_to = next_m - datetime.timedelta(days=1)
+
     clauses = ['"decisionId" IS NOT NULL', '"decisionStatus" IN (\'DRAFT\', \'PENDING\')']
     params: dict[str, Any] = {}
+    if safe_tab == "attention":
+        clauses.append('"needsAttention" = TRUE')
+        if safe_exc == "missing":
+            clauses.append('"punchStatusFlag" IN (\'Missing Punch\', \'Missing All Punches\')')
+        elif safe_exc == "excess":
+            clauses.append('"punchStatusFlag" = \'Excess Punches\'')
+        elif safe_exc == "unscheduled":
+            clauses.append('"punchStatusFlag" = \'No Name on Calendar\'')
+        elif safe_exc == "extra":
+            clauses.append('COALESCE("extraShiftFlag", FALSE) = TRUE')
+    elif safe_tab == "good":
+        clauses.append(
+            '"punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
+            'AND NOT COALESCE("extraShiftFlag", FALSE) '
+            'AND NOT COALESCE("needsAttention", FALSE) '
+            'AND COALESCE("decisionStatus", \'UNREVIEWED\') <> \'APPROVED\''
+        )
     if safe_group in ("KHO_HANG", "BAN_HANG"):
         clauses.append('"scheduleGroup" = :sg')
         params["sg"] = safe_group
@@ -6543,9 +6612,29 @@ def fetch_pending_decision_ids(
     if q_norm:
         clauses.append(
             '(UPPER("employeeCode") LIKE :q OR UPPER("displayName") LIKE :q '
-            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q)'
+            'OR UPPER(COALESCE("employeeNickName", \'\')) LIKE :q OR UPPER("shiftCode") LIKE :q '
+            'OR UPPER(COALESCE("punchStatusFlag", \'\')) LIKE :q)'
         )
         params["q"] = f"%{q_norm.upper()}%"
+    if col_filters:
+        for idx, (col_key, raw_vals) in enumerate(col_filters.items()):
+            if col_key not in _PRELIM_COL_KEYS or col_key == "passReason":
+                raise ValueError(f"Invalid column filter key: {col_key!r}")
+            vals_list = [raw_vals] if isinstance(raw_vals, str) else list(raw_vals or [])
+            cleaned = [str(v).strip() for v in vals_list if str(v).strip()]
+            if not cleaned:
+                continue
+            want_empty = "__EMPTY__" in cleaned
+            non_empty = [v for v in cleaned if v != "__EMPTY__"]
+            or_parts: list[str] = []
+            if want_empty:
+                or_parts.append(f'("{col_key}" IS NULL OR CAST("{col_key}" AS TEXT) = \'\')')
+            if non_empty:
+                pname = f"cf_{idx}"
+                or_parts.append(f'CAST("{col_key}" AS TEXT) = ANY(:{pname})')
+                params[pname] = non_empty
+            if or_parts:
+                clauses.append("(" + " OR ".join(or_parts) + ")")
     where_sql = " AND ".join(clauses)
     with engine.connect() as conn:
         rows = conn.execute(
