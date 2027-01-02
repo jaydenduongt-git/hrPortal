@@ -236,14 +236,18 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
            FROM hr."coreShiftAssignment" sa
              JOIN hr."coreSchedVersion" sv ON sv."versionId" = sa."versionId"
              JOIN hr."coreShiftTemplate" t ON t."templateId" = sa."templateId"
-             JOIN hr."coreBranchShift" bs ON bs."branchId" = sv."branchId" AND bs."shiftCode"::text = t."shiftCode"::text AND upper_inf(bs."validPeriod")
+             JOIN hr."coreBranchShift" bs ON bs."branchId" = sv."branchId" AND bs."shiftKey" = hr."fnShiftKey"(t."shiftCode"::text) AND upper_inf(bs."validPeriod")
              JOIN hr."coreSchedGroupApproval" ga ON ga."versionId" = sv."versionId" AND ga."scheduleGroup"::text = bs."scheduleGroup"::text AND ga."approvalStatus"::text = 'APPROVED'::text
              JOIN hr."vwEmployeeCurrent" e ON e."employeeId" = sa."employeeId"
              JOIN hr."coreBranch" b ON b."branchId" = e."branchId"
              LEFT JOIN hr."coreBranch" wb ON wb."branchId" = COALESCE(sa."workBranchId", sv."branchId")
              LEFT JOIN pref_alias pn ON pn."employeeId" = sa."employeeId" AND pn."effectivePeriod" @> sa."attendanceDate"
              LEFT JOIN punch_agg pa ON pa."employeeCode"::text = e."employeeCode"::text AND pa."attendanceDate" = sa."attendanceDate"
-             LEFT JOIN hr."coreAttendanceReviewDecision" d ON d."employeeId" = sa."employeeId" AND d."attendanceDate" = sa."attendanceDate" AND d."shiftCode"::text = t."shiftCode"::text AND d."validToDate" IS NULL
+             LEFT JOIN LATERAL ( SELECT d_1.*
+                   FROM hr."coreAttendanceReviewDecision" d_1
+                  WHERE d_1."employeeId" = sa."employeeId" AND d_1."attendanceDate" = sa."attendanceDate" AND hr."fnShiftKey"(d_1."shiftCode"::text) = hr."fnShiftKey"(t."shiftCode"::text) AND d_1."validToDate" IS NULL
+                  ORDER BY CASE WHEN d_1."status"::text = 'APPROVED'::text THEN 0 ELSE 1 END, d_1."decisionId" DESC
+                 LIMIT 1) d ON true
              LEFT JOIN LATERAL ( SELECT o."overrideMinutes"
                    FROM hr."coreBrdEmployeeOverride" o
                   WHERE o."employeeCode"::text = e."employeeCode"::text AND o."ruleCode"::text = 'AUTO_10H'::text AND o."effectiveFrom" <= sa."attendanceDate" AND (o."effectiveTo" IS NULL OR o."effectiveTo" >= sa."attendanceDate")
@@ -251,7 +255,7 @@ CREATE OR REPLACE VIEW hr."vwPrelimReview" AS
                  LIMIT 1) ov ON true
           WHERE sa."attendanceDate" < timezone('Asia/Ho_Chi_Minh'::text, now())::date AND (EXISTS ( SELECT 1
                    FROM hr."coreScheduleDayLock" dl
-                  WHERE dl."branchId" = sv."branchId" AND dl."attendanceDate" = sa."attendanceDate" AND dl."isLocked" = true))
+                  WHERE dl."branchId" = sv."branchId" AND dl."attendanceDate" = sa."attendanceDate" AND dl."isLocked" = true) OR pa."employeeCode" IS NOT NULL)
         ), unscheduled_punches AS (
          SELECT NULL::bigint AS "payrollFinalId",
             e."employeeId",
