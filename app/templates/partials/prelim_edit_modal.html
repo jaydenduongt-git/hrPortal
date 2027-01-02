@@ -37,6 +37,8 @@
     <input type="hidden" name="shift_code" value="{{ shift_code }}">
     <input type="hidden" name="expected_rev" value="{{ row_info.revision if row_info and row_info.revision else 0 }}">
     <input type="hidden" name="return_to" value="{{ return_to }}">
+    {# Default submit button ensures pressing Enter in note/time inputs always saves draft, never triggers "+ Thêm ca". #}
+    <button type="submit" name="submit_action" value="save_draft" hidden tabindex="-1" aria-hidden="true"></button>
 
     <div class="pr-modal-section">
       <div class="pr-modal-sec-head">

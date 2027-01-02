@@ -330,6 +330,12 @@ class BatchF2Tests(unittest.TestCase):
         self.assertIn("data-pr-modal-close", modal_html)
         # Section 3 (add shift) MUST sit above the Hủy / Lưu nháp footer.
         self.assertLess(modal_html.index("pr-mp-add-shift"), modal_html.index("pr-modal-foot"))
+        # First submit button inside pr-modal-form MUST be save_draft so Enter never triggers APPROVE or add-shift.
+        form_html = modal_html.split('class="pr-modal-form"', 1)[1]
+        first_submit_idx = form_html.index('type="submit"')
+        self.assertIn('value="save_draft"', form_html[first_submit_idx : first_submit_idx + 80])
+        self.assertLess(first_submit_idx, form_html.index('formaction="/api/punches/decide"'))
+        self.assertLess(first_submit_idx, form_html.index('formaction="/api/duyet-cong/edit-modal-add-shift"'))
         self.assertNotIn("style=", pr_html)
         self.assertNotIn("style=", modal_html)
 
