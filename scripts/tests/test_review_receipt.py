@@ -450,24 +450,26 @@ class ReviewReceiptTests(unittest.TestCase):
             (repo / "docs").mkdir()
             (repo / "docs" / "notes.md").write_text("doc\n", encoding="utf-8")
             _git(repo, "add", "docs/notes.md")
-            self.assertEqual(rr._select_codex_effort(repo), "high")
+            self.assertEqual(rr._select_codex_effort(repo), "medium")
+            self.assertEqual(rr._select_codex_effort(repo, override="high"), "high")
             self.assertEqual(rr._select_codex_effort(repo, override="xhigh"), "xhigh")
 
             (repo / "db" / "migrations").mkdir(parents=True)
             (repo / "db" / "migrations" / "099_test.sql").write_text("SELECT 1;\n", encoding="utf-8")
             _git(repo, "add", "db/migrations/099_test.sql")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
+            self.assertEqual(rr._select_codex_effort(repo, override="xhigh"), "xhigh")
             with self.assertRaises(rr.GateError):
-                rr._select_codex_effort(repo, override="high")
+                rr._select_codex_effort(repo, override="medium")
 
             # Unicode SQL filename must not be defeated by git quoting.
             (repo / "sql").mkdir()
             (repo / "sql" / "lương.sql").write_text("SELECT 1;\n", encoding="utf-8")
             _git(repo, "reset")
             _git(repo, "add", "sql/lương.sql")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
 
-            # Renaming a sensitive file (e.g. .githooks/pre-commit -> docs/notes.md) must stay xhigh.
+            # Renaming a sensitive file (e.g. .githooks/pre-commit -> docs/notes.md) must stay high.
             _git(repo, "reset")
             (repo / ".githooks").mkdir()
             hook = repo / ".githooks" / "pre-commit"
@@ -475,11 +477,11 @@ class ReviewReceiptTests(unittest.TestCase):
             _git(repo, "add", ".githooks/pre-commit")
             _git(repo, "commit", "--no-verify", "-m", "add hook")
             _git(repo, "mv", ".githooks/pre-commit", "docs/renamed_hook.md")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
 
-            # Must remain xhigh even when invoked from a subdirectory with diff.relative=true.
+            # Must remain high even when invoked from a subdirectory with diff.relative=true.
             _git(repo, "config", "diff.relative", "true")
-            self.assertEqual(rr._select_codex_effort(repo / "docs"), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo / "docs"), "high")
 
             # Verify effort flag reaches codex CLI command and receipt JSON records it.
             captured_cmds: list[list[str]] = []
@@ -494,9 +496,9 @@ class ReviewReceiptTests(unittest.TestCase):
                 return m
 
             with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
-                res = rr._run_codex("prompt", repo, 30, effort="xhigh")
+                res = rr._run_codex("prompt", repo, 30, effort="high")
             self.assertEqual(res["verdict"], "PASS")
-            self.assertIn("model_reasoning_effort=xhigh", captured_cmds[0])
+            self.assertIn("model_reasoning_effort=high", captured_cmds[0])
 
             with (
                 mock.patch.object(
@@ -507,19 +509,19 @@ class ReviewReceiptTests(unittest.TestCase):
                 ) as mock_codex,
             ):
                 self.assertEqual(rr.main(["--cwd", str(repo), "run"]), 0)
-            self.assertEqual(mock_codex.call_args.args[3], "xhigh")
+            self.assertEqual(mock_codex.call_args.args[3], "high")
             state = rr.get_staged_state(repo)
             saved = json.loads(rr.get_receipt_path(rr.get_receipt_dir(repo), state["parent"], state["tree"]).read_text())
-            self.assertEqual(saved["reviewers"]["codex"]["effort"], "xhigh")
+            self.assertEqual(saved["reviewers"]["codex"]["effort"], "high")
 
-            # Gate script called by .githooks/pre-push must escalate to xhigh.
+            # Gate script called by .githooks/pre-push must stay high.
             _git(repo, "reset")
             (repo / "scripts").mkdir()
             (repo / "scripts" / "portal_pre_push_check.py").write_text("# gate\n", encoding="utf-8")
             _git(repo, "add", "scripts/portal_pre_push_check.py")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
 
-            # Core app security/RBAC files must also escalate and block downgrade.
+            # Core app security/RBAC files must also stay high and block downgrade to medium.
             _git(repo, "reset")
             (repo / "app").mkdir()
             (repo / "app" / "main.py").write_text("# app\n", encoding="utf-8")
@@ -527,25 +529,25 @@ class ReviewReceiptTests(unittest.TestCase):
             snap = rr.capture_staged_snapshot(repo)
             self.assertEqual(
                 rr._select_codex_effort(repo, diff_base=snap["diffBase"], tree=snap["tree"]),
-                "xhigh",
+                "high",
             )
             with self.assertRaises(rr.GateError):
-                rr._select_codex_effort(repo, override="high", diff_base=snap["diffBase"], tree=snap["tree"])
+                rr._select_codex_effort(repo, override="medium", diff_base=snap["diffBase"], tree=snap["tree"])
 
-            # Auth subdirectories and login templates must escalate to xhigh.
+            # Auth subdirectories and login templates must require high.
             _git(repo, "reset")
             (repo / "app" / "templates").mkdir(parents=True)
             (repo / "app" / "templates" / "login.html").write_text("<form></form>\n", encoding="utf-8")
             _git(repo, "add", "app/templates/login.html")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
 
-            # Verification must reject a receipt downgraded to 'high' when 'xhigh' is required.
+            # Verification must reject a receipt downgraded to 'medium' when 'high' is required.
             snap_login = rr.capture_staged_snapshot(repo)
             rdir = rr.get_receipt_dir(repo)
             rdir.mkdir(parents=True, exist_ok=True)
             rpath = rr.get_receipt_path(rdir, snap_login["parent"], snap_login["tree"])
             for bad_codex_entry in (
-                {"rc": 0, "verdict": "PASS", "effort": "high"},
+                {"rc": 0, "verdict": "PASS", "effort": "medium"},
                 {"rc": 0, "verdict": "PASS"},
                 {"rc": 0, "verdict": "PASS", "effort": None},
             ):
@@ -573,7 +575,7 @@ class ReviewReceiptTests(unittest.TestCase):
                         parent=snap_login["parent"],
                         cwd=repo,
                     )
-            # CLI entry points must reject 'high' on an xhigh diff (not just schema-invalid None).
+            # CLI entry points must reject 'medium' or missing effort on a high diff.
             msg = Path(tmpdir) / "DOWNGRADE_MSG"
             msg.write_text(
                 f"fix: downgrade test\n\nReview-Receipt: {snap_login['tree']}:{snap_login['diffSha256']}\n",
@@ -581,7 +583,7 @@ class ReviewReceiptTests(unittest.TestCase):
             )
             base_sha = _git(repo, "rev-parse", "HEAD")
             for bad_entry in (
-                {"rc": 0, "verdict": "PASS", "effort": "high"},
+                {"rc": 0, "verdict": "PASS", "effort": "medium"},
                 {"rc": 0, "verdict": "PASS"},
             ):
                 rpath.write_text(
@@ -603,7 +605,26 @@ class ReviewReceiptTests(unittest.TestCase):
                 self.assertEqual(rr.main(["--cwd", str(repo), "verify"]), 2)
                 self.assertEqual(rr.main(["--cwd", str(repo), "verify-commit-msg", str(msg)]), 2)
 
-            # Valid 'xhigh' receipt passes verify & verify-commit-msg; downgraded 'high' fails verify-range.
+            # Valid 'high' and 'xhigh' receipts pass verify & verify-commit-msg; downgraded 'medium' fails verify-range.
+            for ok_effort in ("high", "xhigh"):
+                rpath.write_text(
+                    json.dumps(
+                        {
+                            "schemaVersion": 1,
+                            "tree": snap_login["tree"],
+                            "parent": snap_login["parent"],
+                            "diffSha256": snap_login["diffSha256"],
+                            "authorModel": "gemini",
+                            "reviewers": {
+                                "claude": {"rc": 0, "verdict": "PASS"},
+                                "codex": {"rc": 0, "verdict": "PASS", "effort": ok_effort},
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                self.assertEqual(rr.main(["--cwd", str(repo), "verify"]), 0)
+                self.assertEqual(rr.main(["--cwd", str(repo), "verify-commit-msg", str(msg)]), 0)
             rpath.write_text(
                 json.dumps(
                     {
@@ -614,25 +635,7 @@ class ReviewReceiptTests(unittest.TestCase):
                         "authorModel": "gemini",
                         "reviewers": {
                             "claude": {"rc": 0, "verdict": "PASS"},
-                            "codex": {"rc": 0, "verdict": "PASS", "effort": "xhigh"},
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(rr.main(["--cwd", str(repo), "verify"]), 0)
-            self.assertEqual(rr.main(["--cwd", str(repo), "verify-commit-msg", str(msg)]), 0)
-            rpath.write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "tree": snap_login["tree"],
-                        "parent": snap_login["parent"],
-                        "diffSha256": snap_login["diffSha256"],
-                        "authorModel": "gemini",
-                        "reviewers": {
-                            "claude": {"rc": 0, "verdict": "PASS"},
-                            "codex": {"rc": 0, "verdict": "PASS", "effort": "high"},
+                            "codex": {"rc": 0, "verdict": "PASS", "effort": "medium"},
                         },
                     }
                 ),
@@ -646,9 +649,9 @@ class ReviewReceiptTests(unittest.TestCase):
             )
 
             # Sensitive paths, nested non-test_*.py under tests/, trailing newline,
-            # Unicode case-folding lookalike, and symlinks named docs/*.md must require xhigh.
-            self.assertIsNone(rr._HIGH_ALLOWLIST_RE.fullmatch("README.md\n"))
-            self.assertIsNone(rr._HIGH_ALLOWLIST_RE.fullmatch("te\u017fts/test_file.py"))
+            # Unicode case-folding lookalike, and symlinks named docs/*.md must require high.
+            self.assertIsNone(rr._MEDIUM_ALLOWLIST_RE.fullmatch("README.md\n"))
+            self.assertIsNone(rr._MEDIUM_ALLOWLIST_RE.fullmatch("te\u017fts/test_file.py"))
             for rel_path in (
                 ".github/CODEOWNERS",
                 ".agents/skills/demo/SKILL.md",
@@ -664,13 +667,13 @@ class ReviewReceiptTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("x\n", encoding="utf-8")
                 _git(repo, "add", rel_path)
-                self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+                self.assertEqual(rr._select_codex_effort(repo), "high")
                 _git(repo, "reset", "HEAD", rel_path)
 
             link_path = repo / "docs" / "vendor.md"
             link_path.symlink_to("/etc/passwd")
             _git(repo, "add", "docs/vendor.md")
-            self.assertEqual(rr._select_codex_effort(repo), "xhigh")
+            self.assertEqual(rr._select_codex_effort(repo), "high")
             _git(repo, "reset", "HEAD", "docs/vendor.md")
             link_path.unlink()
 

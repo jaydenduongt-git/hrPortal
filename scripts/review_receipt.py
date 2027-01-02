@@ -28,15 +28,16 @@ RECEIPT_SCHEMA_VERSION = 1
 ALLOWED_AUTHORS = ("gemini", "human")
 REQUIRED_REVIEWERS = ("claude", "codex")
 MAX_INLINE_DIFF_BYTES = 250_000
-CODEX_EFFORT_CHOICES = ("auto", "high", "xhigh")
-_HIGH_ALLOWLIST_RE = re.compile(
+CODEX_EFFORT_CHOICES = ("auto", "medium", "high", "xhigh")
+_EFFORT_RANK = {"medium": 1, "high": 2, "xhigh": 3}
+_MEDIUM_ALLOWLIST_RE = re.compile(
     r"(?:"
     r"(?:hr-attendance/)?docs/(?:[^/\n]+/)*[^/\n]+\.md|"
     r"README\.md|QUICKSTART\.md"
     r")\Z",
     re.ASCII,
 )
-_HIGH_ALLOWED_MODES = (b"000000", b"100644")
+_MEDIUM_ALLOWED_MODES = (b"000000", b"100644")
 
 
 def _select_codex_effort(
@@ -47,7 +48,7 @@ def _select_codex_effort(
     diff_base: str | None = None,
     tree: str | None = None,
 ) -> str:
-    """Strict allowlist: use 'high' ONLY for regular-file docs; fail closed to 'xhigh' for everything else."""
+    """Strict allowlist: use 'medium' ONLY for regular-file docs; fail closed to 'high' for everything else."""
     if override == "xhigh":
         return "xhigh"
     if diff_base is not None and tree is not None:
@@ -92,22 +93,24 @@ def _select_codex_effort(
         entries.append((old_mode, new_mode, path))
         idx += 2
     required = (
-        "high"
+        "medium"
         if (
             entries
             and all(
-                old_m in _HIGH_ALLOWED_MODES
-                and new_m in _HIGH_ALLOWED_MODES
-                and _HIGH_ALLOWLIST_RE.fullmatch(p)
+                old_m in _MEDIUM_ALLOWED_MODES
+                and new_m in _MEDIUM_ALLOWED_MODES
+                and _MEDIUM_ALLOWLIST_RE.fullmatch(p)
                 for old_m, new_m, p in entries
             )
         )
-        else "xhigh"
+        else "high"
     )
-    if override == "high" and required == "xhigh":
-        raise GateError(
-            "Cannot downgrade Codex effort to 'high' outside docs-only allowlist; use 'auto' or 'xhigh'."
-        )
+    if override != "auto":
+        if _EFFORT_RANK[override] < _EFFORT_RANK[required]:
+            raise GateError(
+                f"Cannot downgrade Codex effort to {override!r} (required {required!r}); use 'auto', '{required}', or 'xhigh'."
+            )
+        return override
     return required
 
 
@@ -418,8 +421,8 @@ def _validate_receipt_data(
                 f"Reviewer '{name}' did not PASS (rc={rc!r}, verdict={verdict!r})."
             )
     codex_info = reviewers["codex"]
-    # schemaVersion=1 keeps 'effort' optional on legacy docs-only receipts; xhigh diffs still require it below.
-    if "effort" in codex_info and codex_info["effort"] not in ("high", "xhigh"):
+    # schemaVersion=1 keeps 'effort' optional on legacy docs-only receipts; non-docs diffs still require it below.
+    if "effort" in codex_info and codex_info["effort"] not in ("medium", "high", "xhigh"):
         raise GateError(f"Invalid codex effort in receipt: {codex_info['effort']!r}.")
 
 
@@ -443,9 +446,11 @@ def _load_and_verify_receipt(
     if cwd is not None:
         diff_base = EMPTY_TREE_SHA if parent == "EMPTY" else parent
         required = _select_codex_effort(cwd, diff_base=diff_base, tree=tree)
-        if required == "xhigh" and codex_effort != "xhigh":
+        if required != "medium" and (
+            codex_effort is None or _EFFORT_RANK[codex_effort] < _EFFORT_RANK[required]
+        ):
             raise GateError(
-                f"Receipt codex effort {codex_effort!r} is lower than required 'xhigh' for this diff."
+                f"Receipt codex effort {codex_effort!r} is lower than required {required!r} for this diff."
             )
     return data
 
@@ -892,7 +897,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--effort",
         default="auto",
         choices=CODEX_EFFORT_CHOICES,
-        help="Codex reasoning effort (auto: high for docs-only, xhigh for everything else).",
+        help="Codex reasoning effort (auto: medium for docs-only, high for everything else; xhigh allowed as explicit override).",
     )
     p_run.add_argument("--allow-empty", action="store_true", help="Allow reviewing empty diff.")
     p_run.set_defaults(func=cmd_run)
