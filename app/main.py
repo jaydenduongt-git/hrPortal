@@ -92,6 +92,7 @@ from app.db import (
     admin_set_portal_user_role,
     fetch_brd_ssot_config,
     fetch_portal_users_admin,
+    fetch_employee_day_schedule_groups,
     fetch_prelim_review,
     fetch_role_permission_matrix,
     fetch_prelim_brd_context,
@@ -1782,6 +1783,43 @@ def create_app() -> FastAPI:
             att_date = datetime.date.fromisoformat(attendance_date.strip())
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ngày không hợp lệ.") from exc
+        forced_group = team_scope_group(user)
+        if forced_group:
+            all_groups = fetch_employee_day_schedule_groups(
+                engine, employee_code=canonical_emp.upper(), attendance_date=att_date
+            )
+            if all_groups != {forced_group}:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền xem chấm công thuộc đội {forced_group}.",
+                )
+            from app.drive_import import normalize_shift_code
+
+            scope_res = fetch_prelim_review(
+                engine,
+                tab="all",
+                group="ALL",
+                date_from=att_date,
+                date_to=att_date,
+                query=canonical_emp.upper(),
+                col_filters={"employeeCode": [canonical_emp.upper()]},
+                include_filter_options=False,
+                limit=200,
+            )
+            emp_day_rows = [
+                r
+                for r in scope_res.get("rows", [])
+                if str(r.get("employeeCode", "")).strip().upper() == canonical_emp.upper()
+            ]
+            if not emp_day_rows or any(
+                str(r.get("scheduleGroup") or "").strip().upper() != forced_group
+                or normalize_shift_code(str(r.get("shiftCode", ""))) == "UNSCHEDULED"
+                for r in emp_day_rows
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền xem chấm công thuộc đội {forced_group}.",
+                )
         detail = fetch_punch_day_detail(engine, canonical_emp, att_date)
         if not detail["employee"]:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
@@ -1844,14 +1882,65 @@ def create_app() -> FastAPI:
             att_date = datetime.date.fromisoformat(attendance_date.strip())
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ngày không hợp lệ.") from exc
+        emp_norm = employee_code.strip().upper()
+        forced_group = team_scope_group(user)
+        ro_engine = get_engine()
+        if forced_group:
+            all_groups = fetch_employee_day_schedule_groups(
+                ro_engine, employee_code=emp_norm, attendance_date=att_date
+            )
+            if all_groups != {forced_group}:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền đề xuất chỉnh chấm công thuộc đội {forced_group}.",
+                )
+            from app.drive_import import normalize_shift_code
+
+            scope_res = fetch_prelim_review(
+                ro_engine,
+                tab="all",
+                group="ALL",
+                date_from=att_date,
+                date_to=att_date,
+                query=emp_norm,
+                col_filters={"employeeCode": [emp_norm]},
+                include_filter_options=False,
+                limit=200,
+            )
+            emp_day_rows = [
+                r
+                for r in scope_res.get("rows", [])
+                if str(r.get("employeeCode", "")).strip().upper() == emp_norm
+            ]
+            if not emp_day_rows or any(
+                str(r.get("scheduleGroup") or "").strip().upper() != forced_group
+                or normalize_shift_code(str(r.get("shiftCode", ""))) == "UNSCHEDULED"
+                for r in emp_day_rows
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền đề xuất chỉnh chấm công thuộc đội {forced_group}.",
+                )
         act = action_code.strip().upper()
         tid = int(target_punch_id) if target_punch_id.strip().isdigit() else None
+        if tid is not None:
+            day_detail = fetch_punch_day_detail(ro_engine, emp_norm, att_date)
+            allowed_punch_ids = {
+                int(p["punchId"])
+                for p in day_detail.get("punches", [])
+                if p.get("punchId") is not None
+            }
+            if tid not in allowed_punch_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Lượt chấm không thuộc nhân viên hoặc ngày đang khai báo.",
+                )
         new_iso = _parse_vn_local_iso(new_date or att_date.isoformat(), new_time) if act in {"ADD", "RETIME"} else None
         idem = idempotency_key.strip() or str(uuid.uuid4())
         try:
             res = propose_punch_adjustment(
                 get_write_engine(),
-                employee_code=employee_code,
+                employee_code=emp_norm,
                 attendance_date=att_date,
                 action_code=act,
                 target_punch_id=tid,
@@ -3923,6 +4012,15 @@ def create_app() -> FastAPI:
         detail = fetch_punch_day_detail(engine, emp_code, att_date)
         if not detail["employee"]:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
+        from app.drive_import import normalize_shift_code
+
+        forced_group = team_scope_group(user)
+        shift_norm = normalize_shift_code(shift_code)
+        if forced_group and shift_norm == "UNSCHEDULED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Ca UNSCHEDULED chỉ HR / OPS_PAYROLL / FOUNDER được xem và xử lý.",
+            )
         pr_res = fetch_prelim_review(
             engine,
             tab="all",
@@ -3930,19 +4028,51 @@ def create_app() -> FastAPI:
             date_from=att_date,
             date_to=att_date,
             query=emp_code,
-            limit=50,
+            col_filters={"employeeCode": [emp_code]},
+            include_filter_options=False,
+            limit=200,
         )
+        emp_day_rows = [
+            r
+            for r in pr_res["rows"]
+            if str(r.get("employeeCode", "")).strip().upper() == emp_code
+        ]
+        if forced_group:
+            all_sched_groups = fetch_employee_day_schedule_groups(
+                engine, employee_code=emp_code, attendance_date=att_date
+            )
+            if (
+                not emp_day_rows
+                or all_sched_groups != {forced_group}
+                or any(
+                    str(r.get("scheduleGroup") or "").strip().upper() != forced_group
+                    or normalize_shift_code(str(r.get("shiftCode", ""))) == "UNSCHEDULED"
+                    for r in emp_day_rows
+                )
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền xem/duyệt chấm công thuộc đội {forced_group}.",
+                )
         row_info = next(
-            (r for r in pr_res["rows"] if str(r.get("shiftCode", "")).strip() == shift_code),
+            (r for r in emp_day_rows if normalize_shift_code(str(r.get("shiftCode", ""))) == shift_norm),
             None,
         )
+        if forced_group and row_info is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Bạn chỉ có quyền xem/duyệt chấm công thuộc đội {forced_group}.",
+            )
+        if row_info is not None:
+            shift_code = str(row_info.get("shiftCode") or shift_code)
         day_shifts: list[dict[str, Any]] = []
         seen_shift_codes: set[str] = set()
-        for r in pr_res["rows"]:
+        for r in emp_day_rows:
             sc = str(r.get("shiftCode") or "").strip()
-            if not sc or sc in seen_shift_codes:
+            sc_norm = normalize_shift_code(sc)
+            if not sc_norm or sc_norm in seen_shift_codes:
                 continue
-            seen_shift_codes.add(sc)
+            seen_shift_codes.add(sc_norm)
             exp_p = fetch_shift_expected_punches(engine, sc)
             day_shifts.append(
                 {
@@ -4059,9 +4189,88 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Dữ liệu không hợp lệ.") from exc
 
+        from app.drive_import import normalize_shift_code
+
+        forced_group = team_scope_group(user)
+        shift_norm = normalize_shift_code(shift_code)
+        if forced_group and shift_norm == "UNSCHEDULED":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Ca UNSCHEDULED chỉ HR / OPS_PAYROLL / FOUNDER được đề xuất và duyệt.",
+            )
+        ro_engine = get_engine()
+        ro_check = fetch_prelim_review(
+            ro_engine,
+            tab="all",
+            group="ALL",
+            date_from=att_date,
+            date_to=att_date,
+            query=emp_code,
+            col_filters={"employeeCode": [emp_code]},
+            include_filter_options=False,
+            limit=200,
+        )
+        emp_day_rows = [
+            r
+            for r in ro_check["rows"]
+            if str(r.get("employeeCode", "")).strip().upper() == emp_code
+        ]
+        matched_row = next(
+            (r for r in emp_day_rows if normalize_shift_code(str(r.get("shiftCode", ""))) == shift_norm),
+            None,
+        )
+        if forced_group:
+            all_sched_groups = fetch_employee_day_schedule_groups(
+                ro_engine, employee_code=emp_code, attendance_date=att_date
+            )
+            if (
+                not emp_day_rows
+                or matched_row is None
+                or all_sched_groups != {forced_group}
+                or any(
+                    str(r.get("scheduleGroup") or "").strip().upper() != forced_group
+                    or normalize_shift_code(str(r.get("shiftCode", ""))) == "UNSCHEDULED"
+                    for r in emp_day_rows
+                )
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Bạn chỉ có quyền đề xuất/duyệt chấm công thuộc đội {forced_group}.",
+                )
+        if matched_row is not None:
+            shift_code = str(matched_row.get("shiftCode") or shift_code)
+
+        seen_ids = [s.strip() for s in parsed.get("seen_punch_id", []) if s.strip().isdigit()]
+        seen_add_specs = [s.strip() for s in parsed.get("seen_add_adj", []) if s.strip()]
+        if seen_ids or seen_add_specs:
+            day_detail = fetch_punch_day_detail(ro_engine, emp_code, att_date)
+            allowed_punch_ids = {
+                int(p["punchId"])
+                for p in day_detail.get("punches", [])
+                if p.get("punchId") is not None
+            }
+            for pid_s in seen_ids:
+                if int(pid_s) not in allowed_punch_ids:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Lượt chấm không thuộc nhân viên hoặc ngày đang mở.",
+                    )
+            allowed_adj_keys = {
+                str(p.get("adjustmentKey") or "").strip()
+                for p in day_detail.get("punches", [])
+                if str(p.get("adjustmentKey") or "").strip()
+                and str(p.get("pendingOrAppliedAction") or "").strip().upper() == "ADD"
+            }
+            for spec in seen_add_specs:
+                adj_key_s, _, _rev_s = spec.partition("|")
+                if adj_key_s and adj_key_s not in allowed_adj_keys:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Đề xuất thêm giờ không thuộc nhân viên hoặc ngày đang mở.",
+                    )
+
         write_engine = get_write_engine()
         punch_reason = (parsed.get("punch_reason", [""])[0] or "").strip() or "HR chỉnh trong Sơ duyệt"
-        seen_ids = [s.strip() for s in parsed.get("seen_punch_id", []) if s.strip().isdigit()]
         keep_ids = {s.strip() for s in parsed.get("keep_punch_id", []) if s.strip().isdigit()}
         adj_count = 0
         errors: list[str] = []

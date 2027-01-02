@@ -4825,8 +4825,6 @@ def commit_drive_excel_import_atomic(
     style = import_style.strip().upper()
     actor_e = actor_email.strip()
     actor_r = actor_role.strip().upper()
-    existing_slots = fetch_existing_schedule_slots(read_engine) if style == "MERGE_EMPTY" else set()
-    existing_emp_keys = fetch_existing_schedule_emp_keys(read_engine)
 
     # Pre-resolve version IDs outside the write transaction (read-only lookup).
     vid_cache: dict[tuple[str, datetime.date], int | None] = {}
@@ -4839,19 +4837,64 @@ def commit_drive_excel_import_atomic(
             )
         return vid_cache[key]
 
-    cleared_slots: set[tuple[int, str, str]] = set()
     cleared_versions: set[int] = set()
     deleted_scratch = 0
     inserted = 0
     skipped = 0
 
     with write_engine.begin() as conn:
+        # Serialize concurrent imports on every touched versionId across ALL import styles.
+        all_touched_vids: set[int] = set()
+        for r in matched:
+            vid = _vid_for(r["branchCode"], datetime.date.fromisoformat(r["attendanceDate"]))
+            if vid is not None:
+                all_touched_vids.add(int(vid))
+        for vid in sorted(all_touched_vids):
+            conn.execute(
+                text(
+                    'SELECT hr."fnLockScheduleVersionForImport"('
+                    'CAST(:vid AS BIGINT), CAST(:role AS VARCHAR))'
+                ),
+                {"vid": int(vid), "role": actor_r},
+            )
+
+        # Read existing slots/keys AFTER acquiring advisory locks on the SAME write tx
+        # scoped to all touched versionIds (zero 90-day blind spot, zero replica lag).
+        if all_touched_vids:
+            touched_rows = conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT "versionId", "shiftCode", "attendanceDate", "employeeCode"
+                    FROM hr."vwScheduleMatrix"
+                    WHERE "versionId" = ANY(:vids)
+                    """
+                ),
+                {"vids": sorted(all_touched_vids)},
+            ).all()
+            existing_slots = (
+                {
+                    (int(r[0]), normalize_shift_fn(str(r[1])), r[2].isoformat())
+                    for r in touched_rows
+                }
+                if style == "MERGE_EMPTY"
+                else set()
+            )
+            existing_emp_keys = {
+                (int(r[0]), normalize_shift_fn(str(r[1])), r[2].isoformat(), str(r[3]).strip().upper())
+                for r in touched_rows
+                if r[3] is not None
+            }
+        else:
+            existing_slots = set()
+            existing_emp_keys = set()
+
         if style == "REPLACE_SCRATCH":
-            for r in list(matched) + list(unresolved):
-                adate = datetime.date.fromisoformat(r["attendanceDate"])
-                vid = _vid_for(r["branchCode"], adate)
-                if vid is not None and vid not in cleared_versions:
-                    deleted_scratch += int(
+            # Only clear versions that have at least one matched row; never wipe a version
+            # whose incoming rows are solely unresolved names. Approval guard is enforced
+            # atomically inside fnClearScheduleVersionForScratch under FOR UPDATE (Migration 086).
+            for vid in sorted(all_touched_vids):
+                if vid not in cleared_versions:
+                    vid_deleted = int(
                         conn.execute(
                             text(
                                 'SELECT hr."fnClearScheduleVersionForScratch"('
@@ -4860,17 +4903,146 @@ def commit_drive_excel_import_atomic(
                             {"vid": int(vid), "email": actor_e, "role": actor_r},
                         ).scalar_one()
                     )
-                    conn.execute(
-                        text(
-                            'SELECT hr."fnClearPendingUnresolvedForVersion"('
-                            'CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
-                        ),
-                        {"vid": int(vid), "email": actor_e, "role": actor_r},
-                    )
+                    deleted_scratch += vid_deleted
                     cleared_versions.add(vid)
+                    # Note: unlocked rows were removed in DB, but locked-day/LOCKED-period rows
+                    # survived — reload surviving keys from vwScheduleMatrix on the same tx.
                     existing_emp_keys = {k for k in existing_emp_keys if k[0] != vid}
+                    surviving = conn.execute(
+                        text(
+                            """
+                            SELECT "versionId", "shiftCode", "attendanceDate", "employeeCode"
+                            FROM hr."vwScheduleMatrix"
+                            WHERE "versionId" = :vid
+                            """
+                        ),
+                        {"vid": int(vid)},
+                    ).all()
+                    for sv_vid, sv_sc, sv_ad, sv_ec in surviving:
+                        existing_emp_keys.add(
+                            (int(sv_vid), normalize_shift_fn(str(sv_sc)), str(sv_ad), str(sv_ec).strip().upper())
+                        )
+                    # Guard against wiping unlocked rows when every incoming row for this
+                    # version collides with a surviving locked shift (which would commit inserted=0).
+                    # Only raise if rows were actually deleted so re-importing a fully-locked version stays idempotent.
+                    vid_matched = [
+                        (int(vid), normalize_shift_fn(r["shiftCode"]), r["attendanceDate"], str(r["employeeCode"]).strip().upper())
+                        for r in matched
+                        if _vid_for(r["branchCode"], datetime.date.fromisoformat(r["attendanceDate"])) == vid
+                    ]
+                    all_vid_locked_dup = bool(vid_matched) and all(k in existing_emp_keys for k in vid_matched)
+                    if vid_deleted > 0 and all_vid_locked_dup:
+                        raise ValueError(
+                            f"Không thể REPLACE_SCRATCH bản lịch #{vid}: toàn bộ {len(vid_matched)} dòng hợp lệ đều trùng với ca đã khóa."
+                        )
+                    # Only clear PENDING unresolved names if this version actually deleted or will insert rows.
+                    if vid_deleted > 0 or not all_vid_locked_dup:
+                        conn.execute(
+                            text(
+                                'SELECT hr."fnClearPendingUnresolvedForVersion"('
+                                'CAST(:vid AS BIGINT), CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                            ),
+                            {"vid": int(vid), "email": actor_e, "role": actor_r},
+                        )
 
-        for r in matched:
+        # M3-02: Group REPLACE_DRAFT rows per slot so clear + all inserts share ONE savepoint.
+        # Non-REPLACE_DRAFT styles keep row-level savepoints for partial skip semantics.
+        if style == "REPLACE_DRAFT":
+            slot_batches: dict[tuple[int, str, datetime.date], list[tuple[dict[str, Any], datetime.date, str, str]]] = {}
+            for r in matched:
+                adate = datetime.date.fromisoformat(r["attendanceDate"])
+                vid = _vid_for(r["branchCode"], adate)
+                if vid is None:
+                    skipped += 1
+                    continue
+                shift_norm = normalize_shift_fn(r["shiftCode"])
+                emp_norm = str(r["employeeCode"]).strip().upper()
+                slot_batches.setdefault((int(vid), shift_norm, adate), []).append((r, adate, shift_norm, emp_norm))
+
+            for slot_key, items in sorted(slot_batches.items()):
+                vid_i, shift_norm, adate = slot_key
+                deduped_items: list[tuple[dict[str, Any], datetime.date, str, str]] = []
+                seen_in_slot: set[str] = set()
+                for item in items:
+                    emp_norm = item[3]
+                    if emp_norm in seen_in_slot:
+                        skipped += 1
+                        continue
+                    seen_in_slot.add(emp_norm)
+                    deduped_items.append(item)
+                try:
+                    with conn.begin_nested():
+                        conn.execute(
+                            text(
+                                'SELECT hr."fnClearScheduleSlotForReplace"('
+                                'CAST(:vid AS BIGINT), CAST(:sc AS VARCHAR), CAST(:ad AS DATE), '
+                                'CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
+                            ),
+                            {
+                                "vid": vid_i,
+                                "sc": shift_norm,
+                                "ad": adate,
+                                "email": actor_e,
+                                "role": actor_r,
+                            },
+                        )
+                        surviving_slot = conn.execute(
+                            text(
+                                """
+                                SELECT "shiftCode", "employeeCode"
+                                FROM hr."vwScheduleMatrix"
+                                WHERE "versionId" = :vid
+                                  AND "attendanceDate" = :ad
+                                """
+                            ),
+                            {"vid": vid_i, "ad": adate},
+                        ).all()
+                        surviving_emps = {
+                            str(sv_ec).strip().upper()
+                            for sv_sc, sv_ec in surviving_slot
+                            if normalize_shift_fn(str(sv_sc)) == shift_norm
+                        }
+                        slot_inserted = 0
+                        slot_skipped = 0
+                        for _r, _ad, _sn, emp_norm in deduped_items:
+                            if emp_norm in surviving_emps:
+                                slot_skipped += 1
+                                continue
+                            conn.execute(
+                                text(
+                                    'SELECT * FROM hr."fnAddScheduleCell"('
+                                    'CAST(:version_id AS BIGINT), CAST(:shift_code AS VARCHAR), '
+                                    'CAST(:attendance_date AS DATE), CAST(:employee_code AS VARCHAR), '
+                                    'CAST(:cell_suffix AS VARCHAR), CAST(:actor_email AS VARCHAR), '
+                                    'CAST(:actor_role AS VARCHAR))'
+                                ),
+                                {
+                                    "version_id": vid_i,
+                                    "shift_code": shift_norm,
+                                    "attendance_date": adate,
+                                    "employee_code": emp_norm,
+                                    "cell_suffix": "",
+                                    "actor_email": actor_e,
+                                    "actor_role": actor_r,
+                                },
+                            )
+                            slot_inserted += 1
+                    existing_emp_keys = {k for k in existing_emp_keys if k[:3] != (vid_i, shift_norm, adate.isoformat())}
+                    for _r, _ad, _sn, emp_norm in deduped_items:
+                        existing_emp_keys.add((vid_i, shift_norm, adate.isoformat(), emp_norm))
+                    inserted += slot_inserted
+                    skipped += slot_skipped
+                except DBAPIError as exc:
+                    sqlstate = getattr(exc.orig, "pgcode", None)
+                    if sqlstate in {"22023", "23505", "23514", "55000", "P0002"}:
+                        skipped += len(deduped_items)
+                    else:
+                        raise
+            matched_for_loop: list[dict[str, Any]] = []
+        else:
+            matched_for_loop = matched
+
+        for r in matched_for_loop:
             adate = datetime.date.fromisoformat(r["attendanceDate"])
             vid = _vid_for(r["branchCode"], adate)
             if vid is None:
@@ -4883,23 +5055,6 @@ def commit_drive_excel_import_atomic(
             if style == "MERGE_EMPTY" and slot_key in existing_slots:
                 skipped += 1
                 continue
-            if style == "REPLACE_DRAFT" and slot_key not in cleared_slots:
-                conn.execute(
-                    text(
-                        'SELECT hr."fnClearScheduleSlotForReplace"('
-                        'CAST(:vid AS BIGINT), CAST(:sc AS VARCHAR), CAST(:ad AS DATE), '
-                        'CAST(:email AS VARCHAR), CAST(:role AS VARCHAR))'
-                    ),
-                    {
-                        "vid": int(vid),
-                        "sc": shift_norm,
-                        "ad": adate,
-                        "email": actor_e,
-                        "role": actor_r,
-                    },
-                )
-                existing_emp_keys = {k for k in existing_emp_keys if k[:3] != slot_key}
-                cleared_slots.add(slot_key)
             if emp_key in existing_emp_keys:
                 skipped += 1
                 continue
@@ -4927,7 +5082,9 @@ def commit_drive_excel_import_atomic(
                 inserted += 1
             except DBAPIError as exc:
                 sqlstate = getattr(exc.orig, "pgcode", None)
-                if sqlstate in {"22023", "23505", "23514", "55000", "P0002"}:
+                # REPLACE_SCRATCH already wiped prior draft rows in this transaction;
+                # never swallow cell failures into skipped (must roll back atomically).
+                if style != "REPLACE_SCRATCH" and sqlstate in {"22023", "23505", "23514", "55000", "P0002"}:
                     skipped += 1
                 else:
                     raise
@@ -5284,6 +5441,31 @@ def fetch_mita_punch_days(
     return {x for x in rows if isinstance(x, datetime.date)}
 
 
+def fetch_employee_day_schedule_groups(
+    engine: Engine,
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+) -> set[str]:
+    """Return ALL scheduleGroup codes for an employee-day in vwScheduleMatrix (fail-closed)."""
+    ec = employee_code.strip().upper()
+    if not ec:
+        return set()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT COALESCE(NULLIF(UPPER(TRIM("scheduleGroup")), ''), '__NONE__')
+                FROM hr."vwScheduleMatrix"
+                WHERE "employeeCode" = :ec
+                  AND "attendanceDate" = :ad
+                """
+            ),
+            {"ec": ec, "ad": attendance_date},
+        ).all()
+    return {str(r[0]) for r in rows if r and str(r[0])}
+
+
 def fetch_prelim_review(
     engine: Engine,
     *,
@@ -5389,7 +5571,7 @@ def fetch_prelim_review(
 
     if col_filters:
         for idx, (col_key, raw_vals) in enumerate(col_filters.items()):
-            if col_key not in _PRELIM_COL_KEYS:
+            if col_key not in _PRELIM_COL_KEYS or col_key == "passReason":
                 continue
             vals_list = [raw_vals] if isinstance(raw_vals, str) else list(raw_vals or [])
             cleaned = [str(v).strip() for v in vals_list if str(v).strip()]

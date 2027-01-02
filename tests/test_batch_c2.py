@@ -22,6 +22,9 @@ class _FakeResult:
     def scalar_one(self) -> int:
         return self._value
 
+    def all(self) -> list[object]:
+        return []
+
 
 class _FakeNested:
     def __init__(self, fail: bool = False) -> None:
@@ -77,7 +80,7 @@ class _FakeWriteEngine:
 
 
 class BatchC2Tests(unittest.TestCase):
-    def test_atomic_replace_scratch_uses_single_transaction_and_savepoints(self) -> None:
+    def test_atomic_upsert_diff_uses_single_transaction_and_savepoints(self) -> None:
         conn = _FakeConn(fail_on_add=True)
         write_eng = _FakeWriteEngine(conn)
         with (
@@ -90,7 +93,7 @@ class BatchC2Tests(unittest.TestCase):
                 drive_file_id="fid1",
                 drive_file_name="lich.xlsx",
                 drive_md5="md5",
-                import_style="REPLACE_SCRATCH",
+                import_style="UPSERT_DIFF",
                 target_week=52,
                 target_year=2026,
                 matched=[

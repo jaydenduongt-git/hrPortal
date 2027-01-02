@@ -561,7 +561,7 @@ def run_sync_cycle(
                     _finish_request(
                         pg_eng,
                         request_id,
-                        status_code="ERROR",
+                        status_code="FAILED",
                         changed_sources=[],
                         error_message=f"Cần duyệt đủ Kho Hàng & Bán Hàng CN1–CN4 tuần {win_start.isoformat()} (chưa duyệt: {', '.join(pending_items)})",
                     )
