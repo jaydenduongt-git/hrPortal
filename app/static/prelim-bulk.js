@@ -910,7 +910,21 @@
       }
     }
 
+    var modalAbortCtrl = null;
+    var modalReqSeq = 0;
+    var modalActionBusy = false;
+
+    function abortModalFetch() {
+      modalReqSeq += 1;
+      modalActionBusy = false;
+      if (modalAbortCtrl && typeof modalAbortCtrl.abort === "function") {
+        modalAbortCtrl.abort();
+      }
+      modalAbortCtrl = null;
+    }
+
     function closeModal() {
+      abortModalFetch();
       backdrop.hidden = true;
       backdrop.classList.remove("is-pinned");
       host.innerHTML = "";
@@ -921,20 +935,27 @@
       if (openBtn) {
         var url = openBtn.getAttribute("data-modal-url") || "";
         if (!url) return;
+        abortModalFetch();
+        var reqId = modalReqSeq;
+        modalAbortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+        var fetchOpts = { credentials: "same-origin" };
+        if (modalAbortCtrl) fetchOpts.signal = modalAbortCtrl.signal;
         currentModalUrl = url;
         backdrop.hidden = false;
         host.innerHTML = '<div class="pr-modal-card"><p class="muted">Đang tải dữ liệu...</p></div>';
-        fetch(url, { credentials: "same-origin" })
+        fetch(url, fetchOpts)
           .then(function (r) {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.text();
           })
           .then(function (html) {
+            if (reqId !== modalReqSeq) return;
             host.innerHTML = html;
             updateModalPunchCount();
             syncPinUI();
           })
           .catch(function (err) {
+            if (reqId !== modalReqSeq || (err && err.name === "AbortError")) return;
             var card = document.createElement("div");
             card.className = "pr-modal-card";
             var msg = document.createElement("p");
@@ -968,8 +989,69 @@
         captureModalTrueColorPng(captureClick);
         return;
       }
+      var decideBtn = evt.target && evt.target.closest ? evt.target.closest(".pr-mp-decide-btn") : null;
+      if (decideBtn) {
+        if (modalActionBusy) return;
+        var dForm = host.querySelector("form.pr-modal-form");
+        if (!dForm) return;
+        var dCsrf = dForm.querySelector('input[name="csrf_token"]');
+        var dParams = new URLSearchParams();
+        dParams.set("csrf_token", dCsrf ? dCsrf.value : "");
+        dParams.set("adjustment_key", decideBtn.getAttribute("data-adj-key") || "");
+        dParams.set("expected_revision", decideBtn.getAttribute("data-adj-rev") || "1");
+        dParams.set("decision", decideBtn.getAttribute("data-decision") || "APPROVED");
+        var dReqId = ++modalReqSeq;
+        modalActionBusy = true;
+        decideBtn.disabled = true;
+        decideBtn.textContent = "Đang duyệt...";
+        var decidedOk = false;
+        fetch("/api/punches/decide", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+          },
+          body: dParams.toString(),
+          credentials: "same-origin",
+        })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            decidedOk = true;
+            if (currentModalUrl) {
+              return fetch(currentModalUrl, { credentials: "same-origin" }).then(function (mr) {
+                if (!mr.ok) throw new Error("HTTP " + mr.status);
+                return mr.text();
+              });
+            }
+            window.location.reload();
+            return null;
+          })
+          .then(function (html) {
+            if (html && dReqId === modalReqSeq) {
+              host.innerHTML = html;
+              updateModalPunchCount();
+              syncPinUI();
+            }
+          })
+          .catch(function (err) {
+            if (dReqId !== modalReqSeq) return;
+            if (decidedOk) {
+              decideBtn.textContent = "✓ Đã duyệt (tải lại)";
+              setCaptureStatus("Đã duyệt thành công — vui lòng đóng & mở lại popup để xem mới.");
+            } else {
+              decideBtn.disabled = false;
+              decideBtn.textContent = "✓ Áp dụng";
+              setCaptureStatus("Không thể duyệt (" + String(err && err.message ? err.message : err) + ").");
+            }
+          })
+          .finally(function () {
+            if (dReqId === modalReqSeq) modalActionBusy = false;
+          });
+        return;
+      }
       var undoBtn = evt.target && evt.target.closest ? evt.target.closest(".pr-mp-undo-btn") : null;
       if (undoBtn) {
+        if (modalActionBusy) return;
         var form = host.querySelector("form.pr-modal-form");
         if (!form) return;
         var csrfInp = form.querySelector('input[name="csrf_token"]');
@@ -979,6 +1061,8 @@
         params.set("adjustment_key", undoBtn.getAttribute("data-adj-key") || "");
         params.set("expected_revision", undoBtn.getAttribute("data-adj-rev") || "1");
         params.set("return_to", retInp ? retInp.value : "/duyet-cong/so-bo");
+        var uReqId = ++modalReqSeq;
+        modalActionBusy = true;
         undoBtn.disabled = true;
         undoBtn.textContent = "Đang hoàn tác...";
         fetch("/api/duyet-cong/edit-modal-undo", {
@@ -999,15 +1083,19 @@
             return null;
           })
           .then(function (html) {
-            if (html) {
+            if (html && uReqId === modalReqSeq) {
               host.innerHTML = html;
               updateModalPunchCount();
               syncPinUI();
             }
           })
           .catch(function () {
+            if (uReqId !== modalReqSeq) return;
             undoBtn.disabled = false;
             undoBtn.textContent = "↩ Hoàn tác";
+          })
+          .finally(function () {
+            if (uReqId === modalReqSeq) modalActionBusy = false;
           });
         return;
       }

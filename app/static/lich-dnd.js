@@ -152,14 +152,18 @@
     }
   }
 
+  function normShiftKey(shiftCode) {
+    return String(shiftCode || "").normalize("NFC").trim().toUpperCase().replace(/Đ/g, "D");
+  }
+
   function findTargetCell(versionId, shiftCode, dateIso) {
     var cells = document.querySelectorAll('.lich-cell[data-drop-cell="1"]');
-    var scUpper = String(shiftCode || "").toUpperCase();
+    var scKey = normShiftKey(shiftCode);
     for (var i = 0; i < cells.length; i++) {
       var c = cells[i];
       if (
         String(c.getAttribute("data-version-id")) === String(versionId) &&
-        String(c.getAttribute("data-shift-code") || "").toUpperCase() === scUpper &&
+        normShiftKey(c.getAttribute("data-shift-code")) === scKey &&
         String(c.getAttribute("data-date")) === String(dateIso)
       ) {
         return c;
@@ -304,6 +308,8 @@
   }
 
   function initDragDrop() {
+    if (window.__pmkLichDndBound) return;
+    window.__pmkLichDndBound = true;
     document.addEventListener("dragstart", function (evt) {
       var chip = evt.target && evt.target.closest ? evt.target.closest('.lich-chip[draggable="true"]') : null;
       if (!chip) return;
@@ -1358,12 +1364,22 @@
       showToast("⚠ Không có ngày kế tiếp đang mở khóa trong tuần này.", "warn", false);
       return;
     }
+    var srcTd = srcChip.closest("td.lich-cell");
+    var srcDate = srcTd ? srcTd.getAttribute("data-date") : "";
     var assignmentId = srcChip.getAttribute("data-assignment-id");
     var targetVersionId = nextTd.getAttribute("data-version-id");
     var targetShiftCode = nextTd.getAttribute("data-shift-code");
     var targetDate = nextTd.getAttribute("data-date");
     if (!assignmentId || !targetVersionId || !targetShiftCode || !targetDate) return;
-    executeMove({
+    if (srcDate) {
+      var d0 = new Date(srcDate + "T00:00:00Z");
+      var d1 = new Date(targetDate + "T00:00:00Z");
+      if (Math.round((d1.getTime() - d0.getTime()) / 86400000) !== 1) {
+        showToast("⚠ Ngày kế tiếp (+1) đang khóa hoặc không hợp lệ — hủy Copy.", "warn", false);
+        return;
+      }
+    }
+    performMove({
       assignment_id: assignmentId,
       target_version_id: targetVersionId,
       target_shift_code: targetShiftCode,

@@ -123,12 +123,12 @@
                                 data-adj-rev="{{ p.revision or 1 }}"
                                 title="Hoàn tác yêu cầu ẩn lượt chấm {{ raw_hhmm }}">↩ Hoàn tác</button>
                       {% endif %}
-                      {% if user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
-                        <button type="submit"
-                                formaction="/api/punches/decide"
-                                name="decision"
-                                value="APPROVE"
-                                class="btn btn-primary pr-btn-xs">✓ Áp dụng</button>
+                      {% if p.adjustmentKey and user.can('punch:adjust:approve') and (user.email | lower) != ((p.proposedBy or '') | lower) %}
+                        <button type="button"
+                                class="btn btn-primary pr-btn-xs pr-mp-decide-btn"
+                                data-adj-key="{{ p.adjustmentKey }}"
+                                data-adj-rev="{{ p.revision or 1 }}"
+                                data-decision="APPROVED">✓ Áp dụng</button>
                       {% else %}
                         <span class="pr-mp-4eyes">Chờ người thứ 2 duyệt (4-mắt)</span>
                       {% endif %}

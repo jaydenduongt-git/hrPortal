@@ -334,8 +334,9 @@ class BatchF2Tests(unittest.TestCase):
         form_html = modal_html.split('class="pr-modal-form"', 1)[1]
         first_submit_idx = form_html.index('type="submit"')
         self.assertIn('value="save_draft"', form_html[first_submit_idx : first_submit_idx + 80])
-        self.assertLess(first_submit_idx, form_html.index('formaction="/api/punches/decide"'))
         self.assertLess(first_submit_idx, form_html.index('formaction="/api/duyet-cong/edit-modal-add-shift"'))
+        self.assertIn('data-decision="APPROVED"', form_html)
+        self.assertIn("pr-mp-decide-btn", form_html)
         self.assertNotIn("style=", pr_html)
         self.assertNotIn("style=", modal_html)
 
