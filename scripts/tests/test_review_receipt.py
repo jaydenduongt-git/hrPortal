@@ -451,8 +451,27 @@ class ReviewReceiptTests(unittest.TestCase):
             (repo / "docs" / "notes.md").write_text("doc\n", encoding="utf-8")
             _git(repo, "add", "docs/notes.md")
             self.assertEqual(rr._select_codex_effort(repo), "medium")
+            self.assertEqual(rr._select_codex_effort(repo, override="medium"), "medium")
             self.assertEqual(rr._select_codex_effort(repo, override="high"), "high")
             self.assertEqual(rr._select_codex_effort(repo, override="xhigh"), "xhigh")
+
+            # Docs-only run -> verify round trip records and accepts 'medium' effort.
+            with (
+                mock.patch.object(
+                    rr, "_run_claude", return_value={"rc": 0, "verdict": "PASS", "output": "VERDICT: PASS"}
+                ),
+                mock.patch.object(
+                    rr, "_run_codex", return_value={"rc": 0, "verdict": "PASS", "output": "VERDICT: PASS"}
+                ) as mock_doc_codex,
+            ):
+                self.assertEqual(rr.main(["--cwd", str(repo), "run"]), 0)
+            self.assertEqual(mock_doc_codex.call_args.args[3], "medium")
+            doc_state = rr.get_staged_state(repo)
+            doc_receipt = json.loads(
+                rr.get_receipt_path(rr.get_receipt_dir(repo), doc_state["parent"], doc_state["tree"]).read_text()
+            )
+            self.assertEqual(doc_receipt["reviewers"]["codex"]["effort"], "medium")
+            self.assertEqual(rr.main(["--cwd", str(repo), "verify"]), 0)
 
             (repo / "db" / "migrations").mkdir(parents=True)
             (repo / "db" / "migrations" / "099_test.sql").write_text("SELECT 1;\n", encoding="utf-8")
@@ -496,9 +515,12 @@ class ReviewReceiptTests(unittest.TestCase):
                 return m
 
             with mock.patch.object(rr.subprocess, "run", side_effect=_fake_subproc):
-                res = rr._run_codex("prompt", repo, 30, effort="high")
-            self.assertEqual(res["verdict"], "PASS")
+                res_high = rr._run_codex("prompt", repo, 30, effort="high")
+                res_xhigh = rr._run_codex("prompt", repo, 30, effort="xhigh")
+            self.assertEqual(res_high["verdict"], "PASS")
+            self.assertEqual(res_xhigh["verdict"], "PASS")
             self.assertIn("model_reasoning_effort=high", captured_cmds[0])
+            self.assertIn("model_reasoning_effort=xhigh", captured_cmds[1])
 
             with (
                 mock.patch.object(

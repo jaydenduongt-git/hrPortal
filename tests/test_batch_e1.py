@@ -580,6 +580,8 @@ class BatchE1Tests(unittest.TestCase):
         try:
             conn = psycopg2.connect(pg_url, connect_timeout=2) if pg_url else psycopg2.connect(host="127.0.0.1", port=5436, dbname="pmk_hr_local", connect_timeout=2)
         except psycopg2.OperationalError as exc:
+            if os.getenv("REQUIRE_LIVE_PG") == "1":
+                raise
             self.skipTest(f"Local PG 18 not reachable: {exc}")
         try:
             with conn.cursor() as cur:
@@ -757,6 +759,8 @@ class BatchE1Tests(unittest.TestCase):
             else:
                 conn = psycopg2.connect(host="127.0.0.1", port=5436, dbname="pmk_hr_local", connect_timeout=2)
         except psycopg2.OperationalError as exc:
+            if os.getenv("REQUIRE_LIVE_PG") == "1":
+                raise
             self.skipTest(f"Local PG 18 not reachable: {exc}")
         try:
             with conn.cursor() as cur:
@@ -946,6 +950,8 @@ class BatchE1Tests(unittest.TestCase):
             else:
                 conn = psycopg2.connect(host="127.0.0.1", port=5436, dbname="pmk_hr_local", connect_timeout=2)
         except psycopg2.OperationalError as exc:
+            if os.getenv("REQUIRE_LIVE_PG") == "1":
+                raise
             self.skipTest(f"Local PG 18 not reachable: {exc}")
         try:
             with conn.cursor() as cur:
