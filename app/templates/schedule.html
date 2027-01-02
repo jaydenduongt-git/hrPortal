@@ -590,7 +590,7 @@
                   {% set items = matrix.cells.get((sec.branchCode, s.shiftCode, d), []) %}
                   {% set act_cnt = items | length %}
                   {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
-                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+                  <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                       data-cell-date="{{ d.isoformat() }}"
                       {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ sec.versionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                     {% if sh_target is not none %}
@@ -655,7 +655,7 @@
               {% set items = matrix.cells.get((s.shiftCode, d), []) %}
               {% set act_cnt = items | length %}
               {% set is_focus_col = (focus_date is defined and focus_date and d.isoformat() == focus_date) %}
-              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if is_focus_col %} is-focus-day{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
+              <td class="lich-cell{% if is_locked %} is-day-locked{% endif %}{% if sh_target is not none %}{% if act_cnt < sh_target %} is-hc-short{% elif act_cnt == sh_target %} is-hc-ok{% else %} is-hc-over{% endif %}{% endif %}"
                   data-cell-date="{{ d.isoformat() }}"
                   {% if not cell_read_only %}data-drop-cell="1" data-version-id="{{ matrix.activeVersionId }}" data-shift-code="{{ s.shiftCode }}" data-date="{{ d.isoformat() }}"{% endif %}>
                 {% if sh_target is not none %}

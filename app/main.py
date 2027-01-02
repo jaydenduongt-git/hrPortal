@@ -882,13 +882,20 @@ def create_app() -> FastAPI:
         settings = get_settings()
         statuses = [s.strip().upper() for s in request.query_params.getlist("status") if s.strip()]
         status_filter = ",".join(statuses)
+        forced_group = team_scope_group(user)
         rows = fetch_adjustments(
             engine,
             status_filter=statuses,
             founder_only=founder_only,
             employee_code=q.strip(),
+            schedule_group=forced_group,
         )
-        history = fetch_adjustment_history(engine, employee_code=q.strip(), limit=100)
+        history = fetch_adjustment_history(
+            engine,
+            employee_code=q.strip(),
+            limit=100,
+            schedule_group=forced_group,
+        )
         return TEMPLATES.TemplateResponse(
             request=request,
             name="adjustments.html",
@@ -1452,10 +1459,18 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
-        batch = fetch_employee_summary_page(
-            engine, branches=branch, search=q, include_demo=include_demo, page=1, page_size=200,
-            sort=sort, sort_dir=dir,
-        )
+        rows_all: list[dict[str, Any]] = []
+        pg = 1
+        while len(rows_all) < MAX_EXPORT_ROWS:
+            batch = fetch_employee_summary_page(
+                engine, branches=branch, search=q, include_demo=include_demo, page=pg, page_size=200,
+                sort=sort, sort_dir=dir,
+            )
+            rows_all.extend(batch["rows"])
+            if not batch.get("has_next"):
+                break
+            pg += 1
+        rows_all = rows_all[:MAX_EXPORT_ROWS]
         headers = ["Mã NV", "Họ tên", "Chi nhánh", "Ngày", "Ca", "Tổng Công", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Ngoại lệ"]
         csv_rows = [
             [
@@ -1464,7 +1479,7 @@ def create_app() -> FastAPI:
                 round(r["dayMin"] / 60.0, 1), round(r["nightMin"] / 60.0, 1),
                 round(r["otMin"] / 60.0, 1), r["exceptionCount"],
             ]
-            for r in batch["rows"]
+            for r in rows_all
         ]
         return _csv_response("pmk_tong_hop_nv.csv", headers, csv_rows, grid="summary", role=user.role_code)
 
@@ -1556,14 +1571,22 @@ def create_app() -> FastAPI:
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> StreamingResponse:
-        batch = fetch_directory_page(
-            engine, branches=branch, search=q, include_demo=include_demo, page=1, page_size=200,
-            sort=sort, sort_dir=dir,
-        )
+        dir_rows: list[dict[str, Any]] = []
+        pg = 1
+        while len(dir_rows) < MAX_EXPORT_ROWS:
+            batch = fetch_directory_page(
+                engine, branches=branch, search=q, include_demo=include_demo, page=pg, page_size=200,
+                sort=sort, sort_dir=dir,
+            )
+            dir_rows.extend(batch["rows"])
+            if not batch.get("has_next"):
+                break
+            pg += 1
+        dir_rows = dir_rows[:MAX_EXPORT_ROWS]
         headers = ["Mã NV", "Họ tên", "Chi nhánh", "Phòng ban", "Chức vụ", "Hoạt động"]
         csv_rows = [
             [r["employeeCode"], r["displayName"], r["branchCode"] or "", r["deptName"] or "", r["title"] or "", r["isActive"]]
-            for r in batch["rows"]
+            for r in dir_rows
         ]
         return _csv_response("pmk_danh_ba.csv", headers, csv_rows, grid="directory", role=user.role_code)
 
@@ -1623,8 +1646,15 @@ def create_app() -> FastAPI:
         ws_sum = wb.active
         ws_sum.title = "Summary"
         ws_sum.append(["Mã NV", "Họ tên", "Chi nhánh", "Ngày", "Ca", "Tổng Công", "Tổng (Giờ)", "Ngày (Giờ)", "Đêm (Giờ)", "OT (Giờ)", "Ngoại lệ"])
-        sum_batch = fetch_employee_summary_page(engine, include_demo=False, page=1, page_size=500)
-        for r in sum_batch["rows"]:
+        sum_rows: list[dict[str, Any]] = []
+        pg = 1
+        while len(sum_rows) < MAX_EXPORT_ROWS:
+            sum_batch = fetch_employee_summary_page(engine, include_demo=False, page=pg, page_size=200)
+            sum_rows.extend(sum_batch["rows"])
+            if not sum_batch.get("has_next"):
+                break
+            pg += 1
+        for r in sum_rows[:MAX_EXPORT_ROWS]:
             ws_sum.append([
                 sanitize_csv_cell(r["employeeCode"]), sanitize_csv_cell(r["displayName"]),
                 sanitize_csv_cell(r["branchCode"]), r["workdayCount"], r["shiftCount"],
@@ -1662,7 +1692,7 @@ def create_app() -> FastAPI:
         ws_tc.append(["Chi nhánh", "Mã NV", "Họ tên", "Tổng (Giờ)", "Tổng Công", *[f"N{d}" for d in tc_days]])
         for grp in tc.get("groups", []):
             for emp in grp.get("employees", []):
-                day_map = emp.get("dayHoursMap", emp.get("days", {}))
+                day_map = emp.get("dailyHours") or emp.get("dayHoursMap") or emp.get("days") or {}
                 ws_tc.append([
                     sanitize_csv_cell(emp.get("branchCode") or grp.get("branchCode") or ""),
                     sanitize_csv_cell(emp["employeeCode"]),
@@ -1700,8 +1730,15 @@ def create_app() -> FastAPI:
         ws_dis = wb.create_sheet("Discrepancy")
         ws_dis.append(["Tầng", "Lý do", "Ngày", "Mã NV", "Chi nhánh", "Ca", "Trạng thái", "Công"])
         for tier_name in ("ATTENTION", "ESCALATION"):
-            q_batch = fetch_risk_queue_page(engine, tier=tier_name, include_demo=False, page=1, page_size=500)
-            for r in q_batch["rows"]:
+            q_rows: list[dict[str, Any]] = []
+            pg = 1
+            while len(q_rows) < MAX_EXPORT_ROWS:
+                q_batch = fetch_risk_queue_page(engine, tier=tier_name, include_demo=False, page=pg, page_size=200)
+                q_rows.extend(q_batch["rows"])
+                if not q_batch.get("has_next"):
+                    break
+                pg += 1
+            for r in q_rows[:MAX_EXPORT_ROWS]:
                 ws_dis.append([
                     sanitize_csv_cell(r.get("reviewTier") or tier_name),
                     sanitize_csv_cell(r.get("reviewReason") or ""),
@@ -1824,7 +1861,12 @@ def create_app() -> FastAPI:
         if not detail["employee"]:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy nhân viên.")
         settings = get_settings()
-        history = fetch_adjustment_history(engine, employee_code=canonical_emp, limit=50)
+        history = fetch_adjustment_history(
+            engine,
+            employee_code=canonical_emp,
+            limit=50,
+            schedule_group=forced_group,
+        )
         day_history = [h for h in history if h["attendanceDate"] == att_date]
         flags = {str(s.get("punchStatusFlag") or "") for s in detail["shifts"]}
         is_excess = "Excess Punches" in flags or "> 2 Shifts" in flags
@@ -2957,6 +2999,16 @@ def create_app() -> FastAPI:
             return HTMLResponse(
                 content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">⛔ {b_msg}</div>'
             )
+        add_flags = (
+            {
+                "allow_early": allow_early,
+                "allow_late": allow_late,
+                "extra_shift_flag": extra_shift_flag,
+                "note": sched_note,
+            }
+            if (allow_early or allow_late or extra_shift_flag or sched_note)
+            else None
+        )
         try:
             res = add_schedule_cell(
                 get_write_engine(),
@@ -2967,26 +3019,13 @@ def create_app() -> FastAPI:
                 cell_suffix=suffix,
                 actor_email=user.email,
                 actor_role=user.role_code,
+                flags=add_flags,
             )
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             return HTMLResponse(
                 content=f'{add_btn_html}<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-err">Không thể thêm ca: {html.escape(orig_msg)}</div>'
             )
-        if allow_early or allow_late or extra_shift_flag or sched_note:
-            try:
-                update_schedule_cell_flags(
-                    get_write_engine(),
-                    assignment_id=int(res["assignmentId"]),
-                    allow_early=allow_early,
-                    allow_late=allow_late,
-                    extra_shift_flag=extra_shift_flag,
-                    note=sched_note,
-                    actor_email=user.email,
-                    actor_role=user.role_code,
-                )
-            except DBAPIError:
-                pass
         new_cell = fetch_schedule_cell(engine, int(res["assignmentId"]))
         warn_cnt = int(res.get("restWarnings") or 0)
         nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
@@ -3322,6 +3361,16 @@ def create_app() -> FastAPI:
                     "toast_kind": "err",
                 },
             )
+        upd_flags = (
+            {
+                "allow_early": allow_early,
+                "allow_late": allow_late,
+                "extra_shift_flag": extra_shift_flag,
+                "note": sched_note,
+            }
+            if action != "clear"
+            else None
+        )
         try:
             res = update_schedule_cell(
                 get_write_engine(),
@@ -3332,6 +3381,7 @@ def create_app() -> FastAPI:
                 new_cell_suffix=new_suffix,
                 actor_email=user.email,
                 actor_role=user.role_code,
+                flags=upd_flags,
             )
         except DBAPIError as exc:
             # Return HTTP 200 with original cell + OOB error toast so HTMX 2 swaps cleanly!
@@ -3357,20 +3407,6 @@ def create_app() -> FastAPI:
             return HTMLResponse(
                 content='<div id="lich-toast" hx-swap-oob="outerHTML" class="lich-toast lich-toast-ok">✓ Đã bỏ nhân viên khỏi ô ca (đã ghi audit).</div>'
             )
-        if action != "clear":
-            try:
-                update_schedule_cell_flags(
-                    get_write_engine(),
-                    assignment_id=aid,
-                    allow_early=allow_early,
-                    allow_late=allow_late,
-                    extra_shift_flag=extra_shift_flag,
-                    note=sched_note,
-                    actor_email=user.email,
-                    actor_role=user.role_code,
-                )
-            except DBAPIError:
-                pass
         updated_cell = fetch_schedule_cell(engine, aid)
         warn_cnt = int(res.get("restWarnings") or 0)
         nick = str(res.get("employeeNickName") or res.get("displayName") or res.get("employeeCode"))
@@ -4109,6 +4145,18 @@ def create_app() -> FastAPI:
         ) or (
             user.role_code == "APPROVER_KHO_HANG" and row_group == "KHO_HANG"
         )
+        shift_options_by_dept: list[tuple[str, list[dict[str, Any]]]] = []
+        if user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL"):
+            emp_branch = str(detail["employee"].get("branchCode") or "").strip().upper()
+            raw_opts = fetch_shift_template_options(engine, branch_code=emp_branch or None)
+            grp_labels = {"KHO_HANG": "Kho Hàng", "BAN_HANG": "Bán Hàng"}
+            grouped: dict[str, list[dict[str, Any]]] = {}
+            for opt in raw_opts:
+                sg = grp_labels.get(str(opt.get("scheduleGroup") or "").upper(), str(opt.get("scheduleGroup") or "Khác"))
+                dn = str(opt.get("deptName") or "").strip()
+                label = f"{sg} — {dn}" if dn else sg
+                grouped.setdefault(label, []).append(opt)
+            shift_options_by_dept = sorted(grouped.items(), key=lambda kv: kv[0])
         return TEMPLATES.TemplateResponse(
             request=request,
             name="partials/prelim_edit_modal.html",
@@ -4125,10 +4173,63 @@ def create_app() -> FastAPI:
                 "is_contiguous_day": is_contiguous_day,
                 "approver_team_label": approver_team_label,
                 "can_approve_team": can_approve_team,
+                "shift_options_by_dept": shift_options_by_dept,
                 "return_to": safe_ret,
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
+
+    @application.post("/api/duyet-cong/edit-modal-add-shift")
+    async def prelim_edit_modal_add_shift(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        _w: None = Depends(require_writes_enabled),
+    ) -> Response:
+        form = await _read_form_dict(request)
+        settings = get_settings()
+        verify_csrf(request, user, settings, form_token=form.get("csrf_token", ""))
+        emp_code = form.get("employee_code", "").strip().upper()
+        branch_code = form.get("branch_code", "").strip().upper()
+        shift_code = form.get("new_shift_code", "").strip()
+        raw_date = form.get("attendance_date", "").strip()[:10]
+        raw_ret = form.get("return_to", "").strip()
+        safe_ret = sanitize_return_to(raw_ret) if raw_ret else "/duyet-cong/so-bo"
+        if not emp_code or not branch_code or not shift_code:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Thiếu nhân viên, chi nhánh hoặc mã ca.",
+            )
+        try:
+            att_date = datetime.date.fromisoformat(raw_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Ngày chấm công không hợp lệ.",
+            ) from exc
+        try:
+            from app.db import add_schedule_shift_synced
+
+            add_res = add_schedule_shift_synced(
+                get_write_engine(),
+                get_engine(),
+                branch_code=branch_code,
+                attendance_date=att_date,
+                shift_code=shift_code,
+                employee_code=emp_code,
+                actor_email=user.email,
+                actor_role=user.role_code,
+            )
+            if add_res.get("relocked"):
+                msg = f"✓ Đã thêm ca {shift_code} cho {emp_code} ngày {att_date.strftime('%d/%m/%Y')} (đã đồng bộ /lich & khóa lại ngày)."
+            else:
+                msg = f"✓ Đã thêm ca {shift_code} cho {emp_code} ngày {att_date.strftime('%d/%m/%Y')} (đã đồng bộ /lich)."
+        except (DBAPIError, ValueError) as exc:
+            orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
+            msg = f"Không thể thêm ca {shift_code}: {orig_msg}"
+        base_url, sep, frag = safe_ret.partition("#")
+        joiner = "&" if "?" in base_url else "?"
+        target = f"{base_url}{joiner}{urlencode({'msg': msg})}" + (f"#{frag}" if frag else "")
+        return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
 
     @application.post("/api/duyet-cong/edit-modal-undo")
     async def api_prelim_edit_modal_undo(
@@ -4185,7 +4286,12 @@ def create_app() -> FastAPI:
         raw_rev = (parsed.get("expected_rev", [""])[0] or "").strip()
         try:
             att_date = datetime.date.fromisoformat(raw_date)
-            exp_rev = int(raw_rev) if raw_rev.isdigit() and int(raw_rev) > 0 else None
+            if raw_rev:
+                exp_rev = int(raw_rev)
+                if exp_rev < 0:
+                    raise ValueError("expected_rev must be >= 0")
+            else:
+                exp_rev = None
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Dữ liệu không hợp lệ.") from exc
 
@@ -4369,7 +4475,9 @@ def create_app() -> FastAPI:
         extra_shift = (parsed.get("extra_shift", [""])[0] or "") == "1"
         note = (parsed.get("note", [""])[0] or "").strip()
         try:
-            res = record_attendance_decision(
+            from app.db import record_attendance_decision_and_sync
+
+            res, synced_lich = record_attendance_decision_and_sync(
                 write_engine,
                 employee_code=emp_code,
                 attendance_date=att_date,
@@ -4383,6 +4491,8 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
             parts: list[str] = [f"✓ Đã lưu nháp v{res['revision']} cho {emp_code}"]
+            if synced_lich:
+                parts.append("(đã đồng bộ /lich)")
             if adj_count:
                 parts.append(f"+ {adj_count} đề xuất giờ chấm (chờ duyệt 4-mắt)")
             if revoked_count:
@@ -4574,7 +4684,12 @@ def create_app() -> FastAPI:
         try:
             adate = datetime.date.fromisoformat(form.get("attendance_date", "").strip())
             exp_rev_raw = form.get("expected_rev", "").strip()
-            exp_rev = int(exp_rev_raw) if exp_rev_raw and int(exp_rev_raw) > 0 else None
+            if exp_rev_raw:
+                exp_rev = int(exp_rev_raw)
+                if exp_rev < 0:
+                    raise ValueError("expected_rev must be >= 0")
+            else:
+                exp_rev = None
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -4590,7 +4705,9 @@ def create_app() -> FastAPI:
         grp = form.get("group", "ALL").strip().upper()
         raw_ret = form.get("return_to", "").strip()
         try:
-            res = record_attendance_decision(
+            from app.db import record_attendance_decision_and_sync
+
+            res, synced_lich = record_attendance_decision_and_sync(
                 get_write_engine(),
                 employee_code=emp_code,
                 attendance_date=adate,
@@ -4603,7 +4720,11 @@ def create_app() -> FastAPI:
                 actor_email=user.email,
                 actor_role=user.role_code,
             )
-            msg = f"✓ Đã lưu nháp (chưa gửi duyệt) v{res['revision']} cho {emp_code} ({adate.strftime('%d/%m')} · {shift_code})."
+            msg = f"✓ Đã lưu nháp v{res['revision']} cho {emp_code} ({adate.strftime('%d/%m')} · {shift_code})"
+            if synced_lich:
+                msg += " (đã đồng bộ /lich)."
+            else:
+                msg += "."
         except DBAPIError as exc:
             orig_msg = str(getattr(exc, "orig", exc)).splitlines()[0]
             msg = f"Không thể lưu quyết định: {orig_msg}"
@@ -4656,7 +4777,10 @@ def create_app() -> FastAPI:
         expected_rev: int | None = int(raw_rev) if raw_rev.isdigit() else None
         allow_early, allow_late, extra_flag, note_text = presets[quick_code]
         try:
-            saved = record_attendance_decision(
+            from app.db import record_attendance_decision_and_sync
+
+            can_self_approve = (not extra_flag) or (user.role_code == "FOUNDER")
+            _saved, synced_lich = record_attendance_decision_and_sync(
                 get_write_engine(),
                 employee_code=emp_code,
                 attendance_date=adate,
@@ -4668,15 +4792,14 @@ def create_app() -> FastAPI:
                 note=note_text,
                 actor_email=user.email,
                 actor_role=user.role_code,
+                auto_approve=can_self_approve,
+                preserve_note=True,
+                preserve_flags=True,
             )
-            approve_attendance_decision(
-                get_write_engine(),
-                decision_id=int(saved["decisionId"]),
-                action="APPROVE",
-                actor_email=user.email,
-                actor_role=user.role_code,
-            )
-            msg = f"✓ Đã xử lý nhanh & duyệt {emp_code} ({adate.strftime('%d/%m')}): {note_text}."
+            if can_self_approve:
+                msg = f"✓ Đã xử lý nhanh & duyệt {emp_code} ({adate.strftime('%d/%m')}): {note_text}" + (" (đã đồng bộ /lich)." if synced_lich else ".")
+            else:
+                msg = f"✓ Đã ghi nhận nháp Ca PS {emp_code} ({adate.strftime('%d/%m')}): {note_text} — chờ FOUNDER/người thứ 2 duyệt" + (" (đã đồng bộ /lich)." if synced_lich else ".")
         except DBAPIError as exc_err:
             orig_msg = str(getattr(exc_err, "orig", exc_err)).splitlines()[0]
             msg = f"Không thể xử lý nhanh: {orig_msg}"
@@ -4808,20 +4931,55 @@ def create_app() -> FastAPI:
         if approve_all_good:
             df_raw = _fv("date_from", "").strip()
             dt_raw = _fv("date_to", "").strip()
-            d_from = datetime.date.fromisoformat(df_raw) if df_raw else None
-            d_to = datetime.date.fromisoformat(dt_raw) if dt_raw else None
+            q_raw = _fv("q", "").strip()
+            good_branches = [b.strip().upper() for b in parsed_form.get("branch", []) if str(b).strip()]
+            good_cf: dict[str, list[str]] = {}
+            for k, vals in parsed_form.items():
+                if k.startswith("cf_"):
+                    clean_vals = [str(v).strip() for v in vals if str(v).strip()]
+                    if clean_vals:
+                        good_cf[k[3:]] = clean_vals
+            try:
+                d_from = datetime.date.fromisoformat(df_raw) if df_raw else None
+                d_to = datetime.date.fromisoformat(dt_raw) if dt_raw else None
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Khoảng ngày không hợp lệ khi duyệt hàng loạt.",
+                ) from exc
             good_data = fetch_prelim_review(
                 get_engine(),
                 tab="good",
                 group=grp,
-                branch_code=branch_f,
+                branch_code=good_branches,
                 date_from=d_from,
                 date_to=d_to,
+                query=q_raw,
+                col_filters=good_cf or None,
                 limit=5000,
             )
             created_ids: list[int] = []
             skipped_locked = 0
+            skipped_unlocked = 0
+            day_lock_cache: dict[tuple[str, datetime.date], bool] = {}
+            from app.db import is_schedule_day_locked
+
             for grow in good_data["rows"]:
+                # Day locks belong to the schedule's work branch, not the employee's home branch.
+                g_bc = str(grow.get("workBranchCode") or grow.get("branchCode") or "").strip().upper()
+                g_ad = grow.get("attendanceDate")
+                if g_bc and isinstance(g_ad, datetime.date):
+                    cache_key = (g_bc, g_ad)
+                    if cache_key not in day_lock_cache:
+                        day_lock_cache[cache_key] = is_schedule_day_locked(
+                            get_engine(), branch_code=g_bc, attendance_date=g_ad
+                        )
+                    if not day_lock_cache[cache_key]:
+                        skipped_unlocked += 1
+                        continue
+                else:
+                    skipped_unlocked += 1
+                    continue
                 try:
                     did_cur = grow.get("decisionId")
                     if did_cur is not None and str(grow.get("decisionStatus")) in ("DRAFT", "PENDING"):
@@ -4852,19 +5010,30 @@ def create_app() -> FastAPI:
                 actor_role=user.role_code,
             )
             total_skip = int(res["skippedCount"]) + skipped_locked
+            skip_parts: list[str] = []
+            if total_skip:
+                skip_parts.append(f"{total_skip} dòng đã khóa/trùng")
+            if skipped_unlocked:
+                skip_parts.append(f"{skipped_unlocked} dòng ngày chưa khóa lịch")
             msg = (
                 f"✓ Đã duyệt nhanh {res['approvedCount']} dòng Đạt chuẩn BRD sang Đã duyệt"
-                + (f" (bỏ qua {total_skip} dòng đã khóa/trùng)." if total_skip else ".")
+                + (f" (bỏ qua {', '.join(skip_parts)})." if skip_parts else ".")
             )
             redir_q: dict[str, str] = {"tab": tab, "group": grp, "msg": msg}
-            if branch_f:
-                redir_q["branch"] = branch_f
+            if q_raw:
+                redir_q["q"] = q_raw
             if df_raw:
                 redir_q["date_from"] = df_raw
             if dt_raw:
                 redir_q["date_to"] = dt_raw
+            redir_pairs = list(redir_q.items())
+            for b_val in good_branches:
+                redir_pairs.append(("branch", b_val))
+            for cf_k, cf_vals in good_cf.items():
+                for cf_v in cf_vals:
+                    redir_pairs.append((f"cf_{cf_k}", cf_v))
             return RedirectResponse(
-                url=f"/duyet-cong/so-bo?{urlencode(redir_q)}",
+                url=f"/duyet-cong/so-bo?{urlencode(redir_pairs)}",
                 status_code=status.HTTP_303_SEE_OTHER,
             )
         if approve_all:
@@ -4878,9 +5047,11 @@ def create_app() -> FastAPI:
                     d_from_sc = datetime.date.fromisoformat(raw_df)
                 if raw_dt:
                     d_to_sc = datetime.date.fromisoformat(raw_dt)
-            except ValueError:
-                d_from_sc = None
-                d_to_sc = None
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Khoảng ngày không hợp lệ khi duyệt hàng loạt.",
+                ) from exc
             ids = fetch_pending_decision_ids(
                 get_engine(),
                 group=grp,

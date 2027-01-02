@@ -658,6 +658,258 @@
       }
     }
 
+    function setCaptureStatus(text) {
+      var st = host.querySelector("[data-pr-modal-capture-status]");
+      if (st) st.textContent = text;
+    }
+
+    function captureModalTrueColorPng(btn) {
+      var card = host.querySelector(".pr-modal-card");
+      if (!card) return;
+      var empCode = btn.getAttribute("data-emp-code") || "NV";
+      var attDate = btn.getAttribute("data-att-date") || "ngay";
+      var titleEl = card.querySelector("#pr-modal-title");
+      var subEl = card.querySelector(".pr-modal-sub");
+      var badgeEl = card.querySelector("#pr-modal-active-count");
+      var shiftLines = Array.prototype.slice.call(card.querySelectorAll(".pr-mp-shift-line")).map(function (el) {
+        return (el.textContent || "").replace(/\s+/g, " ").trim();
+      });
+      var punchRows = Array.prototype.slice.call(card.querySelectorAll(".pr-modal-table tbody tr")).map(function (tr) {
+        var tds = tr.querySelectorAll("td");
+        var chk = tr.querySelector("input.pr-mp-keep");
+        var timeInp = tr.querySelector("input.pr-mp-time");
+        var rawTxt = tds[1] ? (tds[1].textContent || "").replace(/\s+/g, " ").trim() : "—";
+        var editTxt = timeInp ? (timeInp.value || "—") : (tds[2] ? (tds[2].textContent || "").replace(/\s+/g, " ").trim() : "—");
+        var metaTxt = tds[3] ? (tds[3].textContent || "").replace(/\s+/g, " ").trim() : "";
+        return {
+          used: chk ? !!chk.checked : !tr.classList.contains("pr-mp-row-muted"),
+          raw: rawTxt,
+          edited: editTxt,
+          meta: metaTxt,
+          muted: tr.classList.contains("pr-mp-row-muted"),
+        };
+      });
+      var addTimeInp = card.querySelector('input[name="add_punch_time"]');
+      var addReasonInp = card.querySelector('input[name="punch_reason"]');
+      var addTime = addTimeInp && addTimeInp.value ? addTimeInp.value.trim() : "";
+      var addReason = addReasonInp && addReasonInp.value ? addReasonInp.value.trim() : "";
+      var flags = [];
+      [["allow_early", "Cho phép vào sớm"], ["allow_late", "Cho phép về trễ"], ["extra_shift", "Ca phát sinh (PS)"]].forEach(function (pair) {
+        var inp = card.querySelector('input[name="' + pair[0] + '"]');
+        if (inp && inp.checked) flags.push("✓ " + pair[1]);
+      });
+      var noteInp = card.querySelector('input[name="note"]');
+      var noteTxt = noteInp && noteInp.value ? noteInp.value.trim() : "";
+
+      var scale = 2;
+      var W = 680;
+      var pad = 22;
+      var headerH = 74 + shiftLines.length * 20;
+      var rowH = 38;
+      var tableH = 34 + Math.max(1, punchRows.length) * rowH + (addTime ? 28 : 0);
+      var sec2H = 68 + (noteTxt ? 28 : 0);
+      var H = pad + headerH + 14 + 34 + tableH + 14 + sec2H + 26 + pad;
+
+      var canvas = document.createElement("canvas");
+      canvas.width = W * scale;
+      canvas.height = H * scale;
+      var ctx = canvas.getContext("2d");
+      if (!ctx) {
+        setCaptureStatus("Trình duyệt không hỗ trợ chụp ảnh.");
+        return;
+      }
+      ctx.scale(scale, scale);
+
+      function roundRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      // True-color card background & border
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, H);
+      roundRect(8, 8, W - 16, H - 16, 12);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#d9c6a5";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      var y = pad;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "700 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(titleEl ? (titleEl.textContent || "").trim() : "Chỉnh sửa chấm công", pad, y + 18);
+      y += 28;
+      ctx.fillStyle = "#475569";
+      ctx.font = "500 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(subEl ? (subEl.textContent || "").replace(/\s+/g, " ").trim() : "", pad, y + 14);
+      y += 22;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      shiftLines.forEach(function (sl) {
+        ctx.fillText(sl, pad, y + 14);
+        y += 20;
+      });
+      y += 8;
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(W - pad, y);
+      ctx.stroke();
+      y += 14;
+
+      // Section 1 card
+      var sec1H = 34 + tableH;
+      roundRect(pad, y, W - pad * 2, sec1H, 10);
+      ctx.fillStyle = "#fffdf8";
+      ctx.fill();
+      ctx.strokeStyle = "#e5d5bc";
+      ctx.stroke();
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("1. Lượt chấm công MITA (" + punchRows.length + " lượt gốc)", pad + 12, y + 22);
+      if (badgeEl) {
+        var bTxt = (badgeEl.textContent || "").replace(/\s+/g, " ").trim();
+        var isOk = badgeEl.classList.contains("is-ok") || bTxt.indexOf("Khớp") >= 0;
+        ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+        var bw = Math.min(260, ctx.measureText(bTxt).width + 18);
+        roundRect(W - pad - 12 - bw, y + 7, bw, 22, 11);
+        ctx.fillStyle = isOk ? "#dcfce7" : "#fef3c7";
+        ctx.fill();
+        ctx.fillStyle = isOk ? "#166534" : "#92400e";
+        ctx.fillText(bTxt, W - pad - 12 - bw + 9, y + 22);
+      }
+
+      var tx = pad + 12;
+      var tw = W - pad * 2 - 24;
+      var ty = y + 34;
+      roundRect(tx, ty, tw, 30, 6);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fill();
+      ctx.fillStyle = "#0369a1";
+      ctx.font = "700 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("Dùng", tx + 10, ty + 20);
+      ctx.fillText("Giờ gốc", tx + 72, ty + 20);
+      ctx.fillText("Giờ chỉnh sửa", tx + 190, ty + 20);
+      ctx.fillText("Máy / Ghi chú", tx + 320, ty + 20);
+      ty += 32;
+
+      if (!punchRows.length) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "500 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+        ctx.fillText("Chưa có lượt chấm công MITA trong ngày.", tx + 10, ty + 22);
+        ty += rowH;
+      } else {
+        punchRows.forEach(function (pr, idx) {
+          ctx.fillStyle = pr.muted ? "#f8fafc" : (idx % 2 === 1 ? "#f8fafc" : "#ffffff");
+          ctx.fillRect(tx, ty, tw, rowH - 2);
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.beginPath();
+          ctx.moveTo(tx, ty + rowH - 2);
+          ctx.lineTo(tx + tw, ty + rowH - 2);
+          ctx.stroke();
+
+          ctx.fillStyle = pr.used ? "#0f766e" : "#94a3b8";
+          ctx.font = "700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+          ctx.fillText(pr.used ? "☑" : "☐", tx + 14, ty + 23);
+
+          ctx.fillStyle = pr.muted ? "#94a3b8" : "#0f172a";
+          ctx.font = "700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+          ctx.fillText(pr.raw, tx + 72, ty + 23);
+
+          ctx.fillStyle = pr.muted ? "#94a3b8" : "#0f766e";
+          ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+          ctx.fillText(pr.edited, tx + 190, ty + 23);
+
+          ctx.fillStyle = "#475569";
+          ctx.font = "500 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+          ctx.fillText(pr.meta.slice(0, 42), tx + 320, ty + 23);
+          ty += rowH;
+        });
+      }
+      if (addTime) {
+        ctx.fillStyle = "#0f766e";
+        ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+        ctx.fillText("+ Thêm lượt chấm: " + addTime + (addReason ? " · " + addReason : ""), tx + 10, ty + 18);
+      }
+
+      y += sec1H + 14;
+      // Section 2 card
+      roundRect(pad, y, W - pad * 2, sec2H, 10);
+      ctx.fillStyle = "#fffdf8";
+      ctx.fill();
+      ctx.strokeStyle = "#e5d5bc";
+      ctx.stroke();
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("2. Quyết định ca & Ghi chú HR", pad + 12, y + 22);
+      ctx.fillStyle = flags.length ? "#0f766e" : "#64748b";
+      ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(flags.length ? flags.join("   ·   ") : "Không bật cờ đặc biệt", pad + 12, y + 46);
+      if (noteTxt) {
+        ctx.fillStyle = "#334155";
+        ctx.font = "500 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+        ctx.fillText("Ghi chú: " + noteTxt.slice(0, 82), pad + 12, y + 72);
+      }
+
+      y += sec2H + 18;
+      ctx.fillStyle = "#64748b";
+      ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
+      ctx.fillText("PMK HR Portal · Ảnh chụp nhanh đối soát chấm công (" + empCode + " · " + attDate + ")", pad, y);
+
+      var fname = "chamcong_" + empCode + "_" + attDate + ".png";
+      setCaptureStatus("⏳ Đang chụp ảnh...");
+      var blobPromise = new Promise(function (resolve, reject) {
+        try {
+          canvas.toBlob(function (b) {
+            if (b) resolve(b);
+            else reject(new Error("toBlob returned null"));
+          }, "image/png");
+        } catch (err) {
+          reject(err);
+        }
+      });
+      var downloadBlob = function (blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+        setCaptureStatus("✓ Đã tải ảnh " + fname);
+      };
+      // Call clipboard.write SYNCHRONOUSLY in click handler with a Promise<Blob>
+      // so Chrome & Safari preserve the user-gesture token for Cmd+V paste.
+      if (navigator.clipboard && typeof navigator.clipboard.write === "function" && window.ClipboardItem) {
+        try {
+          var item = new window.ClipboardItem({ "image/png": blobPromise });
+          navigator.clipboard.write([item]).then(function () {
+            setCaptureStatus("✓ Đã copy ảnh PNG (Cmd+V gửi tin nhắn)");
+          }).catch(function () {
+            blobPromise.then(downloadBlob).catch(function () {
+              setCaptureStatus("Không thể chụp ảnh PNG.");
+            });
+          });
+        } catch (_err) {
+          blobPromise.then(downloadBlob).catch(function () {
+            setCaptureStatus("Không thể chụp ảnh PNG.");
+          });
+        }
+      } else {
+        blobPromise.then(downloadBlob).catch(function () {
+          setCaptureStatus("Không thể chụp ảnh PNG.");
+        });
+      }
+    }
+
     function closeModal() {
       backdrop.hidden = true;
       backdrop.classList.remove("is-pinned");
@@ -709,6 +961,11 @@
           // ignore
         }
         syncPinUI();
+        return;
+      }
+      var captureClick = evt.target && evt.target.closest ? evt.target.closest("[data-pr-modal-capture]") : null;
+      if (captureClick) {
+        captureModalTrueColorPng(captureClick);
         return;
       }
       var undoBtn = evt.target && evt.target.closest ? evt.target.closest(".pr-mp-undo-btn") : null;

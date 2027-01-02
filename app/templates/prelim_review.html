@@ -159,8 +159,16 @@
           <input type="hidden" name="tab" value="good">
           <input type="hidden" name="group" value="{{ review.group }}">
           {% if review.branch_code %}<input type="hidden" name="branch" value="{{ review.branch_code }}">{% endif %}
+          {% if review.query %}<input type="hidden" name="q" value="{{ review.query }}">{% endif %}
           {% if review.date_from %}<input type="hidden" name="date_from" value="{{ review.date_from.isoformat() }}">{% endif %}
           {% if review.date_to %}<input type="hidden" name="date_to" value="{{ review.date_to.isoformat() }}">{% endif %}
+          {% if review.col_filters %}
+            {% for cf_key, cf_vals in review.col_filters.items() %}
+              {% for cf_val in cf_vals %}
+                <input type="hidden" name="cf_{{ cf_key }}" value="{{ cf_val }}">
+              {% endfor %}
+            {% endfor %}
+          {% endif %}
           <input type="hidden" name="approve_all_good" value="1">
           <button type="submit" class="btn btn-primary lich-ctl-btn">✓ Duyệt nhanh Đạt chuẩn</button>
         </form>
@@ -419,9 +427,6 @@
           <td>
             {% if can_write %}
               <div class="pr-action-cell">
-                {% if r.decisionStatus == 'DRAFT' %}
-                  <span class="pr-saved-badge">✓ Đã lưu</span>
-                {% endif %}
                 {% if r.decisionStatus == 'APPROVED' %}
                   <span class="lich-status-pill pr-pill-sm is-pub">✓ Đã duyệt (khóa sửa)</span>
                 {% else %}
@@ -434,43 +439,52 @@
                   <input type="hidden" name="tab" value="{{ review.tab }}">
                   <input type="hidden" name="group" value="{{ review.group }}">
                   <input type="hidden" name="return_to" value="{{ current_pr_url ~ '#' ~ pr_row_id }}">
-                  <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if r.allowEarly %} checked{% endif %}> Sớm</label>
-                  <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if r.allowLate %} checked{% endif %}> Trễ</label>
-                  <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
-                  <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú" class="pr-note">
-                  <button type="submit" name="submit_action" value="save_draft" class="btn pr-btn-xs">Lưu</button>
-                  <button type="button"
-                     class="btn pr-btn-xs pr-cal-jump-btn pr-open-edit-modal"
-                     data-modal-url="/partials/duyet-cong/edit-modal?emp={{ r.employeeCode | urlencode }}&amp;date={{ r.attendanceDate.isoformat() }}&amp;shift={{ r.shiftCode | urlencode }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
-                     title="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
-                     aria-label="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">⏱</button>
-                  <a class="btn pr-btn-xs pr-cal-jump-btn"
-                     href="/lich?group={{ (r.scheduleGroup or 'KHO_HANG') | urlencode }}&amp;branch={{ (r.workBranchCode or r.branchCode or 'CN1') | urlencode }}&amp;week={{ r.weekStartIso }}&amp;focus_emp={{ r.employeeCode | urlencode }}&amp;focus_date={{ r.attendanceDate.isoformat() }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
-                     title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
-                     aria-label="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">📅</a>
-                  {% set _has_draft_approve = (r.decisionId and r.decisionStatus in ('DRAFT', 'PENDING')) %}
-                  {% set _show_unsched_chip = r.punchStatusFlag == 'No Name on Calendar' %}
-                  {% set _show_extra_chip = r.extraShiftFlag and r.punchStatusFlag not in ('Missing Punch', 'Missing All Punches', 'Excess Punches', 'No Name on Calendar') %}
-                  {% if not _has_draft_approve and r.needsAttention and r.decisionStatus != 'APPROVED' and (_show_unsched_chip or _show_extra_chip) %}
-                    <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
-                    <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
-                    {% if _show_unsched_chip %}
-                      <button type="submit" formaction="/api/duyet-cong/quick-resolve" name="quick_code" value="CONFIRM_UNSCHED" class="btn btn-primary pr-btn-xs" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">✓ Duyệt</button>
-                    {% elif _show_extra_chip %}
-                      <button type="submit" formaction="/api/duyet-cong/quick-resolve" name="quick_code" value="CONFIRM_EXTRA" class="btn btn-primary pr-btn-xs" title="Xác nhận ca phát sinh hợp lệ &amp; duyệt ngay">✓ Duyệt</button>
+                  <div class="pr-act-top">
+                    {% if r.decisionStatus == 'DRAFT' %}
+                      <span class="pr-saved-badge">✓ Đã lưu</span>
                     {% endif %}
-                  {% endif %}
+                    <label class="pr-chk"><input type="checkbox" name="allow_early" value="1"{% if r.allowEarly %} checked{% endif %}> Sớm</label>
+                    <label class="pr-chk"><input type="checkbox" name="allow_late" value="1"{% if r.allowLate %} checked{% endif %}> Trễ</label>
+                    <label class="pr-chk"><input type="checkbox" name="extra_shift" value="1"{% if r.extraShiftFlag %} checked{% endif %}> PS</label>
+                  </div>
+                  <div class="pr-act-bot">
+                    <input type="text" name="note" value="{{ r.note or '' }}" placeholder="Ghi chú" class="pr-note">
+                    <button type="submit" name="submit_action" value="save_draft" class="btn pr-btn-xs">Lưu</button>
+                    <button type="button"
+                       class="btn pr-btn-xs pr-cal-jump-btn pr-open-edit-modal"
+                       data-modal-url="/partials/duyet-cong/edit-modal?emp={{ r.employeeCode | urlencode }}&amp;date={{ r.attendanceDate.isoformat() }}&amp;shift={{ r.shiftCode | urlencode }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
+                       title="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
+                       aria-label="Chỉnh sửa giờ chấm &amp; cờ {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">⏱</button>
+                    <a class="btn pr-btn-xs pr-cal-jump-btn"
+                       href="/lich?group={{ (r.scheduleGroup or 'KHO_HANG') | urlencode }}&amp;branch={{ (r.workBranchCode or r.branchCode or 'CN1') | urlencode }}&amp;week={{ r.weekStartIso }}&amp;focus_emp={{ r.employeeCode | urlencode }}&amp;focus_date={{ r.attendanceDate.isoformat() }}&amp;return_to={{ (current_pr_url ~ '#' ~ pr_row_id) | urlencode }}"
+                       title="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}"
+                       aria-label="Mở lịch {{ r.employeeNickName or r.displayName }} ngày {{ r.attendanceDate.strftime('%d/%m/%Y') }}">📅</a>
+                    {% set _has_draft_approve = (r.decisionId and r.decisionStatus in ('DRAFT', 'PENDING')) %}
+                    {% set _show_unsched_chip = r.punchStatusFlag == 'No Name on Calendar' %}
+                    {% set _show_extra_chip = r.extraShiftFlag and r.punchStatusFlag not in ('Missing Punch', 'Missing All Punches', 'Excess Punches', 'No Name on Calendar') %}
+                    {% if not _has_draft_approve and r.needsAttention and r.decisionStatus != 'APPROVED' and (_show_unsched_chip or _show_extra_chip) %}
+                      <input type="hidden" name="exc" value="{{ review.exc | default('') }}">
+                      <input type="hidden" name="cols" value="{{ cols_csv or '' }}">
+                      {% if _show_unsched_chip %}
+                        <button type="submit" formaction="/api/duyet-cong/quick-resolve" name="quick_code" value="CONFIRM_UNSCHED" class="btn btn-primary pr-btn-xs" title="Xác nhận đi làm ngoài lịch (ca phát sinh) &amp; duyệt ngay">✓ Duyệt</button>
+                      {% elif _show_extra_chip %}
+                        <button type="submit" formaction="/api/duyet-cong/quick-resolve" name="quick_code" value="CONFIRM_EXTRA" class="btn btn-primary pr-btn-xs" title="Xác nhận ca phát sinh hợp lệ &amp; duyệt ngay">✓ Duyệt</button>
+                      {% endif %}
+                    {% endif %}
+                  </div>
                 </form>
                 {% endif %}
                 {% set _has_draft_approve = (r.decisionId and r.decisionStatus in ('DRAFT', 'PENDING')) %}
                 {% if _has_draft_approve %}
-                  <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
-                    <input type="hidden" name="action" value="APPROVE">
-                    <input type="hidden" name="return_to" value="{{ current_pr_url }}">
-                    <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
-                  </form>
+                  <div class="pr-act-approve-row">
+                    <form method="post" action="/api/duyet-cong/approve" class="lich-inline-form">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="decision_id" value="{{ r.decisionId }}">
+                      <input type="hidden" name="action" value="APPROVE">
+                      <input type="hidden" name="return_to" value="{{ current_pr_url }}">
+                      <button type="submit" class="btn btn-primary pr-btn-xs">✓ Duyệt</button>
+                    </form>
+                  </div>
                 {% endif %}
               </div>
             {% else %}

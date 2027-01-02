@@ -15,7 +15,7 @@
             <div class="pr-mp-shift-line">
               <code class="pr-code-sm">{{ ds.shiftCode }}</code>
               {% if ds.startLocal and ds.endLocal %}
-                <span class="pr-mp-shift-time">{{ ds.startLocal | string | truncate(5, True, '') }}–{{ ds.endLocal | string | truncate(5, True, '') }}</span>
+                <span class="pr-mp-shift-time">{{ (ds.startLocal | string)[:5] }}–{{ (ds.endLocal | string)[:5] }}</span>
               {% endif %}
               <span class="muted">· {{ ds.expectedPunches }} lượt</span>
             </div>
@@ -24,6 +24,7 @@
       {% endif %}
     </div>
     <div class="pr-modal-head-btns">
+      <button type="button" class="btn pr-icon-sq pr-modal-capture" data-pr-modal-capture data-emp-code="{{ emp.employeeCode }}" data-att-date="{{ att_date.isoformat() }}" title="Chụp ảnh gửi tin nhắn (PNG nét cao)" aria-label="Chụp ảnh gửi tin nhắn">📸</button>
       <button type="button" class="btn pr-icon-sq pr-modal-pin" data-pr-modal-pin aria-pressed="false" title="Ghim cửa sổ" aria-label="Ghim cửa sổ">📍</button>
       <button type="button" class="btn pr-modal-close pr-icon-sq" data-pr-modal-close aria-label="Đóng">✕</button>
     </div>
@@ -184,7 +185,28 @@
       <input type="text" name="note" value="{{ row_info.note if row_info and row_info.note else '' }}" placeholder="Ghi chú HR..." class="pr-mp-note">
     </div>
 
+    {% if user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL') and shift_options_by_dept %}
+      <details class="pr-modal-section pr-mp-add-shift">
+        <summary class="pr-mp-add-shift-summary">+ 3. Thêm ca cho {{ emp.displayName }} theo bộ phận ({{ emp.branchCode or '—' }})</summary>
+        <div class="pr-mp-add-shift-body">
+          <input type="hidden" name="branch_code" value="{{ emp.branchCode or '' }}">
+          <select name="new_shift_code" class="pr-mp-shift-select" aria-label="Chọn ca theo bộ phận">
+            <option value="">— Chọn ca theo bộ phận —</option>
+            {% for dept_label, opts in shift_options_by_dept %}
+              <optgroup label="{{ dept_label }}">
+                {% for opt in opts %}
+                  <option value="{{ opt.shiftCode }}">{{ opt.shiftCode }} · {{ opt.startLocal }}–{{ opt.endLocal }}{% if opt.shiftLabel %} ({{ opt.shiftLabel }}){% endif %}</option>
+                {% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+          <button type="submit" formaction="/api/duyet-cong/edit-modal-add-shift" class="btn btn-primary pr-btn-sm">+ Thêm ca</button>
+        </div>
+      </details>
+    {% endif %}
+
     <div class="pr-modal-foot pr-modal-foot-end">
+      <span class="muted pr-modal-capture-status" data-pr-modal-capture-status aria-live="polite"></span>
       <div class="pr-modal-actions">
         <button type="button" class="btn lich-ctl-btn" data-pr-modal-close>Hủy</button>
         <button type="submit" name="submit_action" value="save_draft" class="btn btn-primary lich-ctl-btn">Lưu nháp</button>

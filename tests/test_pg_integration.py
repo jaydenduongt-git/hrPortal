@@ -718,16 +718,16 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
                 (b1_id,),
             )
 
-            # Create 2 DRAFT versions (branch 1 & branch 2) for same week 2026-12-28
+            # Create 2 DRAFT versions (branch 1 & branch 2) for same unlocked synthetic week 2028-03-06
             cur.execute(
                 'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
-                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                "VALUES (%s, DATE '2028-03-06', 7, 'DRAFT') RETURNING \"versionId\"",
                 (b1_id,),
             )
             v1_id = cur.fetchone()[0]
             cur.execute(
                 'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
-                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                "VALUES (%s, DATE '2028-03-06', 7, 'DRAFT') RETURNING \"versionId\"",
                 (b2_id,),
             )
             v2_id = cur.fetchone()[0]
@@ -736,7 +736,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute(
                 """
                 INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin", "workBranchId")
-                VALUES (%s, %s, %s, DATE '2026-12-28', tstzrange(TIMESTAMPTZ '2026-12-28 08:00:00+07', TIMESTAMPTZ '2026-12-28 16:00:00+07', '[)'), 'ROTATION', %s)
+                VALUES (%s, %s, %s, DATE '2028-03-06', tstzrange(TIMESTAMPTZ '2028-03-06 08:00:00+07', TIMESTAMPTZ '2028-03-06 16:00:00+07', '[)'), 'ROTATION', %s)
                 RETURNING "assignmentId"
                 """,
                 (v1_id, e1_id, tid, b1_id),
@@ -745,7 +745,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             cur.execute(
                 """
                 INSERT INTO hr."coreShiftAssignment" ("versionId", "employeeId", "templateId", "attendanceDate", "period", "origin", "workBranchId")
-                VALUES (%s, %s, %s, DATE '2026-12-28', tstzrange(TIMESTAMPTZ '2026-12-28 08:00:00+07', TIMESTAMPTZ '2026-12-28 16:00:00+07', '[)'), 'ROTATION', %s)
+                VALUES (%s, %s, %s, DATE '2028-03-06', tstzrange(TIMESTAMPTZ '2028-03-06 08:00:00+07', TIMESTAMPTZ '2028-03-06 16:00:00+07', '[)'), 'ROTATION', %s)
                 RETURNING "assignmentId"
                 """,
                 (v2_id, e2_id, tid, b2_id),
@@ -831,11 +831,11 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone(), (e2_id, "A Châu", "TC", "OVERRIDE", "REASSIGN"))
 
-            # Add E2 to next day 2026-12-29 via fnAddScheduleCell -> succeeds, ADD audit
+            # Add E2 to next day 2028-03-07 via fnAddScheduleCell -> succeeds, ADD audit
             cur.execute(
                 'SELECT "assignmentId", "employeeNickName", "cellSuffix", "actionCode" '
                 'FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
-                (v1_id, "CI_CELL_S", "2026-12-29", e2_code, "TC", "hr@ci.pmk", "HR"),
+                (v1_id, "CI_CELL_S", "2028-03-07", e2_code, "TC", "hr@ci.pmk", "HR"),
             )
             added_aid, added_nick, added_suf, added_act = cur.fetchone()
             self.assertEqual((added_nick, added_suf, added_act), ("A Châu", "TC", "ADD"))
@@ -981,7 +981,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             )
             cur.execute(
                 'INSERT INTO hr."coreSchedVersion" ("branchId", "periodStart", "horizonDays", "status") '
-                "VALUES (%s, DATE '2026-12-28', 7, 'DRAFT') RETURNING \"versionId\"",
+                "VALUES (%s, DATE '2028-03-06', 7, 'DRAFT') RETURNING \"versionId\"",
                 (b1_id,),
             )
             v1_id = cur.fetchone()[0]
@@ -1000,14 +1000,14 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             with self.assertRaises(psycopg2.errors.CheckViolation):
                 cur.execute(
                     'SELECT * FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
-                    (v1_id, "CI_B2_S1", "2026-12-28", emp_code, "", "hr@ci.pmk", "HR"),
+                    (v1_id, "CI_B2_S1", "2028-03-06", emp_code, "", "hr@ci.pmk", "HR"),
                 )
             cur.execute("ROLLBACK TO SAVEPOINT sp_xcn")
 
             # fnScheduleCellDiagnostics MUST flag CROSS_CN_SHIFT as BLOCK with real reason!
             cur.execute(
                 'SELECT "level", "code" FROM hr."fnScheduleCellDiagnostics"(%s, %s, %s, %s, %s)',
-                (v1_id, "CI_B2_S1", "2026-12-28", emp_code, ""),
+                (v1_id, "CI_B2_S1", "2028-03-06", emp_code, ""),
             )
             diag_codes = {(r[0], r[1]) for r in cur.fetchall()}
             self.assertIn(("BLOCK", "CROSS_CN_SHIFT"), diag_codes)
@@ -1015,7 +1015,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             # Same-CN valid add MUST set wasAdded=True, wasReassigned=False in vwScheduleMatrix!
             cur.execute(
                 'SELECT "assignmentId" FROM hr."fnAddScheduleCell"(%s, %s, %s, %s, %s, %s, %s)',
-                (v1_id, "CI_B1_S1", "2026-12-28", emp_code, "", "hr@ci.pmk", "HR"),
+                (v1_id, "CI_B1_S1", "2028-03-06", emp_code, "", "hr@ci.pmk", "HR"),
             )
             added_id = cur.fetchone()[0]
             cur.execute(
@@ -1027,7 +1027,7 @@ class LivePostgres18IntegrationTests(unittest.TestCase):
             # Diagnostics for overlapping shift MUST return WARN + SHIFT_OVERLAP (Migration 044)!
             cur.execute(
                 'SELECT "level", "code" FROM hr."fnScheduleCellDiagnostics"(%s, %s, %s, %s, %s)',
-                (v1_id, "CI_B1_S1", "2026-12-28", emp_code, ""),
+                (v1_id, "CI_B1_S1", "2028-03-06", emp_code, ""),
             )
             ov_codes = {(r[0], r[1]) for r in cur.fetchall()}
             self.assertIn(("WARN", "SHIFT_OVERLAP"), ov_codes)

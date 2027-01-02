@@ -300,7 +300,10 @@ class BatchE1Tests(unittest.TestCase):
             mock.patch("app.main.get_engine", return_value=mock.MagicMock()),
             mock.patch("app.main.fetch_employee_day_schedule_groups", return_value={"KHO_HANG"}),
             mock.patch("app.main.get_write_engine", return_value=mock.MagicMock()),
-            mock.patch("app.main.record_attendance_decision", return_value={"status": "DRAFT", "revision": 1}) as mock_dec,
+            mock.patch(
+                "app.db.record_attendance_decision_and_sync",
+                return_value=({"status": "DRAFT", "revision": 1}, False),
+            ) as mock_dec,
         ):
             with TestClient(app) as client:
                 r_ok = client.post(

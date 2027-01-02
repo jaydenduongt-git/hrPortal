@@ -533,12 +533,41 @@ def _parse_multi_filter(
     return out
 
 
+_VALID_APPROVER_GROUPS = frozenset({"BAN_HANG", "KHO_HANG"})
+
+
+def _team_scope_clause(alias: str, schedule_group: str | None) -> tuple[str | None, str | None]:
+    """Fail-closed SQL predicate restricting employee-days strictly to one approved scheduleGroup."""
+    if schedule_group is None:
+        return None, None
+    grp = schedule_group.strip().upper()
+    if grp not in _VALID_APPROVER_GROUPS:
+        raise ValueError(f"Unsupported schedule_group scope: {schedule_group!r}")
+    clause = (
+        f'EXISTS (SELECT 1 FROM hr."vwPrelimReview" pr '
+        f'WHERE pr."employeeCode" = {alias}."employeeCode" '
+        f'AND pr."attendanceDate" = {alias}."attendanceDate" '
+        f'AND pr."scheduleGroup" = :schedule_group) '
+        f'AND NOT EXISTS (SELECT 1 FROM hr."vwPrelimReview" pr_other '
+        f'WHERE pr_other."employeeCode" = {alias}."employeeCode" '
+        f'AND pr_other."attendanceDate" = {alias}."attendanceDate" '
+        f'AND (pr_other."scheduleGroup" IS DISTINCT FROM :schedule_group '
+        f'OR hr."fnShiftKey"(pr_other."shiftCode"::text) = \'UNSCHEDULED\')) '
+        f'AND NOT EXISTS (SELECT 1 FROM hr."vwScheduleMatrix" sm_other '
+        f'WHERE UPPER(sm_other."employeeCode") = UPPER({alias}."employeeCode") '
+        f'AND sm_other."attendanceDate" = {alias}."attendanceDate" '
+        f'AND sm_other."scheduleGroup" IS DISTINCT FROM :schedule_group)'
+    )
+    return clause, grp
+
+
 def fetch_adjustments(
     engine: Engine,
     status_filter: str | list[str] = "",
     founder_only: bool = False,
     employee_code: str = "",
     limit: int = 200,
+    schedule_group: str | None = None,
 ) -> list[dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
@@ -546,51 +575,55 @@ def fetch_adjustments(
         status_filter, frozenset({"PROPOSED", "APPROVED", "REJECTED", "REVOKED"})
     )
     if statuses:
-        clauses.append('"statusCode" = ANY(:status_filter)')
+        clauses.append('a."statusCode" = ANY(:status_filter)')
         params["status_filter"] = statuses
     if founder_only:
-        clauses.append('"requiresFounderApproval" = TRUE')
+        clauses.append('a."requiresFounderApproval" = TRUE')
     if employee_code.strip():
-        clauses.append('"employeeCode" = :employee_code')
+        clauses.append('a."employeeCode" = :employee_code')
         params["employee_code"] = employee_code.strip().upper()
+    scope_sql, scope_val = _team_scope_clause("a", schedule_group)
+    if scope_sql and scope_val:
+        clauses.append(scope_sql)
+        params["schedule_group"] = scope_val
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     _, safe_limit = _normalize_pagination(1, limit)
     params["limit"] = safe_limit
     sql = text(
         f"""
         SELECT
-            "requestId",
-            "adjustmentKey",
-            "revision",
-            "attendanceDate",
-            "periodMonth",
-            "employeeCode",
-            "displayName",
-            "branchCode",
-            "requestType",
-            "targetPunchId",
-            ("rawPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "rawLocalDate",
-            ("newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
-            "reasonCode",
-            "evidenceRef",
-            "note",
-            "statusCode",
-            "brdPass",
-            "brdViolationCodes",
-            "requiresFounderApproval",
-            "proposedBy",
-            "proposedRole",
-            ("requestedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "requestedDate",
-            "decidedBy",
-            "decidedRole",
-            ("decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
-            "decisionNote"
-        FROM hr."vwAdjustmentInbox"
+            a."requestId",
+            a."adjustmentKey",
+            a."revision",
+            a."attendanceDate",
+            a."periodMonth",
+            a."employeeCode",
+            a."displayName",
+            a."branchCode",
+            a."requestType",
+            a."targetPunchId",
+            (a."rawPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "rawLocalDate",
+            (a."newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
+            a."reasonCode",
+            a."evidenceRef",
+            a."note",
+            a."statusCode",
+            a."brdPass",
+            a."brdViolationCodes",
+            a."requiresFounderApproval",
+            a."proposedBy",
+            a."proposedRole",
+            (a."requestedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "requestedDate",
+            a."decidedBy",
+            a."decidedRole",
+            (a."decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
+            a."decisionNote"
+        FROM hr."vwAdjustmentInbox" a
         {where_sql}
         ORDER BY
-            CASE WHEN "statusCode" = 'PROPOSED' THEN 0 ELSE 1 END ASC,
-            "requiresFounderApproval" DESC,
-            "requestedDate" DESC
+            CASE WHEN a."statusCode" = 'PROPOSED' THEN 0 ELSE 1 END ASC,
+            a."requiresFounderApproval" DESC,
+            a."requestedDate" DESC
         LIMIT :limit
         """
     )
@@ -1549,47 +1582,52 @@ def fetch_adjustment_history(
     adjustment_key: str = "",
     employee_code: str = "",
     limit: int = 200,
+    schedule_group: str | None = None,
 ) -> list[dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
     if adjustment_key.strip():
-        clauses.append('"adjustmentKey" = CAST(:adjustment_key AS UUID)')
+        clauses.append('h."adjustmentKey" = CAST(:adjustment_key AS UUID)')
         params["adjustment_key"] = adjustment_key.strip()
     if employee_code.strip():
-        clauses.append('"employeeCode" = :employee_code')
+        clauses.append('h."employeeCode" = :employee_code')
         params["employee_code"] = employee_code.strip().upper()
+    scope_sql, scope_val = _team_scope_clause("h", schedule_group)
+    if scope_sql and scope_val:
+        clauses.append(scope_sql)
+        params["schedule_group"] = scope_val
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     _, safe_limit = _normalize_pagination(1, limit)
     params["limit"] = safe_limit
     sql = text(
         f"""
         SELECT
-            "adjustmentId",
-            "adjustmentKey",
-            "revision",
-            "attendanceDate",
-            "employeeCode",
-            "displayName",
-            "actionCode",
-            "targetPunchId",
-            ("newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
-            "reasonCode",
-            "evidenceRef",
-            "statusCode",
-            "brdPass",
-            "brdViolationCodes",
-            "requiresFounderApproval",
-            "proposedBy",
-            "proposedRole",
-            ("proposedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "proposedDate",
-            "decidedBy",
-            "decidedRole",
-            ("decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
-            "decisionNote",
-            "isCurrent"
-        FROM hr."vwAdjustmentHistory"
+            h."adjustmentId",
+            h."adjustmentKey",
+            h."revision",
+            h."attendanceDate",
+            h."employeeCode",
+            h."displayName",
+            h."actionCode",
+            h."targetPunchId",
+            (h."newPunchDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "newLocalDate",
+            h."reasonCode",
+            h."evidenceRef",
+            h."statusCode",
+            h."brdPass",
+            h."brdViolationCodes",
+            h."requiresFounderApproval",
+            h."proposedBy",
+            h."proposedRole",
+            (h."proposedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "proposedDate",
+            h."decidedBy",
+            h."decidedRole",
+            (h."decidedDate" AT TIME ZONE 'Asia/Ho_Chi_Minh') AS "decidedDate",
+            h."decisionNote",
+            h."isCurrent"
+        FROM hr."vwAdjustmentHistory" h
         {where_sql}
-        ORDER BY "validFromDate" DESC, "adjustmentId" DESC
+        ORDER BY h."validFromDate" DESC, h."adjustmentId" DESC
         LIMIT :limit
         """
     )
@@ -3307,6 +3345,21 @@ def search_schedule_employee_aliases(
     return [item for _, item in ranked[:safe_limit]]
 
 
+_UPDATE_CELL_FLAGS_SQL = text(
+    """
+    SELECT hr."fnUpdateScheduleCellFlags"(
+        CAST(:aid AS BIGINT),
+        CAST(:ae AS BOOLEAN),
+        CAST(:al AS BOOLEAN),
+        CAST(:ex AS BOOLEAN),
+        CAST(:note AS TEXT),
+        CAST(:email AS VARCHAR),
+        CAST(:role AS VARCHAR)
+    )
+    """
+)
+
+
 def update_schedule_cell(
     write_engine: Engine,
     *,
@@ -3317,8 +3370,9 @@ def update_schedule_cell(
     new_cell_suffix: str | None,
     actor_email: str,
     actor_role: str,
+    flags: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Atomically reassign, update suffix, or clear a DRAFT schedule cell via hr.\"fnUpdateScheduleCell\"."""
+    """Atomically reassign, update suffix, or clear a DRAFT schedule cell (and optional flags in the same tx)."""
     sql = text(
         """
         SELECT * FROM hr."fnUpdateScheduleCell"(
@@ -3345,7 +3399,21 @@ def update_schedule_cell(
                 "actor_role": actor_role.strip().upper(),
             },
         ).mappings().one()
-        return dict(row)
+        result = dict(row)
+        if flags is not None and result.get("actionCode") != "CLEAR":
+            conn.execute(
+                _UPDATE_CELL_FLAGS_SQL,
+                {
+                    "aid": int(assignment_id),
+                    "ae": bool(flags.get("allow_early")),
+                    "al": bool(flags.get("allow_late")),
+                    "ex": bool(flags.get("extra_shift_flag")),
+                    "note": str(flags.get("note") or ""),
+                    "email": actor_email.strip(),
+                    "role": actor_role.strip().upper(),
+                },
+            )
+        return result
 
 
 def fetch_schedule_cell_diagnostics(
@@ -3476,8 +3544,9 @@ def add_schedule_cell(
     cell_suffix: str | None,
     actor_email: str,
     actor_role: str,
+    flags: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Atomically add an employee assignment into a DRAFT schedule cell via hr.\"fnAddScheduleCell\"."""
+    """Atomically add an employee assignment into a DRAFT schedule cell (and optional flags in the same tx)."""
     sql = text(
         """
         SELECT * FROM hr."fnAddScheduleCell"(
@@ -3504,7 +3573,346 @@ def add_schedule_cell(
                 "actor_role": actor_role.strip().upper(),
             },
         ).mappings().one()
-        return dict(row)
+        result = dict(row)
+        if flags is not None and any(
+            (flags.get("allow_early"), flags.get("allow_late"), flags.get("extra_shift_flag"), flags.get("note"))
+        ):
+            conn.execute(
+                _UPDATE_CELL_FLAGS_SQL,
+                {
+                    "aid": int(result["assignmentId"]),
+                    "ae": bool(flags.get("allow_early")),
+                    "al": bool(flags.get("allow_late")),
+                    "ex": bool(flags.get("extra_shift_flag")),
+                    "note": str(flags.get("note") or ""),
+                    "email": actor_email.strip(),
+                    "role": actor_role.strip().upper(),
+                },
+            )
+        return result
+
+
+def add_schedule_shift_synced(
+    write_engine: Engine,
+    read_engine: Engine,  # noqa: ARG001 - kept for signature parity; all reads occur inside write tx
+    *,
+    branch_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    employee_code: str,
+    actor_email: str,
+    actor_role: str,
+) -> dict[str, Any]:
+    """Atomically add a shift into coreShiftAssignment (2-way synced with /lich & vwPrelimReview).
+
+    Checks payroll period and day-lock state strictly inside ONE write transaction
+    (no TOCTOU across connections). Fails closed if the period or day is LOCKED.
+    """
+    bc = branch_code.strip().upper()
+    role = actor_role.strip().upper()
+    email = actor_email.strip()
+    sc = shift_code.strip().upper()
+    emp = employee_code.strip().upper()
+
+    ensure_sql = text(
+        """
+        SELECT hr."fnEnsureScheduleVersion"(
+            CAST(:bc AS VARCHAR),
+            CAST(:adate AS DATE),
+            CAST(:email AS VARCHAR),
+            CAST(:role AS VARCHAR)
+        )
+        """
+    )
+    lock_check_sql = text(
+        """
+        SELECT COALESCE(bool_or("isLocked"), FALSE)
+        FROM hr."vwScheduleDayLocks"
+        WHERE UPPER("branchCode") = :bc
+          AND "attendanceDate" = :adate
+        """
+    )
+    period_check_sql = text(
+        """
+        SELECT "periodStatus"
+        FROM hr."vwPayrollPeriodStatus"
+        WHERE "periodMonth" = DATE_TRUNC('month', CAST(:adate AS DATE))::DATE
+        LIMIT 1
+        """
+    )
+    add_sql = text(
+        """
+        SELECT * FROM hr."fnAddScheduleCell"(
+            CAST(:version_id AS BIGINT),
+            CAST(:shift_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:employee_code AS VARCHAR),
+            CAST(:cell_suffix AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+
+    with write_engine.begin() as conn:
+        period_status = conn.execute(period_check_sql, {"adate": attendance_date}).scalar_one_or_none()
+        if str(period_status or "").upper() == "LOCKED":
+            raise ValueError(f"Tháng lương {attendance_date.strftime('%m/%Y')} đã khóa cứng (LOCKED).")
+        vid = int(
+            conn.execute(
+                ensure_sql,
+                {"bc": bc, "adate": attendance_date, "email": email, "role": role},
+            ).scalar_one()
+        )
+        was_locked = bool(
+            conn.execute(
+                lock_check_sql,
+                {"bc": bc, "adate": attendance_date},
+            ).scalar_one()
+        )
+        if was_locked:
+            raise ValueError(
+                f"Ngày {attendance_date.strftime('%d/%m/%Y')} ({bc}) đã khóa. "
+                "Vui lòng mở khóa ngày trên /lich trước khi thêm ca."
+            )
+        row = conn.execute(
+            add_sql,
+            {
+                "version_id": vid,
+                "shift_code": sc,
+                "attendance_date": attendance_date,
+                "employee_code": emp,
+                "cell_suffix": "",
+                "actor_email": email,
+                "actor_role": role,
+            },
+        ).mappings().one()
+        out = dict(row)
+        out["versionId"] = vid
+        out["relocked"] = False
+        return out
+
+
+def _sync_schedule_cell_flags_in_conn(
+    conn: Any,
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    allow_early: bool,
+    allow_late: bool,
+    extra_shift_flag: bool,
+    note: str,
+    actor_email: str,
+    actor_role: str,
+    preserve_note: bool = False,
+    preserve_flags: bool = False,
+) -> bool:
+    """Sync Sớm/Trễ/PS/note from prelim review back to /lich inside caller's write tx."""
+    role = actor_role.strip().upper()
+    if role not in ("HR", "FOUNDER"):
+        return False
+    email = actor_email.strip()
+    emp = employee_code.strip().upper()
+    sc = shift_code.strip()
+    if not sc or sc.upper() == "UNSCHEDULED":
+        return False
+
+    period_check_sql = text(
+        """
+        SELECT "periodStatus"
+        FROM hr."vwPayrollPeriodStatus"
+        WHERE "periodMonth" = DATE_TRUNC('month', CAST(:adate AS DATE))::DATE
+        LIMIT 1
+        """
+    )
+    match_sql = text(
+        """
+        SELECT m."assignmentId",
+               m."branchCode",
+               COALESCE(m."note", '') AS "existingNote",
+               COALESCE(m."allowEarly", FALSE) AS "existingAllowEarly",
+               COALESCE(m."allowLate", FALSE) AS "existingAllowLate",
+               COALESCE(m."extraShiftFlag", FALSE) AS "existingExtraShift",
+               EXISTS (
+                   SELECT 1 FROM hr."vwScheduleDayLocks" dl
+                   WHERE UPPER(dl."branchCode") = UPPER(m."branchCode")
+                     AND dl."attendanceDate" = m."attendanceDate"
+                     AND dl."isLocked" = TRUE
+               ) AS "isLocked"
+        FROM hr."vwScheduleMatrix" m
+        WHERE UPPER(m."employeeCode") = :emp
+          AND m."attendanceDate" = :adate
+          AND m."versionStatus" = 'PUBLISHED'
+          AND hr."fnShiftKey"(m."shiftCode"::text) = hr."fnShiftKey"(:sc)
+        ORDER BY m."versionId" DESC, m."assignmentId" DESC
+        LIMIT 1
+        """
+    )
+    period_status = conn.execute(period_check_sql, {"adate": attendance_date}).scalar_one_or_none()
+    if str(period_status or "").upper() == "LOCKED":
+        return False
+    match = conn.execute(
+        match_sql,
+        {"emp": emp, "adate": attendance_date, "sc": sc},
+    ).mappings().first()
+    if not match:
+        return False
+    aid = int(match["assignmentId"])
+    bc = str(match["branchCode"] or "").strip().upper()
+    was_locked = bool(match["isLocked"])
+    if was_locked:
+        # Never silently unlock/relock a locked day; require explicit unlock on /lich first.
+        return False
+    # Never wipe an existing /lich note with a blank prelim note.
+    keep_note = preserve_note or not str(note or "").strip()
+    effective_note = str(match.get("existingNote") or "") if keep_note else note
+    effective_early = (bool(allow_early) or bool(match.get("existingAllowEarly"))) if preserve_flags else bool(allow_early)
+    effective_late = (bool(allow_late) or bool(match.get("existingAllowLate"))) if preserve_flags else bool(allow_late)
+    effective_extra = (bool(extra_shift_flag) or bool(match.get("existingExtraShift"))) if preserve_flags else bool(extra_shift_flag)
+    conn.execute(
+        _UPDATE_CELL_FLAGS_SQL,
+        {
+            "aid": aid,
+            "ae": effective_early,
+            "al": effective_late,
+            "ex": effective_extra,
+            "note": effective_note,
+            "email": email,
+            "role": role,
+        },
+    )
+    return True
+
+
+def sync_schedule_cell_flags_from_review(
+    write_engine: Engine,
+    read_engine: Engine,  # noqa: ARG001 - kept for signature parity; all reads occur inside write tx
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    allow_early: bool,
+    allow_late: bool,
+    extra_shift_flag: bool,
+    note: str,
+    actor_email: str,
+    actor_role: str,
+    preserve_note: bool = False,
+) -> bool:
+    """Sync Sớm/Trễ/PS/note from prelim review modal back to /lich in ONE atomic write tx."""
+    role = actor_role.strip().upper()
+    if role not in ("HR", "FOUNDER"):
+        return False
+    with write_engine.begin() as conn:
+        return _sync_schedule_cell_flags_in_conn(
+            conn,
+            employee_code=employee_code,
+            attendance_date=attendance_date,
+            shift_code=shift_code,
+            allow_early=allow_early,
+            allow_late=allow_late,
+            extra_shift_flag=extra_shift_flag,
+            note=note,
+            actor_email=actor_email,
+            actor_role=actor_role,
+            preserve_note=preserve_note,
+        )
+
+
+def record_attendance_decision_and_sync(
+    write_engine: Engine,
+    *,
+    employee_code: str,
+    attendance_date: datetime.date,
+    shift_code: str,
+    expected_rev: int | None,
+    allow_early: bool,
+    allow_late: bool,
+    extra_shift: bool,
+    note: str,
+    actor_email: str,
+    actor_role: str,
+    auto_approve: bool = False,
+    preserve_note: bool = False,
+    preserve_flags: bool = False,
+) -> tuple[dict[str, Any], bool]:
+    """Record (and optionally approve) a prelim decision and sync /lich flags in ONE tx."""
+    record_sql = text(
+        """
+        SELECT * FROM hr."fnRecordAttendanceDecision"(
+            CAST(:employee_code AS VARCHAR),
+            CAST(:attendance_date AS DATE),
+            CAST(:shift_code AS VARCHAR),
+            CAST(:expected_rev AS INTEGER),
+            CAST(:allow_early AS BOOLEAN),
+            CAST(:allow_late AS BOOLEAN),
+            CAST(:extra_shift AS BOOLEAN),
+            CAST(:note AS TEXT),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    approve_sql = text(
+        """
+        SELECT * FROM hr."fnApproveAttendanceDecision"(
+            CAST(:decision_id AS BIGINT),
+            CAST(:action AS VARCHAR),
+            CAST(:actor_email AS VARCHAR),
+            CAST(:actor_role AS VARCHAR)
+        )
+        """
+    )
+    with write_engine.begin() as conn:
+        row = conn.execute(
+            record_sql,
+            {
+                "employee_code": employee_code.strip().upper(),
+                "attendance_date": attendance_date,
+                "shift_code": shift_code.strip(),
+                "expected_rev": expected_rev,
+                "allow_early": bool(allow_early),
+                "allow_late": bool(allow_late),
+                "extra_shift": bool(extra_shift),
+                "note": note.strip(),
+                "actor_email": actor_email.strip(),
+                "actor_role": actor_role.strip().upper(),
+            },
+        ).mappings().one()
+        saved = dict(row)
+        if auto_approve:
+            conn.execute(
+                approve_sql,
+                {
+                    "decision_id": int(saved["decisionId"]),
+                    "action": "APPROVE",
+                    "actor_email": actor_email.strip(),
+                    "actor_role": actor_role.strip().upper(),
+                },
+            )
+        # Wrap /lich flag sync in a SAVEPOINT so a locked schedule version/day
+        # never rolls back a valid prelim review decision save.
+        synced = False
+        try:
+            with conn.begin_nested():
+                synced = _sync_schedule_cell_flags_in_conn(
+                    conn,
+                    employee_code=employee_code,
+                    attendance_date=attendance_date,
+                    shift_code=shift_code,
+                    allow_early=allow_early,
+                    allow_late=allow_late,
+                    extra_shift_flag=extra_shift,
+                    note=note,
+                    actor_email=actor_email,
+                    actor_role=actor_role,
+                    preserve_note=preserve_note,
+                    preserve_flags=preserve_flags,
+                )
+        except DBAPIError:
+            synced = False
+        return saved, synced
 
 
 def is_schedule_day_locked(
@@ -4327,8 +4735,11 @@ def fetch_employee_week_snapshot(
         t5 = t15 = t30 = t45 = 0
         for pr in rows:
             days_seen.add(pr["attendanceDate"])
-            wmin = int(pr.get("totalWorkingMin") or 0)
-            if wmin <= 0:
+            raw_wmin = pr.get("totalWorkingMin")
+            if raw_wmin is not None:
+                wmin = int(raw_wmin)
+            else:
+                wmin = 0
                 pm1 = _to_min(pr.get("punch1"))
                 pm2 = _to_min(pr.get("punch2"))
                 if pm1 is not None and pm2 is not None:
@@ -5126,6 +5537,8 @@ def commit_drive_excel_import_atomic(
             ).scalar_one()
         )
 
+        from app.drive_import import normalize_shift_code
+
         for u in unresolved:
             adate = datetime.date.fromisoformat(u["attendanceDate"])
             vid = _vid_for(u["branchCode"], adate)
@@ -5140,7 +5553,7 @@ def commit_drive_excel_import_atomic(
                     "bid": batch_id,
                     "vid": vid,
                     "bc": u["branchCode"].strip().upper(),
-                    "sc": u["shiftCode"].strip().upper(),
+                    "sc": normalize_shift_code(u["shiftCode"]),
                     "ad": adate,
                     "sf": u["sourceFile"],
                     "st": u["sourceTab"],
@@ -5660,9 +6073,9 @@ def fetch_prelim_review(
                 'total', COUNT(*)::INTEGER,
                 'attention', SUM(CASE WHEN "needsAttention" THEN 1 ELSE 0 END)::INTEGER,
                 'good', SUM(CASE WHEN NOT "needsAttention" THEN 1 ELSE 0 END)::INTEGER,
-                'brd_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' THEN 1 ELSE 0 END)::INTEGER,
-                'kho_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
-                'ban_good', SUM(CASE WHEN "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'brd_good', SUM(CASE WHEN NOT "needsAttention" AND "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' THEN 1 ELSE 0 END)::INTEGER,
+                'kho_good', SUM(CASE WHEN NOT "needsAttention" AND "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
+                'ban_good', SUM(CASE WHEN NOT "needsAttention" AND "punchStatusFlag" IN ('Paired Punches', '4 Punches') AND NOT COALESCE("extraShiftFlag", FALSE) AND COALESCE("decisionStatus", 'UNREVIEWED') <> 'APPROVED' AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
                 'kho_attn', SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'KHO_HANG' THEN 1 ELSE 0 END)::INTEGER,
                 'ban_attn', SUM(CASE WHEN "needsAttention" AND "scheduleGroup" = 'BAN_HANG' THEN 1 ELSE 0 END)::INTEGER,
                 'exc_missing', SUM(CASE WHEN "needsAttention" AND "punchStatusFlag" IN ('Missing Punch', 'Missing All Punches') AND (:sg_c = 'ALL' OR "scheduleGroup" = :sg_c) THEN 1 ELSE 0 END)::INTEGER,

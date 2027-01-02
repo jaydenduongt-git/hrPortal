@@ -100,7 +100,6 @@
         <button type="button" class="lich-seg-btn is-active" data-alias-filter="ALL">Tất cả ({{ data.employees | length }})</button>
         <button type="button" class="lich-seg-btn" data-alias-filter="PREFERRED">★ Có tên lịch ({{ data.employees | selectattr('hasPreferred') | list | length }})</button>
         <button type="button" class="lich-seg-btn" data-alias-filter="NO_PREFERRED">Chưa có ★ ({{ data.employees | rejectattr('hasPreferred') | list | length }})</button>
-        <button type="button" class="lich-seg-btn" data-alias-filter="MULTI">Có tên phụ ({{ data.employees | selectattr('secondary') | list | length }})</button>
         <button type="button" class="lich-seg-btn" data-alias-filter="RETIRED">Hết hạn ({{ data.employees | selectattr('hasRetired') | list | length }})</button>
       </div>
     </div>
@@ -113,7 +112,6 @@
           <th>Họ và Tên</th>
           <th>Bộ Phận</th>
           <th>Tên Trên Lịch ★</th>
-          <th>Tên phụ / MITA</th>
           <th>Chi nhánh</th>
           <th>Trạng thái</th>
           <th>Thao Tác</th>
@@ -196,84 +194,6 @@
               {{ alias_src_badge(a.aliasSource) }}
             </div>
           </td>
-          <td class="alias-sec-col">
-            {% if emp.secondary %}
-              <div class="alias-secondary-wrap">
-                {% for s in emp.secondary %}
-                  {% if can_edit %}
-                    <details class="alias-edit-pop alias-sec-pop">
-                      <summary class="alias-sec-chip{% if not s.isActiveToday %} is-retired{% endif %}"
-                               title="Bấm để sửa hoặc đặt làm tên ưu tiên">
-                        <span>{{ s.aliasRaw }}</span>
-                        {{ alias_src_badge(s.aliasSource) }}
-                        {% if not s.isActiveToday %}<span class="alias-sec-exp">hết hạn</span>{% endif %}
-                      </summary>
-                      <div class="alias-edit-panel alias-sec-menu">
-                        <div class="alias-edit-title">
-                          Alias phụ #{{ s.aliasId }} · {{ s.aliasRaw }}
-                          {% if s.branchCode %}<span class="muted"> ({{ s.branchCode }})</span>{% endif %}
-                        </div>
-                        <div class="alias-sec-actions">
-                          {% if not s.branchCode and s.isActiveToday %}
-                            <form method="post" action="/api/aliases/{{ s.aliasId }}/prefer">
-                              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                              <input type="hidden" name="effective_from" value="{{ s.effectiveFrom }}">
-                              <button type="submit" class="btn btn-primary pr-btn-xs">★ Chọn ưu tiên</button>
-                            </form>
-                          {% endif %}
-                          {% if s.isActiveToday %}
-                            <form method="post" action="/api/aliases/{{ s.aliasId }}/retire">
-                              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                              <button type="submit" class="btn pr-btn-xs" title="Đóng ngày hiệu lực (không xoá cứng)">⏹ Ngừng</button>
-                            </form>
-                          {% endif %}
-                        </div>
-                        <form method="post" action="/api/aliases/{{ s.aliasId }}/update" class="alias-sec-edit-form">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                          <label>Tên Trên Lịch
-                            <input type="text" name="alias_raw" value="{{ s.aliasRaw }}" required>
-                          </label>
-                          <div class="alias-add-grid">
-                            <label>Chi nhánh
-                              <select name="branch_code">
-                                <option value="ALL"{% if not s.branchCode %} selected{% endif %}>Toàn CT</option>
-                                {% for bc in ('CN1', 'CN2', 'CN3', 'CN4') %}
-                                  <option value="{{ bc }}"{% if s.branchCode == bc %} selected{% endif %}>{{ bc }}</option>
-                                {% endfor %}
-                              </select>
-                            </label>
-                            <label>Bộ Phận
-                              <select name="dept_name">
-                                <option value=""{% if s.deptName not in ('Kho Hàng', 'Bán Hàng') %} selected{% endif %}>— Chọn —</option>
-                                <option value="Kho Hàng"{% if s.deptName == 'Kho Hàng' %} selected{% endif %}>Kho Hàng</option>
-                                <option value="Bán Hàng"{% if s.deptName == 'Bán Hàng' %} selected{% endif %}>Bán Hàng</option>
-                              </select>
-                            </label>
-                          </div>
-                          <label class="pr-chk">
-                            <input type="checkbox" name="is_preferred" value="1"{% if s.isPreferredDisplay %} checked{% endif %}>
-                            ★ Tên hiển thị ưu tiên trên /lich
-                          </label>
-                          <div class="alias-edit-actions">
-                            <span class="muted pr-sub">Hiệu lực hôm nay → 9999-12-31</span>
-                            <button type="submit" class="btn btn-primary pr-btn-xs">✓ Lưu</button>
-                          </div>
-                        </form>
-                      </div>
-                    </details>
-                  {% else %}
-                    <span class="alias-sec-chip{% if not s.isActiveToday %} is-retired{% endif %}">
-                      <span>{{ s.aliasRaw }}</span>
-                      {{ alias_src_badge(s.aliasSource) }}
-                      {% if not s.isActiveToday %}<span class="alias-sec-exp">hết hạn</span>{% endif %}
-                    </span>
-                  {% endif %}
-                {% endfor %}
-              </div>
-            {% else %}
-              <span class="muted">—</span>
-            {% endif %}
-          </td>
           <td class="alias-cn-col"><code>{{ emp.branchCode or '—' }}</code></td>
           <td>
             {% if emp.hasActive %}
@@ -284,7 +204,7 @@
           </td>
           <td>
             {% if can_edit %}
-              <div class="pr-action-cell">
+              <div class="alias-action-row">
                 <details class="alias-edit-pop">
                   <summary class="btn pr-btn-xs">✎ Sửa</summary>
                   {{ alias_edit_form(a) }}
@@ -335,7 +255,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="muted">Chưa có alias nào.</td></tr>
+        <tr><td colspan="7" class="muted">Chưa có alias nào.</td></tr>
         {% endfor %}
       </tbody>
     </table>

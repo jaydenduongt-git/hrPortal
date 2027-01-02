@@ -300,7 +300,7 @@ def render_schedule_png(matrix: dict[str, Any]) -> bytes:
             wrapped_chips: list[dict[str, Any]] = []
             col_h = cell_pad_y * 2
             for c in items:
-                nick = _nfc(c.get("employeeNickName") or c.get("displayName") or "")
+                nick = _nfc(c.get("employeeNickName") or c.get("cellLabel") or "—")
                 suffix = _nfc(c.get("cellSuffix") or "").strip()
                 label = f"{nick} {suffix}".strip() if suffix else nick
                 lines = _wrap_lines(m_draw, label, f_chip, chip_text_max_w)

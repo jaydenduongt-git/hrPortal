@@ -1121,18 +1121,18 @@
       document.querySelectorAll("button.lich-chip[data-emp-code]").forEach(function (chip) {
         var emp = (chip.getAttribute("data-emp-code") || "").toUpperCase();
         var td = chip.closest("td.lich-cell");
-        var dt = td ? (td.getAttribute("data-date") || "") : "";
-        var ok = emp === ctx.focusEmp.toUpperCase() && (!ctx.focusDate || !dt || dt === ctx.focusDate);
+        var dt = td ? (td.getAttribute("data-date") || td.getAttribute("data-cell-date") || "") : "";
+        var ok = emp === ctx.focusEmp.toUpperCase() && (!ctx.focusDate || dt === ctx.focusDate);
+        chip.classList.toggle("is-focus-target", ok);
         if (ok) {
-          chip.classList.add("is-focus-target", "ui-active");
+          chip.classList.add("ui-active");
           matched += 1;
+          if (td) td.classList.add("is-focus-day");
+        } else if (chip.dataset.focusLit === "1") {
+          chip.classList.remove("ui-active");
         }
+        chip.dataset.focusLit = ok ? "1" : "";
       });
-      if (ctx.focusDate) {
-        document.querySelectorAll('td.lich-cell[data-date="' + ctx.focusDate + '"]').forEach(function (td) {
-          td.classList.add("is-focus-day");
-        });
-      }
       return matched;
     }
 
@@ -1392,9 +1392,24 @@
       });
     }
 
+    var QF_STORAGE_KEY = "pmk_lich_qf_v1";
+    function readSavedQf() {
+      try {
+        var v = window.sessionStorage.getItem(QF_STORAGE_KEY) || "all";
+        return ["all", "overlap", "short", "ps", "flags"].indexOf(v) >= 0 ? v : "all";
+      } catch (_e) {
+        return "all";
+      }
+    }
+
     function applyQuickFilter(mode) {
-      activeQf = mode || "all";
+      activeQf = ["all", "overlap", "short", "ps", "flags"].indexOf(mode) >= 0 ? mode : "all";
       window.__pmkActiveQf = activeQf;
+      try {
+        window.sessionStorage.setItem(QF_STORAGE_KEY, activeQf);
+      } catch (_e) {
+        // ignore storage errors
+      }
       var bar = document.getElementById("lich-quick-filters");
       if (bar) {
         bar.querySelectorAll("[data-lich-qf]").forEach(function (btn) {
@@ -1422,7 +1437,13 @@
     }
 
     window.__pmkRefreshQuickFilters = function () {
-      applyQuickFilter(window.__pmkActiveQf || "all");
+      var barInit = document.getElementById("lich-return-bar");
+      var hasFocusJump = barInit && (barInit.getAttribute("data-focus-emp") || "").trim() !== "";
+      if (hasFocusJump && !window.__pmkActiveQf) {
+        applyQuickFilter("all");
+        return;
+      }
+      applyQuickFilter(window.__pmkActiveQf || readSavedQf());
     };
     window.__pmkRefreshQuickFilters();
 

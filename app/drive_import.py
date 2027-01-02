@@ -56,8 +56,9 @@ def map_branch_label(label: str) -> str | None:
     key = normalize_lookup_key(label)
     if key in _BRANCH_LABEL_TO_CODE:
         return _BRANCH_LABEL_TO_CODE[key]
-    for k, v in _BRANCH_LABEL_TO_CODE.items():
-        if k in key:
+    # Prefer longest token-bounded match so 'CN10' never matches 'CN1'.
+    for k, v in sorted(_BRANCH_LABEL_TO_CODE.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if re.search(rf"(?<![A-Z0-9]){re.escape(k)}(?![A-Z0-9])", key):
             return v
     return None
 
@@ -154,6 +155,7 @@ sheet_names = list(wb.sheetnames)
 wb.close()
 src_name = str(meta_file.get("name", dest.name))
 tw = req.get("target_week")
+explicit_week = bool(tw)
 if not tw:
     m_wk = re.search(r"tuan[_\\s-]*(\\d{1,2})\\b", src_name, re.I)
     if m_wk and "47-53" not in src_name and "-" not in m_wk.group(0):
@@ -164,7 +166,7 @@ rows, meta = parse_workbook(
     target_year=req.get("target_year"),
     source_file=src_name,
 )
-if not rows and tw is not None:
+if not rows and tw is not None and not explicit_week:
     rows, meta = parse_workbook(
         dest,
         target_week=None,
@@ -253,10 +255,11 @@ def match_rows_against_aliases(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Split extracted Excel rows into (matched, unresolved) using smart vwEmployeeAliases lookup."""
     key_to_emp: dict[str, dict[str, Any]] = {}
+    seen_key_owner: dict[str, str] = {}
     ambiguous_keys: set[str] = set()
     by_core_branch: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-    by_core_any: dict[str, dict[str, dict[str, Any]]] = {}
 
+    key_to_emp_by_branch: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     for al in aliases:
         k = normalize_lookup_key(str(al.get("aliasKey") or al.get("aliasRaw") or ""))
         if not k:
@@ -264,22 +267,28 @@ def match_rows_against_aliases(
         code = str(al.get("employeeCode") or "").upper()
         if not code:
             continue
+        alias_branch = str(al.get("branchCode") or "").upper()
+        emp_branch = str(al.get("employeeBranchCode") or al.get("branchCode") or "").upper()
         emp_obj = {
             "employeeCode": code,
             "displayName": str(al.get("displayName") or ""),
             "aliasRaw": str(al.get("aliasRaw") or ""),
-            "branchCode": str(al.get("employeeBranchCode") or al.get("branchCode") or "").upper(),
+            "branchCode": emp_branch,
         }
-        prev = key_to_emp.get(k)
-        if prev is not None and str(prev.get("employeeCode") or "").upper() != code:
+        prev_owner = seen_key_owner.get(k)
+        if prev_owner is not None and prev_owner != code:
             ambiguous_keys.add(k)
         else:
+            seen_key_owner[k] = code
+        if alias_branch:
+            key_to_emp_by_branch.setdefault((alias_branch, k), {})[code] = emp_obj
+        elif k not in ambiguous_keys:
             key_to_emp[k] = emp_obj
         core = strip_honorific(k)
         if core and len(core) >= 2:
-            if emp_obj["branchCode"]:
-                by_core_branch.setdefault((emp_obj["branchCode"], core), {})[code] = emp_obj
-            by_core_any.setdefault(core, {})[code] = emp_obj
+            scope_br = alias_branch or emp_branch
+            if scope_br:
+                by_core_branch.setdefault((scope_br, core), {})[code] = emp_obj
 
     matched: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
@@ -288,7 +297,7 @@ def match_rows_against_aliases(
 
     for r in raw_rows:
         bc = map_branch_label(str(r.get("branchRaw") or ""))
-        sc = str(r.get("shiftCode") or "").strip().upper()
+        sc = normalize_shift_code(str(r.get("shiftCode") or ""))
         wdate_str = str(r.get("workDate") or "").strip()
         raw_name = str(r.get("employeeRaw") or "").strip()
         if not bc or not sc or not wdate_str or not raw_name:
@@ -301,19 +310,25 @@ def match_rows_against_aliases(
             continue
         ekey = normalize_lookup_key(str(r.get("employeeKey") or raw_name))
         emp: dict[str, Any] | None = None
-        if ekey not in ambiguous_keys and ekey in key_to_emp:
-            emp = key_to_emp[ekey]
-        else:
-            # Smart fallback: honorific-stripped unique match (same branch first, then company-wide)
+        # 1. Exact alias scoped to the row's branch takes highest precedence.
+        branch_exact = key_to_emp_by_branch.get((bc, ekey), {})
+        if len(branch_exact) == 1:
+            emp = next(iter(branch_exact.values()))
+        elif len(branch_exact) > 1:
+            emp = None
+        elif ekey not in ambiguous_keys and ekey in key_to_emp:
+            cand = key_to_emp[ekey]
+            cand_br = str(cand.get("branchCode") or "").upper()
+            if not cand_br or cand_br == bc:
+                emp = cand
+        elif ekey not in ambiguous_keys:
+            # Smart fallback only for non-ambiguous keys: honorific-stripped unique match
+            # strictly scoped to the row's branch (never fall back across branches).
             core = strip_honorific(ekey)
             if core and len(core) >= 2:
                 br_hits = by_core_branch.get((bc, core), {})
                 if len(br_hits) == 1:
                     emp = next(iter(br_hits.values()))
-                elif not br_hits:
-                    all_hits = by_core_any.get(core, {})
-                    if len(all_hits) == 1:
-                        emp = next(iter(all_hits.values()))
 
         if emp is None:
             sig_u = (bc, sc, wdate_str, ekey)
