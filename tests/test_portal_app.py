@@ -69,42 +69,57 @@ class PortalStartupSecurityTests(unittest.TestCase):
             self.assertEqual(r.status_code, 503)
 
         # AUDITOR can read /adjustments? No DB needed for 403 check on mutating route!
-        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="AUDITOR", allow_local_dev_writes=True)
+        # Pass a valid CSRF token so the 403 assertion proves RBAC (not missing CSRF).
+        from app.auth import PortalUser, make_csrf_token
+
+        def _csrf_for(role: str, s: Settings) -> str:
+            u = PortalUser(email=s.dev_user_email, role_code=role, auth_source="test", employee_code=None)
+            return make_csrf_token(u, s)
+
+        from unittest import mock
+
+        s_aud = Settings(dev_user_role="AUDITOR", allow_local_dev_writes=True)
+        app.dependency_overrides[get_settings] = lambda: s_aud
         c2 = TestClient(app)
-        self.assertEqual(
-            c2.post(
+        with (
+            mock.patch("app.main.propose_punch_adjustment") as mock_prop,
+            mock.patch("app.main.decide_punch_adjustment") as mock_dec,
+        ):
+            r_aud = c2.post(
                 "/api/punches/propose",
-                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
-            ).status_code,
-            403,
-        )
-        # HR cannot call /api/punches/decide (maker-checker)
-        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="HR", allow_local_dev_writes=True)
-        self.assertEqual(
-            c2.post(
+                data={"csrf_token": _csrf_for("AUDITOR", s_aud), "employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            )
+            self.assertEqual(r_aud.status_code, 403)
+            self.assertNotIn("CSRF", r_aud.text)
+            # HR cannot call /api/punches/decide (maker-checker)
+            s_hr = Settings(dev_user_role="HR", allow_local_dev_writes=True)
+            app.dependency_overrides[get_settings] = lambda: s_hr
+            r_hr = c2.post(
                 "/api/punches/decide",
-                data={"adjustment_key": "00000000-0000-0000-0000-000000000001", "expected_revision": "1", "decision": "APPROVED"},
-            ).status_code,
-            403,
-        )
-        # OPS_PAYROLL cannot call /api/punches/propose (maker-checker)
-        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="OPS_PAYROLL", allow_local_dev_writes=True)
-        self.assertEqual(
-            c2.post(
+                data={"csrf_token": _csrf_for("HR", s_hr), "adjustment_key": "00000000-0000-0000-0000-000000000001", "expected_revision": "1", "decision": "APPROVED"},
+            )
+            self.assertEqual(r_hr.status_code, 403)
+            self.assertNotIn("CSRF", r_hr.text)
+            # OPS_PAYROLL cannot call /api/punches/propose (maker-checker)
+            s_ops = Settings(dev_user_role="OPS_PAYROLL", allow_local_dev_writes=True)
+            app.dependency_overrides[get_settings] = lambda: s_ops
+            r_ops = c2.post(
                 "/api/punches/propose",
-                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
-            ).status_code,
-            403,
-        )
-        # Missing CSRF token -> 403 even when role has permission & writes enabled
-        app.dependency_overrides[get_settings] = lambda: Settings(dev_user_role="HR", allow_local_dev_writes=True)
-        self.assertEqual(
-            c2.post(
-                "/api/punches/propose",
-                data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
-            ).status_code,
-            403,
-        )
+                data={"csrf_token": _csrf_for("OPS_PAYROLL", s_ops), "employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+            )
+            self.assertEqual(r_ops.status_code, 403)
+            self.assertNotIn("CSRF", r_ops.text)
+            # Missing CSRF token -> 403 even when role has permission & writes enabled
+            app.dependency_overrides[get_settings] = lambda: s_hr
+            self.assertEqual(
+                c2.post(
+                    "/api/punches/propose",
+                    data={"employee_code": "PMK00165", "attendance_date": "2026-12-19", "action_code": "ADD", "new_time": "08:30", "reason_code": "OTHER"},
+                ).status_code,
+                403,
+            )
+            mock_prop.assert_not_called()
+            mock_dec.assert_not_called()
         app.dependency_overrides.clear()
 
 

@@ -78,6 +78,13 @@ def fetch_mita_shifts() -> list[dict[str, Any]]:
 
 def sync_shifts_to_pg(pg_url: str, mita_rows: list[dict[str, Any]]) -> dict[str, int]:
     pg_engine = create_engine(pg_url, future=True)
+    try:
+        return _sync_shifts_to_pg_inner(pg_engine, mita_rows)
+    finally:
+        pg_engine.dispose()
+
+
+def _sync_shifts_to_pg_inner(pg_engine: Any, mita_rows: list[dict[str, Any]]) -> dict[str, int]:
     inserted = 0
     updated = 0
     skipped = 0

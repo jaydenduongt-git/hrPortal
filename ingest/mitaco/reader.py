@@ -248,19 +248,22 @@ def sync_punches(
         """
     )
 
-    with pg_eng.begin() as conn:
-        if records:
-            res = conn.execute(insert_sql, records)
-            inserted = max(int(res.rowcount or 0), 0)
-        conn.execute(
-            heartbeat_sql,
-            {
-                "agentName": agent_name,
-                "watermarkDate": max_dt,
-                "pushedCount": inserted,
-                "status": "OK",
-            },
-        )
+    try:
+        with pg_eng.begin() as conn:
+            if records:
+                res = conn.execute(insert_sql, records)
+                inserted = max(int(res.rowcount or 0), 0)
+            conn.execute(
+                heartbeat_sql,
+                {
+                    "agentName": agent_name,
+                    "watermarkDate": max_dt,
+                    "pushedCount": inserted,
+                    "status": "OK",
+                },
+            )
+    finally:
+        pg_eng.dispose()
 
     # Advance watermark strictly AFTER durable PG commit
     if advance_watermark and max_dt is not None:
@@ -305,18 +308,21 @@ def sync_punches_since_id(
     )
     max_dt = max(r["punchDate"] for r in records)
     max_id = max(r["sourceRowId"] for r in records)
-    with pg_eng.begin() as conn:
-        res = conn.execute(insert_sql, records)
-        inserted = max(int(res.rowcount or 0), 0)
-        conn.execute(
-            text(
-                """
-                INSERT INTO hr."coreAgentHeartbeat" ("agentName", "watermarkDate", "pushedCount", "status")
-                VALUES (:agentName, :watermarkDate, :pushedCount, 'OK')
-                """
-            ),
-            {"agentName": agent_name, "watermarkDate": max_dt, "pushedCount": inserted},
-        )
+    try:
+        with pg_eng.begin() as conn:
+            res = conn.execute(insert_sql, records)
+            inserted = max(int(res.rowcount or 0), 0)
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO hr."coreAgentHeartbeat" ("agentName", "watermarkDate", "pushedCount", "status")
+                    VALUES (:agentName, :watermarkDate, :pushedCount, 'OK')
+                    """
+                ),
+                {"agentName": agent_name, "watermarkDate": max_dt, "pushedCount": inserted},
+            )
+    finally:
+        pg_eng.dispose()
     return {"sourceCount": len(records), "insertedCount": inserted, "maxId": max_id, "maxPunchDate": max_dt.isoformat()}
 
 

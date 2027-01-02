@@ -65,6 +65,102 @@ class AuditD3EngineLifecycleTests(unittest.TestCase):
 
             fake_eng.dispose.assert_called_once()
 
+    def test_reader_sync_punches_disposes_and_holds_watermark_on_error(self) -> None:
+        import datetime
+
+        from ingest.mitaco import syncEmployeePayroll, syncShiftTemplates
+
+        raw_row = {
+            "sourceRowId": 1,
+            "deviceEmployeeCode": "900001",
+            "punchDateRaw": datetime.datetime(2026, 12, 1, 8, 0, 0),
+            "deviceName": "D1",
+            "deviceNumber": 1,
+            "punchType": "I",
+        }
+
+        for raise_err in (False, True):
+            fake_mita = mock.MagicMock()
+            fake_mita.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value = [raw_row]
+            fake_pg = mock.MagicMock()
+            fake_pg_conn = fake_pg.begin.return_value.__enter__.return_value
+            if raise_err:
+                fake_pg_conn.execute.side_effect = RuntimeError("pg fail")
+            else:
+                fake_pg_conn.execute.return_value.rowcount = 1
+            fake_wm = mock.MagicMock()
+
+            with (
+                mock.patch.object(reader, "load_mita_engine", return_value=fake_mita),
+                mock.patch.object(reader, "create_engine", return_value=fake_pg),
+                mock.patch.object(reader, "WatermarkStore", return_value=fake_wm),
+            ):
+                if raise_err:
+                    with self.assertRaisesRegex(RuntimeError, "pg fail"):
+                        reader.sync_punches(
+                            pg_url="postgresql+psycopg2://example/db",
+                            start_dt=datetime.datetime(2026, 12, 1, tzinfo=reader.VN_TZ),
+                            end_dt=datetime.datetime(2026, 12, 2, tzinfo=reader.VN_TZ),
+                            state_db=Path("/tmp/unused.db"),
+                            advance_watermark=True,
+                        )
+                    fake_wm.return_value.set.assert_not_called()
+                    fake_wm.set.assert_not_called()
+                else:
+                    reader.sync_punches(
+                        pg_url="postgresql+psycopg2://example/db",
+                        start_dt=datetime.datetime(2026, 12, 1, tzinfo=reader.VN_TZ),
+                        end_dt=datetime.datetime(2026, 12, 2, tzinfo=reader.VN_TZ),
+                        state_db=Path("/tmp/unused.db"),
+                        advance_watermark=True,
+                    )
+                    fake_wm.set.assert_called_once()
+            fake_pg.dispose.assert_called_once()
+
+        # sync_punches_since_id disposes on success and failure.
+        for raise_err in (False, True):
+            fake_mita = mock.MagicMock()
+            fake_mita.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value = [raw_row]
+            fake_pg = mock.MagicMock()
+            fake_pg_conn = fake_pg.begin.return_value.__enter__.return_value
+            if raise_err:
+                fake_pg_conn.execute.side_effect = RuntimeError("pg boom")
+            else:
+                fake_pg_conn.execute.return_value.rowcount = 1
+            with (
+                mock.patch.object(reader, "load_mita_engine", return_value=fake_mita),
+                mock.patch.object(reader, "create_engine", return_value=fake_pg),
+            ):
+                if raise_err:
+                    with self.assertRaisesRegex(RuntimeError, "pg boom"):
+                        reader.sync_punches_since_id(pg_url="postgresql+psycopg2://example/db", min_id=0)
+                else:
+                    reader.sync_punches_since_id(pg_url="postgresql+psycopg2://example/db", min_id=0)
+            fake_pg.dispose.assert_called_once()
+
+        # sync_employees_and_payroll & sync_shifts_to_pg dispose on exception.
+        fake_mita_emp = mock.MagicMock()
+        fake_mita_emp.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value.all.return_value = [
+            {"employeeCode": "DEMO1", "displayName": "A", "deviceEmployeeCode": "9001", "branchCode": "CN1"}
+        ]
+        fake_pg_emp = mock.MagicMock()
+        fake_pg_emp.begin.return_value.__enter__.return_value.execute.side_effect = RuntimeError("emp fail")
+        with (
+            mock.patch.object(syncEmployeePayroll, "load_mita_engine", return_value=fake_mita_emp),
+            mock.patch.object(syncEmployeePayroll, "validate_source_data"),
+            mock.patch.object(syncEmployeePayroll, "create_engine", return_value=fake_pg_emp),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "emp fail"):
+                syncEmployeePayroll.sync_employees_and_payroll(pg_url="postgresql+psycopg2://example/db", start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 2))
+        fake_pg_emp.dispose.assert_called_once()
+
+        fake_pg_sh = mock.MagicMock()
+        fake_pg_sh.begin.return_value.__enter__.return_value.execute.side_effect = RuntimeError("sh fail")
+        with mock.patch.object(syncShiftTemplates, "create_engine", return_value=fake_pg_sh):
+            with self.assertRaisesRegex(RuntimeError, "sh fail"):
+                syncShiftTemplates.sync_shifts_to_pg("postgresql+psycopg2://example/db", [])
+        fake_pg_sh.dispose.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -163,7 +163,15 @@ def sync_employees_and_payroll(
         }
 
     pg_eng = create_engine(pg_url, future=True)
+    try:
+        return _sync_employees_and_payroll_inner(pg_eng, employees, sync_payroll=sync_payroll)
+    finally:
+        pg_eng.dispose()
 
+
+def _sync_employees_and_payroll_inner(
+    pg_eng: Any, employees: list[dict[str, Any]], *, sync_payroll: bool = False
+) -> dict[str, Any]:
     with pg_eng.begin() as conn:
         # Capture pre-sync MITA raw punch count (must remain completely unchanged)
         pre_punches = int(
