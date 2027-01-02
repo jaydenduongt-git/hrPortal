@@ -28,6 +28,89 @@ RECEIPT_SCHEMA_VERSION = 1
 ALLOWED_AUTHORS = ("gemini", "human")
 REQUIRED_REVIEWERS = ("claude", "codex")
 MAX_INLINE_DIFF_BYTES = 250_000
+CODEX_EFFORT_CHOICES = ("auto", "high", "xhigh")
+_HIGH_ALLOWLIST_RE = re.compile(
+    r"(?:"
+    r"(?:hr-attendance/)?docs/(?:[^/\n]+/)*[^/\n]+\.md|"
+    r"README\.md|QUICKSTART\.md"
+    r")\Z",
+    re.ASCII,
+)
+_HIGH_ALLOWED_MODES = (b"000000", b"100644")
+
+
+def _select_codex_effort(
+    cwd: Path,
+    parent_ref: str = "HEAD",
+    override: str = "auto",
+    *,
+    diff_base: str | None = None,
+    tree: str | None = None,
+) -> str:
+    """Strict allowlist: use 'high' ONLY for regular-file docs; fail closed to 'xhigh' for everything else."""
+    if override == "xhigh":
+        return "xhigh"
+    if diff_base is not None and tree is not None:
+        args = [
+            "diff",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+            "--raw",
+            "-z",
+            diff_base,
+            tree,
+        ]
+    else:
+        parent = _resolve_parent_ref(cwd, parent_ref)
+        args = [
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+            "--raw",
+            "-z",
+        ]
+        if parent != "EMPTY":
+            args.append(parent)
+    raw = _run_git(args, cwd=cwd, text=False).stdout
+    tokens = raw.split(b"\x00")
+    entries: list[tuple[bytes, bytes, str]] = []
+    idx = 0
+    while idx < len(tokens) and tokens[idx]:
+        meta = tokens[idx]
+        if not meta.startswith(b":") or idx + 1 >= len(tokens):
+            entries = []
+            break
+        parts = meta[1:].split(b" ")
+        if len(parts) < 5:
+            entries = []
+            break
+        old_mode, new_mode = parts[0], parts[1]
+        path = os.fsdecode(tokens[idx + 1])
+        entries.append((old_mode, new_mode, path))
+        idx += 2
+    required = (
+        "high"
+        if (
+            entries
+            and all(
+                old_m in _HIGH_ALLOWED_MODES
+                and new_m in _HIGH_ALLOWED_MODES
+                and _HIGH_ALLOWLIST_RE.fullmatch(p)
+                for old_m, new_m, p in entries
+            )
+        )
+        else "xhigh"
+    )
+    if override == "high" and required == "xhigh":
+        raise GateError(
+            "Cannot downgrade Codex effort to 'high' outside docs-only allowlist; use 'auto' or 'xhigh'."
+        )
+    return required
+
+
 VERDICT_LINE_RE = re.compile(
     r"^\s*(?:\*\*|__)?VERDICT:(?:\*\*|__)?\s*([A-Z_]+)\s*(?:\*\*|__)?\s*$"
 )
@@ -334,6 +417,10 @@ def _validate_receipt_data(
             raise GateError(
                 f"Reviewer '{name}' did not PASS (rc={rc!r}, verdict={verdict!r})."
             )
+    codex_info = reviewers["codex"]
+    # schemaVersion=1 keeps 'effort' optional on legacy docs-only receipts; xhigh diffs still require it below.
+    if "effort" in codex_info and codex_info["effort"] not in ("high", "xhigh"):
+        raise GateError(f"Invalid codex effort in receipt: {codex_info['effort']!r}.")
 
 
 def _load_and_verify_receipt(
@@ -342,6 +429,7 @@ def _load_and_verify_receipt(
     tree: str,
     diff_sha256: str,
     parent: str,
+    cwd: Path | None = None,
 ) -> dict[str, Any]:
     receipt_path = get_receipt_path(receipt_dir, parent, tree)
     data = _load_json_strict(receipt_path, "review receipt")
@@ -351,6 +439,14 @@ def _load_and_verify_receipt(
         expected_diff_sha256=diff_sha256,
         expected_parent=parent,
     )
+    codex_effort = data["reviewers"]["codex"].get("effort")
+    if cwd is not None:
+        diff_base = EMPTY_TREE_SHA if parent == "EMPTY" else parent
+        required = _select_codex_effort(cwd, diff_base=diff_base, tree=tree)
+        if required == "xhigh" and codex_effort != "xhigh":
+            raise GateError(
+                f"Receipt codex effort {codex_effort!r} is lower than required 'xhigh' for this diff."
+            )
     return data
 
 
@@ -414,13 +510,23 @@ def _run_claude(prompt: str, cwd: Path, timeout_sec: int) -> dict[str, Any]:
         out_path.unlink(missing_ok=True)
 
 
-def _run_codex(prompt: str, cwd: Path, timeout_sec: int) -> dict[str, Any]:
+def _run_codex(prompt: str, cwd: Path, timeout_sec: int, effort: str = "high") -> dict[str, Any]:
     fd, out_name = tempfile.mkstemp(prefix="codex_receipt_", suffix=".txt")
     os.close(fd)
     out_path = Path(out_name)
     try:
         proc = subprocess.run(
-            ["codex", "exec", "-s", "read-only", "-o", str(out_path), "-"],
+            [
+                "codex",
+                "exec",
+                "-s",
+                "read-only",
+                "-c",
+                f"model_reasoning_effort={effort}",
+                "-o",
+                str(out_path),
+                "-",
+            ],
             cwd=str(cwd),
             input=prompt,
             stdout=subprocess.DEVNULL,
@@ -480,17 +586,24 @@ def cmd_run(args: argparse.Namespace) -> int:
         raise GateError("No staged changes to review. Stage changes with `git add` first.")
 
     prompt = _build_review_prompt(snap)
+    codex_effort = _select_codex_effort(
+        cwd,
+        parent_ref=args.parent_ref,
+        override=args.effort,
+        diff_base=snap["diffBase"],
+        tree=snap["tree"],
+    )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         fut_claude = pool.submit(_run_claude, prompt, cwd, args.timeout)
-        fut_codex = pool.submit(_run_codex, prompt, cwd, args.timeout)
+        fut_codex = pool.submit(_run_codex, prompt, cwd, args.timeout, codex_effort)
         res_claude = fut_claude.result()
         res_codex = fut_codex.result()
 
     print(f"=== CLAUDE (rc={res_claude['rc']}, verdict={res_claude['verdict']}) ===")
     print(res_claude["output"])
     print()
-    print(f"=== CODEX (rc={res_codex['rc']}, verdict={res_codex['verdict']}) ===")
+    print(f"=== CODEX (rc={res_codex['rc']}, verdict={res_codex['verdict']}, effort={codex_effort}) ===")
     print(res_codex["output"])
 
     # Fail closed if the index or parent changed while reviewers were running
@@ -517,7 +630,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "authorModel": args.author,
         "reviewers": {
             "claude": {"rc": res_claude["rc"], "verdict": res_claude["verdict"]},
-            "codex": {"rc": res_codex["rc"], "verdict": res_codex["verdict"]},
+            "codex": {"rc": res_codex["rc"], "verdict": res_codex["verdict"], "effort": codex_effort},
         },
     }
     receipt_path = get_receipt_path(receipt_dir, snap["parent"], snap["tree"])
@@ -556,6 +669,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         tree=state["tree"],
         diff_sha256=state["diffSha256"],
         parent=state["parent"],
+        cwd=cwd,
     )
     print(f"[review-gate] PASS (tree={state['tree'][:12]}, claude=PASS, codex=PASS)")
     return 0
@@ -597,6 +711,7 @@ def cmd_verify_commit_msg(args: argparse.Namespace) -> int:
         tree=state["tree"],
         diff_sha256=state["diffSha256"],
         parent=state["parent"],
+        cwd=cwd,
     )
     expected_value = f"{state['tree']}:{state['diffSha256']}"
     existing = trailers.get("review-receipt", [])
@@ -666,6 +781,7 @@ def _verify_single_commit(cwd: Path, receipt_dir: Path, commit_sha: str) -> None
         tree=actual_tree,
         diff_sha256=trailer_diff_sha,
         parent=parent_id,
+        cwd=cwd,
     )
 
 
@@ -772,6 +888,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Author model name (cannot be a reviewer).",
     )
     p_run.add_argument("--timeout", type=int, default=180, help="Per-reviewer timeout in seconds.")
+    p_run.add_argument(
+        "--effort",
+        default="auto",
+        choices=CODEX_EFFORT_CHOICES,
+        help="Codex reasoning effort (auto: high for docs-only, xhigh for everything else).",
+    )
     p_run.add_argument("--allow-empty", action="store_true", help="Allow reviewing empty diff.")
     p_run.set_defaults(func=cmd_run)
 
