@@ -35,6 +35,15 @@ class BatchF4UiFixesTests(unittest.TestCase):
         self.assertIn("lich-dnd.js?v=33", base_html)
         self.assertIn("prelim-bulk.js?v=26", base_html)
 
+    def test_m3_162_ui_writes_enabled_matches_iap_and_dev(self) -> None:
+        from types import SimpleNamespace
+
+        from app.main import _ui_writes_enabled
+
+        self.assertTrue(_ui_writes_enabled(SimpleNamespace(auth_mode="iap", allow_local_dev_writes=False)))
+        self.assertFalse(_ui_writes_enabled(SimpleNamespace(auth_mode="dev", allow_local_dev_writes=False)))
+        self.assertTrue(_ui_writes_enabled(SimpleNamespace(auth_mode="dev", allow_local_dev_writes=True)))
+
 
 if __name__ == "__main__":
     unittest.main()

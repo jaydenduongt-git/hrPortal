@@ -288,6 +288,11 @@ ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
 )
 
 
+def _ui_writes_enabled(settings: Settings) -> bool:
+    """Match require_writes_enabled(): IAP always allows writes; dev requires ALLOW_LOCAL_DEV_WRITES=1."""
+    return bool(settings.auth_mode == "iap" or settings.allow_local_dev_writes)
+
+
 def sanitize_return_to(raw: str) -> str:
     """Allow ONLY relative internal paths on the allowlist (zero open redirect)."""
     candidate = (raw or "").strip()
@@ -2095,7 +2100,7 @@ def create_app() -> FastAPI:
                 "page_title": "Đồng bộ MITA",
                 "msg": msg,
                 "panel": fetch_mita_sync_panel(engine),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -2108,7 +2113,7 @@ def create_app() -> FastAPI:
     ) -> HTMLResponse:
         settings = get_settings()
         can_trigger = bool(
-            settings.allow_local_dev_writes and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL")
+            _ui_writes_enabled(settings) and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL")
         )
         return TEMPLATES.TemplateResponse(
             request=request,
@@ -2135,7 +2140,7 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "panel": fetch_mita_sync_panel(engine),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -2269,7 +2274,7 @@ def create_app() -> FastAPI:
                 "msg": msg,
                 "data": fetch_alias_dashboard(engine),
                 "mita_unmapped": fetch_mita_unmapped_employees(engine),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -2681,7 +2686,7 @@ def create_app() -> FastAPI:
                 "locked_payroll_months": locked_payroll_months,
                 "data": fetch_schedule_dashboard(engine, version_id=version_id),
                 "rotation_patterns": fetch_rotation_pattern_options(engine),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -2726,7 +2731,7 @@ def create_app() -> FastAPI:
                 "field_name": safe_field,
                 "employees": employees,
                 "branch_code": branch_code.strip().upper(),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
             },
         )
 
@@ -2777,7 +2782,7 @@ def create_app() -> FastAPI:
                     attendance_date=as_of,
                     limit=20,
                 ),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -3267,7 +3272,7 @@ def create_app() -> FastAPI:
             context={
                 "request": request,
                 "cell": cell,
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
             },
         )
 
@@ -3314,7 +3319,7 @@ def create_app() -> FastAPI:
                     attendance_date=cell.get("attendanceDate"),
                     limit=20,
                 ),
-                "writes_enabled": bool(settings.allow_local_dev_writes) and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL"),
+                "writes_enabled": _ui_writes_enabled(settings) and user.role_code in ("FOUNDER", "HR", "OPS_PAYROLL"),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -4013,7 +4018,7 @@ def create_app() -> FastAPI:
                 "msg": msg,
                 "locked_days": locked_days_list,
                 "locked_dates": locked_dates_set,
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -4667,7 +4672,7 @@ def create_app() -> FastAPI:
                 "branch_code": ",".join(branches),
                 "query": q.strip(),
                 "msg": msg,
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
@@ -5206,7 +5211,7 @@ def create_app() -> FastAPI:
                 "user": user,
                 "active_nav": "lich_rules",
                 "page_title": "Bảng Nguyên tắc Lịch",
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 **rules_data,
             },
         )
@@ -5358,7 +5363,7 @@ def create_app() -> FastAPI:
                 "employees": candidates,
                 "branch_code": branch_code.strip().upper(),
                 "is_substitute_mode": True,
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
             },
         )
 
@@ -5465,7 +5470,7 @@ def create_app() -> FastAPI:
                 "branch": branch,
                 "week": week,
                 "csrf_token": make_csrf_token(user, settings),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
             },
         )
 
@@ -5533,7 +5538,7 @@ def create_app() -> FastAPI:
                 "branch": form.get("branch", "CN1"),
                 "week": form.get("week", ""),
                 "csrf_token": make_csrf_token(user, settings),
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
             },
         )
 
@@ -6145,7 +6150,7 @@ def create_app() -> FastAPI:
                 "periods": fetch_payroll_period_summary(engine),
                 "corrections": fetch_payroll_corrections(engine),
                 "msg": msg,
-                "writes_enabled": bool(settings.allow_local_dev_writes),
+                "writes_enabled": _ui_writes_enabled(settings),
                 "csrf_token": make_csrf_token(user, settings),
             },
         )
