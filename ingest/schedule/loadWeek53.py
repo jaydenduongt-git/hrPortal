@@ -11,17 +11,17 @@ Guarantees:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import datetime
 import os
-import sys
-from collections import Counter
 from pathlib import Path
+import sys
 from typing import Any
+import unicodedata
 from zoneinfo import ZoneInfo
 
 import openpyxl
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "hr-attendance"))
@@ -38,7 +38,7 @@ TAB_TO_BRANCH: dict[str, str] = {
 
 
 def _norm_shift(code: str) -> str:
-    return code.strip().upper().replace("Đ", "D")
+    return unicodedata.normalize("NFC", code).strip().upper().replace("Đ", "D")
 
 
 def seed_aliases_from_sheet(conn, alias_xlsx: Path) -> dict[str, int]:
@@ -156,9 +156,20 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
         inserted_assign = 0
         unresolved_cells = 0
         missing_templates: Counter[str] = Counter()
-        overlap_conflicts = 0
         total_parsed = 0
         versions: dict[str, int] = {}
+        # Fail closed before parsing or writing if two tabs map to the same branch (M3-40).
+        seen_branches: set[str] = set()
+        for sn in wb.sheetnames:
+            clean_sn = sn.strip().upper()
+            if "NGUYÊN" in clean_sn or clean_sn not in TAB_TO_BRANCH:
+                continue
+            b_code = TAB_TO_BRANCH[clean_sn]
+            if b_code in seen_branches:
+                raise SystemExit(
+                    f"Refusing to load duplicate branch tab for {b_code} (M3-40 fail-closed)."
+                )
+            seen_branches.add(b_code)
 
         for sn in wb.sheetnames:
             clean_sn = sn.strip().upper()
@@ -169,21 +180,109 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
 
             res = parse_branch_tab(wb[sn], source_file=week_xlsx.name, target_week=53, target_year=2026)
             if not res:
-                continue
+                raise SystemExit(
+                    f"Refusing to overwrite {b_code} schedule (M3-40 fail-closed): parser returned empty/None."
+                )
             rows, _meta = res
             total_parsed += len(rows)
 
-            # Reuse or create DRAFT version for (branchId, 2026-12-28)
+            # Match fnEnsureScheduleVersion (057) lock key so portal & loader never create two DRAFTs.
+            conn.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lk, 0))"),
+                {"lk": f"hr_ensure_sched_ver|{b_id}|2026-12-28"},
+            )
+            # Reuse or create DRAFT version for (branchId, 2026-12-28) with FOR UPDATE lock.
             existing_v = conn.execute(
                 text(
                     'SELECT "versionId", "status" FROM hr."coreSchedVersion" '
                     'WHERE "branchId" = :bid AND "periodStart" = DATE \'2026-12-28\' '
-                    'ORDER BY "versionId" DESC LIMIT 1'
+                    'ORDER BY "versionId" DESC LIMIT 1 FOR UPDATE'
                 ),
                 {"bid": b_id},
             ).mappings().first()
             if existing_v and existing_v["status"] in ("PUBLISHED", "LOCKED"):
                 continue
+
+            # Stage and validate ALL rows for this branch BEFORE deleting any existing assignments (M3-40).
+            if not rows:
+                raise SystemExit(
+                    f"Refusing to overwrite {b_code} schedule (M3-40 fail-closed): parsed 0 rows."
+                )
+
+            staged_assigns: list[dict[str, Any]] = []
+            seen_assign_keys: set[tuple[int, int, datetime.date]] = set()
+            dup_assign_count = 0
+            branch_unresolved_items: list[tuple[datetime.date, str, str, str]] = []
+            branch_missing_tpl: dict[str, int] = {}
+            for r in rows:
+                wdate = datetime.date.fromisoformat(r.work_date)
+                emp_res = conn.execute(
+                    text('SELECT "employeeId", "matchStatus" FROM hr."fnResolveEmployee"(:raw, :bid, :wd, NULL)'),
+                    {"raw": r.employee_raw, "bid": b_id, "wd": wdate},
+                ).mappings().one()
+                if emp_res["matchStatus"] != "MATCHED" or emp_res["employeeId"] is None:
+                    unresolved_cells += 1
+                    rk = conn.execute(text('SELECT hr."fnAliasKey"(:n)'), {"n": r.employee_raw}).scalar_one()
+                    reason = "AMBIGUOUS" if emp_res["matchStatus"] == "AMBIGUOUS" else "UNKNOWN"
+                    branch_unresolved_items.append((wdate, r.employee_raw, str(rk), reason))
+                    continue
+                tmpl = templates.get(_norm_shift(r.shift_code))
+                if tmpl is None:
+                    missing_templates[r.shift_code] += 1
+                    branch_missing_tpl[r.shift_code] = branch_missing_tpl.get(r.shift_code, 0) + 1
+                    continue
+                tid, start_t, dur_min = tmpl
+                eid_int = int(emp_res["employeeId"])
+                akey = (eid_int, tid, wdate)
+                if akey in seen_assign_keys:
+                    dup_assign_count += 1
+                    continue
+                seen_assign_keys.add(akey)
+                p_start = datetime.datetime.combine(wdate, start_t, tzinfo=VN_TZ)
+                p_end = p_start + datetime.timedelta(minutes=dur_min)
+                staged_assigns.append(
+                    {
+                        "eid": eid_int,
+                        "tid": tid,
+                        "wd": wdate,
+                        "ps": p_start,
+                        "pe": p_end,
+                        "bid": b_id,
+                    }
+                )
+
+            if branch_unresolved_items or branch_missing_tpl or dup_assign_count:
+                # Commit unresolved aliases to coreAliasReviewQueue in a separate tx so operators
+                # can resolve them even though the schedule overwrite itself is rolled back.
+                if branch_unresolved_items:
+                    with eng.begin() as qconn:
+                        for wdate, raw_name, rk, reason in branch_unresolved_items:
+                            exists_q = qconn.execute(
+                                text(
+                                    'SELECT 1 FROM hr."coreAliasReviewQueue" '
+                                    'WHERE "aliasKey" = :k AND "statusCode" = \'OPEN\' LIMIT 1'
+                                ),
+                                {"k": rk},
+                            ).fetchone()
+                            if not exists_q:
+                                qconn.execute(
+                                    text(
+                                        """
+                                        INSERT INTO hr."coreAliasReviewQueue" (
+                                            "sourceRef", "branchId", "attendanceDate", "aliasRaw", "reasonCode", "statusCode"
+                                        ) VALUES ('Tuan_53.xlsx', :bid, :wd, :raw, :rc, 'OPEN')
+                                        """
+                                    ),
+                                    {"bid": b_id, "wd": wdate, "raw": raw_name, "rc": reason},
+                                )
+                # Zero PII in error message: counts and shift codes only.
+                raise SystemExit(
+                    f"Refusing to overwrite {b_code} schedule (M3-40 fail-closed): "
+                    f"unresolvedCount={len(branch_unresolved_items)}, "
+                    f"duplicateAssignments={dup_assign_count}, "
+                    f"missingTemplates={dict(branch_missing_tpl)}."
+                )
+
             if existing_v:
                 vid = int(existing_v["versionId"])
                 audit_cnt = int(
@@ -235,71 +334,24 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
                 )
             versions[b_code] = vid
 
-            for r in rows:
-                wdate = datetime.date.fromisoformat(r.work_date)
-                emp_res = conn.execute(
-                    text('SELECT "employeeId", "matchStatus" FROM hr."fnResolveEmployee"(:raw, :bid, :wd, NULL)'),
-                    {"raw": r.employee_raw, "bid": b_id, "wd": wdate},
-                ).mappings().one()
-                if emp_res["matchStatus"] != "MATCHED" or emp_res["employeeId"] is None:
-                    unresolved_cells += 1
-                    rk = conn.execute(text('SELECT hr."fnAliasKey"(:n)'), {"n": r.employee_raw}).scalar_one()
-                    reason = "AMBIGUOUS" if emp_res["matchStatus"] == "AMBIGUOUS" else "UNKNOWN"
-                    exists_q = conn.execute(
-                        text(
-                            'SELECT 1 FROM hr."coreAliasReviewQueue" '
-                            'WHERE "aliasKey" = :k AND "statusCode" = \'OPEN\' LIMIT 1'
-                        ),
-                        {"k": rk},
-                    ).fetchone()
-                    if not exists_q:
-                        conn.execute(
-                            text(
-                                """
-                                INSERT INTO hr."coreAliasReviewQueue" (
-                                    "sourceRef", "branchId", "attendanceDate", "aliasRaw", "reasonCode", "statusCode"
-                                ) VALUES ('Tuan_53.xlsx', :bid, :wd, :raw, :rc, 'OPEN')
-                                """
-                            ),
-                            {"bid": b_id, "wd": wdate, "raw": r.employee_raw, "rc": reason},
+            # Do NOT swallow IntegrityError after DELETE: let the transaction roll back completely
+            # so existing KHO_HANG assignments are never left partially deleted.
+            for item in staged_assigns:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO hr."coreShiftAssignment" (
+                            "versionId", "employeeId", "templateId", "attendanceDate",
+                            "period", "origin", "workBranchId"
+                        ) VALUES (
+                            :vid, :eid, :tid, :wd,
+                            tstzrange(:ps, :pe, '[)'), 'ROTATION', :bid
                         )
-                    continue
-
-                tmpl = templates.get(_norm_shift(r.shift_code))
-                if tmpl is None:
-                    missing_templates[r.shift_code] += 1
-                    continue
-                tid, start_t, dur_min = tmpl
-                p_start = datetime.datetime.combine(wdate, start_t, tzinfo=VN_TZ)
-                p_end = p_start + datetime.timedelta(minutes=dur_min)
-
-                try:
-                    with conn.begin_nested():
-                        conn.execute(
-                            text(
-                                """
-                                INSERT INTO hr."coreShiftAssignment" (
-                                    "versionId", "employeeId", "templateId", "attendanceDate",
-                                    "period", "origin", "workBranchId"
-                                ) VALUES (
-                                    :vid, :eid, :tid, :wd,
-                                    tstzrange(:ps, :pe, '[)'), 'ROTATION', :bid
-                                )
-                                """
-                            ),
-                            {
-                                "vid": vid,
-                                "eid": int(emp_res["employeeId"]),
-                                "tid": tid,
-                                "wd": wdate,
-                                "ps": p_start,
-                                "pe": p_end,
-                                "bid": b_id,
-                            },
-                        )
-                        inserted_assign += 1
-                except IntegrityError:
-                    overlap_conflicts += 1
+                        """
+                    ),
+                    {"vid": vid, **item},
+                )
+                inserted_assign += 1
 
         wb.close()
 
@@ -310,7 +362,6 @@ def load_week53(pg_url: str, alias_xlsx: Path, week_xlsx: Path) -> dict[str, Any
         "insertedAssignments": inserted_assign,
         "unresolvedCells": unresolved_cells,
         "missingTemplates": dict(missing_templates),
-        "overlapConflicts": overlap_conflicts,
     }
 
 
