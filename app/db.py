@@ -4296,7 +4296,12 @@ def fetch_employee_week_snapshot(
         if r.get("branchCode"):
             branches.add(str(r["branchCode"]))
         if r.get("scheduleGroup"):
-            groups.add("Kho Hàng" if str(r["scheduleGroup"]) == "KHO_HANG" else "Bán Hàng")
+            _g_lbl = {
+                "KHO_HANG": "Kho Hàng",
+                "BAN_HANG": "Bán Hàng",
+                "UNSCHEDULED": "Chưa xếp lịch",
+            }.get(str(r["scheduleGroup"]).strip().upper(), str(r["scheduleGroup"]))
+            groups.add(_g_lbl)
         s_m = _to_min(r.get("shiftStartLocal"))
         e_m = _to_min(r.get("shiftEndLocal"))
         if s_m is not None and e_m is not None:
@@ -5549,6 +5554,7 @@ def fetch_prelim_review(
         base_clauses.append(
             '"punchStatusFlag" IN (\'Paired Punches\', \'4 Punches\') '
             'AND NOT COALESCE("extraShiftFlag", FALSE) '
+            'AND NOT COALESCE("needsAttention", FALSE) '
             'AND COALESCE("decisionStatus", \'UNREVIEWED\') <> \'APPROVED\''
         )
     if safe_group in ("KHO_HANG", "BAN_HANG"):
